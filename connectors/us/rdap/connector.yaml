@@ -1,0 +1,14 @@
+id: us-rdap
+jurisdiction: US
+title: RDAP domain and IP registration record (who registered it, when, through whom)
+tier: T1
+sensitivity: normal
+fetch: python3 fetch.py
+inputs:
+  - {name: target, type: string, required: true, note: "a domain name (example.org) or an IP address"}
+  - {name: fixture, type: path, required: false, note: "offline JSON; used by tests"}
+emits:
+  evidence: {type: records-api}
+polling: {recommended: monthly, minimum: daily}
+rate_limit: 1 req/s
+terms_note: "Public registration data from the registry's RDAP service, found through rdap.org (the IANA bootstrap). Registrant details are usually redacted by the registry; what is saved is what the registry publishes: dates, status, registrar and name servers."

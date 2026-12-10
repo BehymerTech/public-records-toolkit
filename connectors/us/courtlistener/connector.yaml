@@ -1,0 +1,15 @@
+id: us-courtlistener
+jurisdiction: US
+title: CourtListener court record search (federal dockets, opinions, oral arguments, judges)
+tier: T1
+sensitivity: normal
+fetch: python3 fetch.py
+inputs:
+  - {name: query, type: string, required: true, note: 'CourtListener query syntax, e.g. "Jane Roe" (quotes for an exact name), caseName:(acme), docketNumber:"1:21-cv-00123"'}
+  - {name: mode, type: string, required: false, note: "dockets (default; RECAP federal filings) | opinions | oral | people"}
+  - {name: fixture, type: path, required: false, note: "offline JSON; used by tests"}
+emits:
+  evidence: {type: document}
+polling: {recommended: weekly, minimum: daily}
+rate_limit: 1 req/s
+terms_note: "Public court records from the Free Law Project's CourtListener. Search hits are name matches only: a party-name hit needs a second identifier (case number, address, counsel) before it is attributed to anyone, so this connector saves the hits as evidence and records no facts about people. Optional: set COURTLISTENER_API_TOKEN (free account) for a higher rate limit."
