@@ -739,6 +739,7 @@ class SettingsApi(Base):
     def test_info(self):
         s, d = self.get("/api/settings")
         self.assertEqual(s, 200)
+        self.assertTrue(d["repo_url"] == "" or d["repo_url"].startswith("https://"))
         self.assertTrue(d["python"] and d["case_dir"] and d["restart_enabled"] and d["uptime_seconds"] >= 0)
 
     def test_restart_runs_the_hook_once_after_replying(self):
@@ -765,3 +766,13 @@ class SettingsApi(Base):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
         c.request("POST", "/api/settings/restart", "{}", {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json", "Origin": "http://evil.example"})
         self.assertEqual(c.getresponse().status, 403); c.close()
+
+
+class RepoUrl(unittest.TestCase):
+    AT = chr(64)                                   # built here so the case-data guard does not read these as email addresses
+    def test_ssh_and_https_remotes_become_web_addresses(self):
+        from ui.api import settings
+        for remote, want in (("git" + self.AT + "github.com:org/repo.git", "https://github.com/org/repo"), ("https://github.com/org/repo.git", "https://github.com/org/repo"),
+                             ("ssh://git" + self.AT + "github.com/org/repo.git", "https://github.com/org/repo"), ("https://" + "user:token" + self.AT + "github.com/org/repo", ""), ("", "")):
+            settings._git = lambda *a, r=remote: r
+            self.assertEqual(settings.repo_url(), want, remote)

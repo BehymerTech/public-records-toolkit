@@ -27,6 +27,7 @@ export async function render(root, api) {
   root.append(h("h2", {}, "Settings"),
     h("div", { class: "card" }, h("h2", {}, "Server"),
       h("dl", { class: "kv" }, ...row("Version", `${s.commit || "unknown"}${s.branch ? " on " + s.branch : ""}${s.last_commit ? " (" + s.last_commit + ")" : ""}`),
+        ...row("Source code", s.repo_url ? h("a", { href: s.repo_url, target: "_blank", rel: "noopener noreferrer" }, s.repo_url) : "not a git checkout"),
         ...row("Running for", fmtUp(s.uptime_seconds) + ` (since ${s.started})`), ...row("Started by", s.managed_by), ...row("Python", s.python),
         ...row("Case folder", s.case_dir), ...row("Scheduled connector runs", s.scheduler ? `on, checked every ${s.scheduler_minutes} minutes (see Connectors)` : "off"),
         ...row("Accepted host names", s.hosts.join(", ")))),
