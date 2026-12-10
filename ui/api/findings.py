@@ -5,7 +5,7 @@ from . import _db
 
 CLAIM_STATUS = ("draft", "supported", "disputed", "retracted")
 CONFIDENCE = ("unrated", "low", "medium", "high")
-FSORTS = {"name": "e.name COLLATE NOCASE", "category": "f.category", "status": "f.status", "role": "f.role COLLATE NOCASE", "issue": "f.issue COLLATE NOCASE", "evidence": "f.source_evidence"}
+FSORTS = {"name": "e.name COLLATE NOCASE", "category": "f.category", "status": "f.status", "role": "f.role COLLATE NOCASE", "issue": "f.issue COLLATE NOCASE", "evidence": "f.source_evidence", "updated": "f.updated"}
 CSORTS = {"ref": "c.ref", "claim": "c.claim COLLATE NOCASE", "status": "c.status", "confidence": "CASE c.confidence WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END",
           "subject": "e.name COLLATE NOCASE", "updated": "c.updated"}
 
@@ -58,7 +58,7 @@ def register(routes, ctx):
             total = con.execute(f"SELECT COUNT(*) {frm} {w}", args).fetchone()[0]
             limit, offset = _db.intval(q.get("limit"), 50, 1, 200), _db.intval(q.get("offset"), 0, 0, 10**9)
             rows = [dict(r) for r in con.execute(
-                f"""SELECT c.id,c.ref,c.claim,c.status,c.confidence,c.tier,c.subject_entity_id,e.name AS subject,c.source_evidence,c.basis,c.result,c.derived_from,c.updated {frm} {w}
+                f"""SELECT c.id,c.ref,c.claim,c.status,c.confidence,c.tier,c.subject_entity_id,e.name AS subject,c.source_evidence,c.basis,c.result,c.derived_from,c.created,c.updated {frm} {w}
                     {_db.order_by(q, CSORTS, "c.updated DESC, c.ref", "c.ref")} LIMIT ? OFFSET ?""", args + [limit, offset])]
             ids = [r["id"] for r in rows]
             linked = {}
