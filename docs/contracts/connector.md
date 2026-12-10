@@ -8,6 +8,7 @@ title: Ohio educator licensure profile
 tier: T1                    # source tier of what it fetches
 sensitivity: normal         # normal | restricted (needs --accept-restricted; shows terms_note)
 fetch: python3 fetch.py     # run with the connector folder as cwd
+timeout: 300                # optional: seconds the run may take (default 300, at most 7200)
 inputs:
   - {name: state_id, type: string, required: true}
 emits:
@@ -42,10 +43,13 @@ terms_note: "Public record; see the source site's terms."
 ```
 Optional `board_notes`: `[{"kind": "event", "meeting_date": "YYYY-MM-DD", "record_ref": "stable key", "title": "", "body_md": "", "meeting_type": "", "item_ref": "", "result": ""}]`. A vote may also carry `mover`, `seconder`, `yes_n`, `no_n`, `abstain_n`, `absent_n` and `ballots` (`{"Member Name": "Yes|No|Abstain|Absent"}` for a recorded roll call); an event may carry `event_kind` (the chart's marker group, such as `board` or `supt`). The document may name the board the notes belong to with a top-level `"board": "Example School Board"` or `{"name": ..., "parent": "Example City Schools"}`; the runner creates that board entity (and ties it to its parent) if it is new, which is how one case holds votes from several boards and several sources. Notes are upserted on `(connector, record_ref)`, so re-running a connector updates a meeting's note in place (for example when minutes get posted) instead of duplicating it.
 
-Each original has exactly one of `text` or `content_b64`. Filenames are plain names (no `/`, no `..`). Person facts go through the identity-matching rules; Business and Address facts match on exact name.
+Each original has exactly one of `text`, `content_b64`, or `copy_from` (the path of a file inside the case's `dropbox/` folder, which the runner copies byte for byte; any other path is refused). Filenames are plain names (no `/`, no `..`). Person facts go through the identity-matching rules; Business and Address facts match on exact name.
 
 ## Rules for connector authors
 - Fetch public records only. Drop SSNs and contact details. Keep only the birth year when the source publishes a birth date or year: it is stored as a `birth_year` fact to deconflict same-name people, and is never an automatic matching key. The full date is not imported.
 - Space requests (`rate_limit`) and identify the client honestly.
 - Mark anything sensitive as `restricted` and explain the legal-use limits in `terms_note`.
 - Ship a synthetic offline fixture; tests must not touch the network.
+
+## Transform connectors and pipelines
+A connector may set `kind: transform` in `connector.yaml`. It is a pipeline step, not a source: it receives a `file` (inside the dropbox) and a `work_dir`, writes its results under `work_dir`, and prints a short JSON summary. Nothing is recorded as evidence by a transform. A **pipeline** (`<case>/config/pipelines/<name>.yaml`) chains steps for every file dropped in `<case>/dropbox/inbox/`: transforms first, then a normal connector (such as `us-file-evidence`) that registers the evidence. Placeholders in a step's inputs: `{file}`, `{name}`, `{sha}`, `{work_dir}`, `{ev_id}`. Each step is logged to `runs/pipeline.jsonl`. See `runner/pipeline.py`.

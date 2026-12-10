@@ -5,6 +5,7 @@
  {"id": "workflow-findings", "title": "From evidence to findings to claims", "path": "docs/help/workflow-findings.md", "group": "Workflows", "summary": "State what you know, and what it rests on."},
  {"id": "workflow-requests", "title": "Run a records request", "path": "docs/help/workflow-requests.md", "group": "Workflows", "summary": "Track requests, replies and follow-ups."},
  {"id": "workflow-connections", "title": "Map who is connected to whom", "path": "docs/help/workflow-connections.md", "group": "Workflows", "summary": "Weighted links with a stated basis."},
+ {"id": "workflow-dropbox", "title": "Drop files in and get evidence", "path": "docs/help/workflow-dropbox.md", "group": "Workflows", "summary": "PDFs and scans are read, OCR'd and filed as evidence."},
  {"id": "workflow-share", "title": "Share findings with someone", "path": "docs/help/workflow-share.md", "group": "Workflows", "summary": "Build a bundle with hashes and originals; you send it."},
  {"id": "workflow-social", "title": "Track social media handles", "path": "docs/help/workflow-social.md", "group": "Workflows", "summary": "Record accounts and who runs them."},
  {"id": "workflow-cleanup", "title": "Clean up entity data", "path": "docs/help/workflow-cleanup.md", "group": "Workflows", "summary": "Edit, correct and delete with a trail."},

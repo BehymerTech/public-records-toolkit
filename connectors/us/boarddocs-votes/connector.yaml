@@ -1,0 +1,24 @@
+id: us-boarddocs-votes
+jurisdiction: US
+title: BoardDocs recorded votes (motions, mover, seconder, result and each member's roll call from the detailed agenda)
+tier: T1
+sensitivity: normal
+fetch: python3 fetch.py
+timeout: 3600
+inputs:
+  - {name: site, type: string, required: true, note: "e.g. https://go.boarddocs.com/<state>/<district>/Board.nsf"}
+  - {name: committee, type: string, required: true, note: "committee id from the BoardDocs site"}
+  - {name: from, type: date, required: true}
+  - {name: to, type: date, required: true}
+  - {name: limit, type: integer, required: false, note: "max meetings per run, default 40"}
+  - {name: board, type: string, required: false, note: "name of the board these votes belong to, e.g. Example School Board"}
+  - {name: parent, type: string, required: false, note: "the body the board is part of, e.g. Example City Schools"}
+  - {name: members, type: string, required: false, note: "optional name fixes, one per line: 'Raw Name = Canonical Name', so a member written two ways is one member"}
+  - {name: fixture, type: path, required: false, note: "offline JSON (the same shape the BoardDocs connector reads); used by tests"}
+emits:
+  evidence: {type: document}
+  board_notes:
+    - {kind: vote}
+polling: {recommended: weekly, minimum: daily}
+rate_limit: 1 req/s
+terms_note: "Public meeting agendas published by the public body. Votes are read from the agenda's printed resolutions and roll calls, which can differ from the official minutes; counts are by motion (tabling, amendments and repeated blocks each count). Name agreement between members is a pattern, not evidence of coordination."

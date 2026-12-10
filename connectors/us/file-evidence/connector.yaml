@@ -1,0 +1,14 @@
+id: us-file-evidence
+jurisdiction: US
+title: Register a dropped file as evidence (original kept byte for byte, with its extracted text)
+tier: T3
+sensitivity: normal
+fetch: python3 fetch.py
+inputs:
+  - {name: file, type: path, required: true, note: "the file, inside the case's dropbox folder"}
+  - {name: work_dir, type: path, required: false, note: "the pipeline's working folder holding the extracted text (text/ and summary.json)"}
+  - {name: provided_by, type: string, required: false, note: "who or what supplied the file, for the chain of custody"}
+emits:
+  evidence: {type: document}
+rate_limit: none (local processing)
+terms_note: "Creates an evidence item for a file you placed in the dropbox: the original is copied unchanged, its SHA-256 is recorded, and any text extracted from it is saved beside it. The tier defaults to T3 (unverified): raise it once you know where the file came from."

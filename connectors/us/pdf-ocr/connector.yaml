@@ -1,0 +1,16 @@
+id: us-pdf-ocr
+kind: transform                # a pipeline step: turns a file into text; records nothing by itself
+jurisdiction: US
+title: Extract text from a PDF or image (text layer first, OCR for pages that need it)
+tier: T3
+sensitivity: normal
+fetch: python3 fetch.py
+timeout: 3600
+inputs:
+  - {name: file, type: path, required: true, note: "a PDF or image inside the case's dropbox folder"}
+  - {name: work_dir, type: path, required: true, note: "where the text is written (the pipeline provides it)"}
+  - {name: dpi, type: integer, required: false, note: "OCR resolution, default 200"}
+emits:
+  files: [text/<name>.txt, summary.json]
+rate_limit: none (local processing)
+terms_note: "Runs on this machine only: pdftotext for pages that carry a text layer, tesseract for scanned pages and images. Nothing is sent anywhere. OCR output can contain errors; the original file is always kept beside it."

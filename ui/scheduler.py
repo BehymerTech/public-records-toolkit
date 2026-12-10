@@ -39,6 +39,11 @@ def start(case_dir, connectors_dir, log=print):
             except Exception as e:
                 log(f"tag refresh error: {type(e).__name__}: {e}")
             try:
+                from runner import pipeline
+                pipeline.run_all(case_dir, connectors_dir, log=lambda m: log(m))          # anything dropped in the dropbox since the last check
+            except Exception as e:
+                log(f"pipeline error: {type(e).__name__}: {e}")
+            try:
                 schedule.run_due(case_dir, connectors_dir, log=lambda m: log(f"scheduled run: {m}"))
             except Exception as e:                       # never let the thread die
                 log(f"scheduler error: {type(e).__name__}: {e}")

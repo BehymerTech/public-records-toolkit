@@ -1,0 +1,27 @@
+# Drop files in and get evidence
+
+**Goal:** turn a PDF, a scan or a text file you were given into a searchable evidence item with the original kept untouched. **You need:** a running case (the dropbox is created the first time you open Workflows).
+
+## Steps
+1. Open **Workflows**.
+2. Drop one or more files on the **Dropbox** box (or click it to choose files, or paste a copied file). PDFs, images (PNG, JPEG, TIFF) and text or Markdown files are accepted.
+3. Watch the file move: *waiting*, then *filed*. It takes seconds for a text PDF and about a few seconds a page for a scan.
+4. Open the **Evidence** link in *What happened* to read the text and open the original.
+
+## What happens to the file
+- **Read.** Each page's text layer is used if it has one. A page with almost no text (a scan) is turned into an image and read by OCR on this computer; nothing leaves it.
+- **Kept.** The original is copied byte for byte into a new evidence item with its SHA-256, and the extracted text is saved beside it so Search can find it.
+- **Filed.** The file moves to `dropbox/processed/` named `EV-NNNN--original name`.
+- A file with the same content as one already filed goes to `dropbox/duplicates/`. A file that cannot be read goes to `dropbox/failed/` with the reason; fix or replace it and press *try again*.
+
+## Check your work
+- OCR can make mistakes. The evidence page says how many pages were read from a text layer and how many by OCR; check the original before quoting a scanned page.
+- New evidence from the dropbox starts at tier T3 (unverified). Raise the tier once you know where the file came from.
+- This does not extract facts about people. A later step can do that (see *Writing a help page or workflow* and the connector contract); today the text is searchable evidence.
+
+## See and change the workflow
+The picture under **Workflow pictures** is generated from `config/pipelines/pdf-dropbox.yaml` and the connectors it names, so editing that file (for example adding a step) changes the picture. The same page shows every saved connector config as a chain from source to evidence to records, with its schedule and last run.
+
+## Related
+- [Start a case and collect your first records](workflow-first-case.md)
+- [Watch a public body on a schedule](workflow-monitor.md)

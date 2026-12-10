@@ -57,3 +57,50 @@ class RecordConnectors(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class EducatorBatch(unittest.TestCase):
+    def test_batch_loads_every_found_profile_and_reports_the_missing(self):
+        OH = ROOT / "connectors" / "oh" / "educator-core"
+        tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp)
+        case = tmp / "case"; shutil.copytree(ROOT / "examples" / "sample-case", case)
+        ingest.build(case, case / "datastore" / "case.db")
+        out = runner.run(OH, case, {"state_ids": "ZZ0000011, ZZ0000012 ZZ0000099 ZZ0000011", "fixture": str(OH / "fixtures")})
+        self.assertEqual(ingest.verify_manifest(out["folder"]), [])
+        md = (Path(out["folder"]) / "content.md").read_text()
+        self.assertIn("2 of 3 found", md); self.assertIn("ZZ0000099", md)
+        con = sqlite3.connect(case / "datastore" / "case.db")
+        ids = {r[0] for r in con.execute("SELECT value FROM facts WHERE field='state_id'")}
+        self.assertTrue({"ZZ0000011", "ZZ0000012"} <= ids)
+        years = {r[0] for r in con.execute("SELECT value FROM facts WHERE field='birth_year' AND entity_id IN (SELECT entity_id FROM facts WHERE field='state_id' AND value='ZZ0000012')")}
+        con.close()
+        self.assertEqual(years, {"1975"})
+        self.assertEqual(len(list(Path(out["folder"], "originals").glob("profile-*.json"))), 2)
+
+class BoardDocsVotes(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()); self.case = self.tmp / "case"
+        shutil.copytree(ROOT / "examples" / "sample-case", self.case)
+        ingest.build(self.case, self.case / "datastore" / "case.db")
+        self.V = ROOT / "connectors" / "us" / "boarddocs-votes"
+        self.inputs = {"site": "https://go.boarddocs.com/zz/example/Board.nsf", "committee": "X", "from": "2026-03-01", "to": "2026-03-31", "board": "Example School Board",
+                       "parent": "Example City Schools", "members": "Lee Sample Jr. = Lee Sample\nAlex Sampson = Alex Sampson", "fixture": str(self.V / "fixtures" / "feed.json")}
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+    def q(self, sql, *p):
+        con = sqlite3.connect(self.case / "datastore" / "case.db")
+        try: return con.execute(sql, p).fetchall()
+        finally: con.close()
+
+    def test_votes_roll_calls_and_board_are_recorded(self):
+        out = runner.run(self.V, self.case, self.inputs)
+        self.assertEqual((out["board_notes"], ingest.verify_manifest(out["folder"])), (3, []))
+        rows = self.q("SELECT title, mover, seconder, result, yes_n, no_n, absent_n, ballots_json FROM board_notes WHERE kind='vote' ORDER BY meeting_date, record_ref")
+        self.assertEqual(rows[0][:7], ("1. Approve the consent agenda", "Pat Example", "Sam Sample", "Motion Carried", 3, 1, 1))
+        self.assertEqual(json.loads(rows[0][7]), {"Pat Example": "Yes", "Sam Sample": "Yes", "Alex Sampson": "Yes", "Robin Test": "No", "Lee Sample": "Absent"})   # the name fix merged the two spellings
+        self.assertEqual(rows[2][3], "Motion Failed")
+        self.assertEqual(self.q("SELECT COUNT(*) FROM entities WHERE name='Example School Board' AND type='Business'")[0][0], 1)
+
+    def test_rerun_updates_votes_in_place(self):
+        runner.run(self.V, self.case, self.inputs)
+        runner.run(self.V, self.case, self.inputs)
+        self.assertEqual(self.q("SELECT COUNT(*) FROM board_notes WHERE kind='vote'")[0][0], 3)

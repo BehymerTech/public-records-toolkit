@@ -1,0 +1,198 @@
+"""Pipelines: a dropbox folder whose files are passed through a chain of connectors automatically. Standard library plus PyYAML.
+
+    <case>/config/pipelines/pdf-dropbox.yaml
+        pipeline: pdf-dropbox
+        title: PDFs and images to searchable evidence
+        match: ["*.pdf", "*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.txt", "*.md"]
+        stages:
+          - {id: text,     connector: us-pdf-ocr,       inputs: {file: "{file}", work_dir: "{work_dir}"}}
+          - {id: evidence, connector: us-file-evidence, inputs: {file: "{file}", work_dir: "{work_dir}"}}
+
+Folders under <case>/dropbox/:  inbox/ (drop files here)  processing/  processed/ (named EV-NNNN--original name)  failed/ (with the reason)
+duplicates/ (a file with the same SHA-256 as one already done)  work/ (each file's extracted text, kept).
+A stage is a connector. A `transform` connector writes working files to {work_dir}; a normal connector is run by the runner and records an
+evidence item. Placeholders in a stage's inputs: {file} (the file, inside the dropbox), {name}, {sha}, {work_dir}, {ev_id} (from an earlier stage).
+Every step is appended to <case>/runs/pipeline.jsonl, which the Workflows page reads. run_all() is called by the web server's scheduler
+and right after an upload; processing is one file at a time.
+"""
+import datetime, fnmatch, hashlib, json, re, shutil, threading
+from pathlib import Path
+import yaml
+
+from . import config, run as runner
+
+FOLDERS = ("inbox", "processing", "processed", "failed", "duplicates", "work")
+DEFAULT_MATCH = ["*.pdf", "*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.txt", "*.md"]
+DEFAULT = {"pipeline": "pdf-dropbox", "title": "PDFs and images to searchable evidence",
+           "match": DEFAULT_MATCH,
+           "stages": [{"id": "text", "connector": "us-pdf-ocr", "inputs": {"file": "{file}", "work_dir": "{work_dir}"}},
+                      {"id": "evidence", "connector": "us-file-evidence", "inputs": {"file": "{file}", "work_dir": "{work_dir}"}}]}
+NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,60}$")
+PIPE_LOCK = threading.Lock()
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+def box(case):
+    return Path(case) / "dropbox"
+
+def ensure_folders(case):
+    for f in FOLDERS:
+        (box(case) / f).mkdir(parents=True, exist_ok=True)
+
+def pipelines_dir(case):
+    return Path(case) / "config" / "pipelines"
+
+def log_path(case):
+    return Path(case) / "runs" / "pipeline.jsonl"
+
+def ensure_default(case):
+    """Create the standard pipeline the first time a case uses the dropbox."""
+    d = pipelines_dir(case)
+    if not any(d.glob("*.yaml")):
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "pdf-dropbox.yaml").write_text(yaml.safe_dump(DEFAULT, sort_keys=False))
+    ensure_folders(case)
+
+def load_all(case):
+    out = []
+    for p in sorted(pipelines_dir(case).glob("*.yaml")):
+        try:
+            d = yaml.safe_load(p.read_text()) or {}
+        except yaml.YAMLError:
+            continue
+        name = str(d.get("pipeline") or p.stem)
+        if NAME.match(name) and isinstance(d.get("stages"), list) and d["stages"]:
+            out.append({"name": name, "title": str(d.get("title") or name), "match": [str(x) for x in d.get("match") or DEFAULT_MATCH], "stages": [
+                {"id": str(s.get("id")), "connector": str(s.get("connector")), "inputs": s.get("inputs") or {}} for s in d["stages"] if isinstance(s, dict)]})
+    return out
+
+def sha256(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+def event(case, **e):
+    p = log_path(case)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "a") as f:
+        f.write(json.dumps({"ts": now(), **e}) + "\n")
+
+def events(case, limit=200):
+    p = log_path(case)
+    if not p.exists():
+        return []
+    out = []
+    for line in p.read_text().splitlines()[-5000:]:
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            pass
+    return out[-limit:]
+
+def done_shas(case):
+    return {e["sha"]: e.get("ev_id", "") for e in events(case, 5000) if e.get("stage") == "*" and e.get("status") == "done" and e.get("sha")}
+
+def safe_name(name):
+    n = re.sub(r"[^\w.\- ]+", "_", Path(name).name).strip(". ") or "file"
+    return n[:150]
+
+def unique(dirpath, name):
+    p = dirpath / name
+    i = 1
+    while p.exists():
+        p = dirpath / f"{p.stem.split(' (')[0]} ({i}){Path(name).suffix}"
+        i += 1
+    return p
+
+def accept(case, name, data):
+    """Put an uploaded file in the inbox. Returns the stored name."""
+    ensure_default(case)
+    dest = unique(box(case) / "inbox", safe_name(name))
+    dest.write_bytes(data)
+    return dest.name
+
+def waiting(case, pipe):
+    inbox = box(case) / "inbox"
+    return sorted(p for p in inbox.glob("*") if p.is_file() and not p.name.startswith(".") and any(fnmatch.fnmatch(p.name.lower(), m) for m in pipe["match"]))
+
+def process_file(case, connectors_root, pipe, path):
+    """Run one file through every stage. Returns {'status': done|failed|duplicate, ...}."""
+    specs = config.discover(connectors_root)
+    sha = sha256(path)
+    name = path.name
+    if sha in done_shas(case):
+        dest = unique(box(case) / "duplicates", name)
+        shutil.move(str(path), dest)
+        event(case, pipeline=pipe["name"], file=name, sha=sha, stage="*", status="duplicate", ev_id=done_shas(case)[sha], message="same content as a file already processed")
+        return {"status": "duplicate", "file": name}
+    work = box(case) / "work" / sha[:12]
+    work.mkdir(parents=True, exist_ok=True)
+    held = unique(box(case) / "processing", name)
+    shutil.move(str(path), held)
+    ctx = {"file": str(held), "name": name, "sha": sha, "work_dir": str(work), "ev_id": ""}
+    event(case, pipeline=pipe["name"], file=name, sha=sha, stage="*", status="running")
+    stage_id = "*"
+    try:
+        for st in pipe["stages"]:
+            stage_id = st["id"]
+            spec = specs.get(st["connector"])
+            if spec is None:
+                raise runner.ConnectorError(f"stage {st['id']}: no connector {st['connector']!r}")
+            inputs = {k: (re.sub(r"\{(\w+)\}", lambda m: ctx.get(m.group(1), m.group(0)), v) if isinstance(v, str) else v) for k, v in (st.get("inputs") or {}).items()}
+            event(case, pipeline=pipe["name"], file=name, sha=sha, stage=st["id"], connector=st["connector"], status="running")
+            if spec.get("kind") == "transform":
+                res = runner.run_transform(spec["_dir"], case, inputs)
+                msg = ", ".join(f"{k} {v}" for k, v in res.items() if k in ("pages", "text_pages", "ocr_pages", "unread_pages", "characters")) if isinstance(res, dict) else ""
+                event(case, pipeline=pipe["name"], file=name, sha=sha, stage=st["id"], connector=st["connector"], status="done", message=msg)
+            else:
+                res = runner.run(spec["_dir"], case, inputs)
+                ctx["ev_id"] = res["ev_id"]
+                event(case, pipeline=pipe["name"], file=name, sha=sha, stage=st["id"], connector=st["connector"], status="done", ev_id=res["ev_id"], message=f"{res.get('facts', 0)} facts")
+        dest = unique(box(case) / "processed", f"{ctx['ev_id']}--{name}" if ctx["ev_id"] else name)
+        shutil.move(str(held), dest)
+        event(case, pipeline=pipe["name"], file=name, sha=sha, stage="*", status="done", ev_id=ctx["ev_id"])
+        return {"status": "done", "file": name, "ev_id": ctx["ev_id"]}
+    except Exception as e:
+        dest = unique(box(case) / "failed", name)
+        if held.exists():
+            shutil.move(str(held), dest)
+        dest.with_name(dest.name + ".error.txt").write_text(f"{now()}\n{e}\n")
+        event(case, pipeline=pipe["name"], file=name, sha=sha, stage=stage_id, status="failed", message=str(e)[:400])
+        event(case, pipeline=pipe["name"], file=name, sha=sha, stage="*", status="failed", message=str(e)[:400])
+        return {"status": "failed", "file": name, "error": str(e)[:400]}
+
+def run_all(case, connectors_root, only=None, log=print):
+    """Process everything waiting in every pipeline's inbox. Safe to call often: it does nothing when the inbox is empty."""
+    if not (box(case) / "inbox").is_dir() or not PIPE_LOCK.acquire(blocking=False):
+        return []
+    try:
+        results = []
+        for pipe in load_all(case):
+            if only and pipe["name"] != only:
+                continue
+            for f in waiting(case, pipe):
+                results.append(process_file(case, connectors_root, pipe, f))
+                log(f"pipeline {pipe['name']}: {results[-1]['status']} {f.name}")
+        return results
+    finally:
+        PIPE_LOCK.release()
+
+def counts(case):
+    out = {}
+    for f in FOLDERS:
+        d = box(case) / f
+        out[f] = sum(1 for p in d.glob("*") if p.is_file() and not p.name.endswith(".error.txt")) if f != "work" else sum(1 for p in d.glob("*") if p.is_dir())
+    return out
+
+def files(case, folder, limit=100):
+    d = box(case) / folder
+    rows = []
+    for p in sorted(d.glob("*"), key=lambda x: x.stat().st_mtime, reverse=True)[:limit]:
+        if p.is_file() and not p.name.endswith(".error.txt"):
+            err = p.with_name(p.name + ".error.txt")
+            rows.append({"name": p.name, "size": p.stat().st_size, "modified": datetime.datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M"),
+                         **({"error": err.read_text().split("\n", 1)[1].strip()[:300]} if err.exists() else {})})
+    return rows

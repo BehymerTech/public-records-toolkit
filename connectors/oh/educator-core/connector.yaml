@@ -4,8 +4,10 @@ title: Ohio educator licensure profile (ODEW CORE public profile)
 tier: T1
 sensitivity: normal
 fetch: python3 fetch.py
+timeout: 1800                 # seconds; a batch of 150 profiles takes about ten minutes
 inputs:
-  - {name: state_id, type: string, required: true}
+  - {name: state_id, type: string, required: false, note: "one state educator ID"}
+  - {name: state_ids, type: string, required: false, note: "batch: up to 150 IDs separated by commas or spaces (one of state_id / state_ids is required)"}
   - {name: fixture, type: path, required: false, note: "offline JSON in the same shape; used by tests"}
 emits:
   evidence:

@@ -77,6 +77,12 @@
   "description": "Configure and run data collectors."
  },
  {
+  "id": "workflows",
+  "title": "Workflows",
+  "module": "/pages/workflows.js",
+  "description": "The dropbox and a picture of every workflow: what feeds the case, and where each file or source is in the process."
+ },
+ {
   "id": "share",
   "title": "Share",
   "module": "/pages/share.js",

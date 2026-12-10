@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Ohio educator profile connector. stdin: {"state_id": "...", "fixture": "optional/path.json"}; stdout: connector JSON.
+"""Ohio educator profile connector. stdin: {"state_id": "..." | "state_ids": "A, B, C", "fixture": "optional/path.json"}; stdout: connector JSON.
+One ID gives one evidence item as before; a list (up to 150) gives one evidence item holding every profile found, so a watch list is one scheduled run.
 Standard library only. Network calls are spaced 1 s apart. SSN and contact details are dropped; only the birth year is kept, for deconfliction."""
 import datetime as dt, json, sys, time, urllib.parse, urllib.request
+from pathlib import Path
 
 BASE = "https://core.ode.state.oh.us/CORE4/ODE.CORE.Lic.Profile.Public.UI"
 DROP = {"SSN", "SSN4", "Emails", "Phones", "Addresses", "PrimaryAddress", "PrimaryEmail", "PrimaryPhone", "PhoneNumber"}
@@ -91,13 +93,51 @@ def build(c, collected):
                          "originals": [{"filename": f"profile-{sid}.json", "text": json.dumps(c, indent=1, sort_keys=True)}]},
             "facts": facts}
 
+MAX_BATCH = 150            # about 4 requests a person at 1 s each: keep one run to roughly ten minutes
+
+def ids_of(args):
+    raw = " ".join(str(args.get(k) or "") for k in ("state_id", "state_ids"))
+    out, seen = [], set()
+    for x in raw.replace(",", " ").split():
+        if x not in seen:
+            seen.add(x); out.append(x)
+    return out
+
+def load(args, sid):
+    fx = args.get("fixture")
+    if fx and Path(fx).is_dir():                         # batch tests: one fixture file per ID
+        return clean(json.load(open(Path(fx) / f"profile-{sid}.json")))
+    if fx:
+        return clean(json.load(open(fx)))
+    return pull(sid)
+
 def main():
     args = json.load(sys.stdin)
-    if args.get("fixture"):
-        c = clean(json.load(open(args["fixture"])))
-    else:
-        c = pull(args["state_id"])
-    print(json.dumps(build(c, dt.date.today().isoformat())))
+    ids = ids_of(args)
+    if not ids:
+        raise SystemExit("give a state_id, or state_ids (a list separated by commas or spaces)")
+    today = dt.date.today().isoformat()
+    if len(ids) == 1:
+        print(json.dumps(build(load(args, ids[0]), today)))
+        return
+    if len(ids) > MAX_BATCH:
+        raise SystemExit(f"at most {MAX_BATCH} state IDs per run; split the list")
+    parts, missing = [], []
+    for sid in ids:
+        try:
+            parts.append(build(load(args, sid), today))
+        except (SystemExit, OSError) as e:               # an ID with no public profile does not stop the batch
+            missing.append(f"{sid}: {e}")
+    if not parts:
+        raise SystemExit("none of the state IDs has a public profile: " + "; ".join(missing))
+    md = [f"# Ohio educator profiles ({len(parts)} of {len(ids)} found)", "", f"Source: state educator public profiles. Tier T1. Collected {today}.", ""]
+    if missing:
+        md += ["Not found: " + "; ".join(missing), ""]
+    for p in parts:
+        md += ["---", "", p["evidence"]["content_md"]]
+    print(json.dumps({"evidence": {"title": f"Ohio educator profiles {ids[0]} and {len(ids) - 1} more"[:150], "type": "document", "tier": "T1", "source_location": BASE, "collected": today,
+                                   "content_md": "\n".join(md), "originals": [o for p in parts for o in p["evidence"]["originals"]]},
+                      "facts": [f for p in parts for f in p["facts"]]}))
 
 if __name__ == "__main__":
     main()
