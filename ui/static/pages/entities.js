@@ -57,6 +57,7 @@ export async function render(root, api, arg = "") {
   if (/^[0-9a-f-]{36}$/.test(arg)) return detail(root, api, arg);
   const f = { q: "", type: "", flag: FLAGS[arg] !== undefined ? arg : "", offset: 0, sort: "", dir: "" };
   const picked = new Map();                                  // id -> name, kept while paging and filtering
+  let pickedType = "";                                       // people join people, addresses join addresses
   const summary = h("p", { class: "small", role: "status" }), body = h("tbody"), pg = h("div", { class: "pager" });
   const bar = h("div", { class: "selbar", hidden: true }), panel = h("div", { class: "mergepanel", hidden: true });
   let timer;
@@ -98,7 +99,7 @@ export async function render(root, api, arg = "") {
     const merge = h("button", { class: "primary", disabled: picked.size < 2 }, picked.size < 2 ? "Select at least two entities to join" : `Join ${picked.size} selected…`);
     merge.addEventListener("click", () => openMerge());
     const clear = h("button", { class: "secondary" }, "Clear selection");
-    clear.addEventListener("click", () => { picked.clear(); panel.hidden = true; paintBar(); body.querySelectorAll("input.pick").forEach((c) => { c.checked = false; }); });
+    clear.addEventListener("click", () => { picked.clear(); pickedType = ""; panel.hidden = true; paintBar(); load(); });
     bar.replaceChildren(h("strong", {}, `${picked.size} selected`), " ", merge, " ", clear);
   }
 
@@ -120,7 +121,7 @@ export async function render(root, api, arg = "") {
       go.disabled = true;
       try {
         const r = await api.post("/api/entities/merge", { ids, keep: k });
-        picked.clear(); panel.hidden = true; paintBar();
+        picked.clear(); pickedType = ""; panel.hidden = true; paintBar();
         summary.textContent = `Joined ${r.merged} into one entity (${r.facts_moved} facts moved). You can undo it under Merge history.`;
         await load(); await history();
       } catch (e) { msg.className = "msg err"; msg.textContent = e.message; go.disabled = false; }
@@ -162,8 +163,8 @@ export async function render(root, api, arg = "") {
     if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 9, class: "empty" }, "No datastore in this case yet."))); return; }
     summary.textContent = `${d.total.toLocaleString()} match.`;
     body.replaceChildren(...(d.rows.length ? d.rows.map((r) => {
-      const box = h("input", { type: "checkbox", class: "pick", "aria-label": "Select " + r.name, checked: picked.has(r.id), disabled: r.type !== "Person" });
-      box.addEventListener("change", () => { if (box.checked) picked.set(r.id, r.name); else picked.delete(r.id); panel.hidden = true; paintBar(); });
+      const box = h("input", { type: "checkbox", class: "pick", "aria-label": "Select " + r.name, checked: picked.has(r.id), disabled: !(r.type === "Person" || r.type === "Address") || (pickedType !== "" && pickedType !== r.type), title: r.type === "Person" || r.type === "Address" ? "" : "Only people, or addresses with each other, can be joined" });
+      box.addEventListener("change", () => { if (box.checked) { picked.set(r.id, r.name); pickedType = r.type; } else picked.delete(r.id); if (!picked.size) pickedType = ""; panel.hidden = true; paintBar(); load(); });
       return h("tr", {}, h("td", {}, box),
         h("td", {}, r.photo ? h("img", { class: "thumb", src: "/api/photos/" + r.photo, alt: "", loading: "lazy" }) : h("span", { class: "thumb ph", title: r.type }, typeIcon(r.type, 16, r.name)), h("a", { href: "#entities/" + r.id, title: r.raw_name && r.raw_name !== r.name ? "written as: " + r.raw_name : "" }, r.name),
           r.ambiguous ? h("span", { class: "badge new", title: "Same-name entities are not merged by guess" }, "ambiguous") : "",

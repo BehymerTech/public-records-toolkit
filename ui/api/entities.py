@@ -126,7 +126,7 @@ def register(routes, ctx):
     def ids_of(body):
         ids = (body or {}).get("ids")
         if not isinstance(ids, list) or not all(isinstance(i, str) and len(i) == 36 for i in ids) or len(ids) > 50:
-            raise merge.MergeError("send ids: a list of 2 to 50 person ids")
+            raise merge.MergeError("send ids: a list of 2 to 50 ids")
         return ids
 
     def merge_check(ctx, m, body, q=None):
