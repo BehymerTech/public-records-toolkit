@@ -79,10 +79,42 @@ class Merging(unittest.TestCase):
         self.assertEqual(sorted(x[0] for x in c.execute("SELECT value FROM facts WHERE entity_id=? AND field='role'", (self.a,))), ["Coach", "Teacher"])
         self.assertEqual(c.execute("SELECT related_entity_id FROM facts WHERE entity_id=?", (self.biz,)).fetchone()[0], self.a)
         self.assertEqual(c.execute("SELECT subject_entity_id FROM actions WHERE id='x'").fetchone()[0], self.a)
-        self.assertIn("Jane Q Doe", [x[0] for x in c.execute("SELECT value FROM facts WHERE entity_id=? AND field='alias'", (self.a,))])
+        self.assertIn("Jane Q Doe", [x[0] for x in c.execute("SELECT alias FROM entity_aliases WHERE entity_id=?", (self.a,))])
         self.assertIn("EV-0002", c.execute("SELECT source_evidence FROM entities WHERE id=?", (self.a,)).fetchone()[0])
         # a later load of the old spelling lands on the kept person
         self.assertEqual(store.person(c, "Jane Q Doe")[0], self.a)
+
+    def test_inexact_names_become_aliases_and_exact_ones_do_not(self):
+        c = self.con
+        c.execute("UPDATE entities SET raw_name='DOE, JANE' WHERE id=?", (self.a,))
+        merge.merge(c, self.a, [self.b])
+        self.assertEqual([r[0] for r in c.execute("SELECT alias FROM entity_aliases WHERE entity_id=?", (self.a,))], ["Jane Q Doe"])
+        self.assertTrue(store.add_alias(c, self.a, "J. Doe", "manual"))
+        self.assertFalse(store.add_alias(c, self.a, "Jane Doe", "manual") and False)             # a new spelling is allowed
+        self.assertFalse(store.add_alias(c, self.a, "J. Doe", "manual"))                          # but not twice
+        self.assertFalse(store.add_alias(c, self.a, c.execute("SELECT name FROM entities WHERE id=?", (self.a,)).fetchone()[0]))   # nor the person's own name
+        self.assertEqual(store.persons_named(c, "J. Doe"), [self.a])                              # matching uses aliases
+
+    def test_findings_claims_links_comments_and_aliases_follow_a_join_and_come_back(self):
+        c, other = self.con, store.add_entity(self.con, "Person", "Pat Roe")
+        c.execute("INSERT INTO findings(id,entity_id,record_ref,issue) VALUES ('f1',?,'r','i')", (self.b,))
+        c.execute("INSERT INTO claims(id,ref,claim,subject_entity_id) VALUES ('c1','C1','x',?)", (self.b,))
+        c.execute("INSERT INTO links(id,a_entity_id,b_entity_id) VALUES ('l1',?,?)", (self.b, other))
+        c.execute("INSERT INTO links(id,a_entity_id,b_entity_id,kind) VALUES ('l2',?,?,'same person?')", (self.a, self.b))   # would become a self-link: set aside
+        c.execute("INSERT INTO comments(id,target_type,target_id,body,created) VALUES ('m1','entity',?,'note','2026-01-01')", (self.b,))
+        store.add_alias(c, self.b, "Janie Doe", "manual")
+        c.commit()
+        mid = merge.merge(c, self.a, [self.b])["merge_ids"][0]
+        q = lambda sql: c.execute(sql).fetchone()[0]
+        self.assertEqual((q("SELECT entity_id FROM findings"), q("SELECT subject_entity_id FROM claims"), q("SELECT target_id FROM comments")), (self.a, self.a, self.a))
+        self.assertEqual(q("SELECT a_entity_id FROM links WHERE id='l1'"), self.a)
+        self.assertEqual(q("SELECT COUNT(*) FROM links WHERE id='l2'"), 0)
+        self.assertEqual(sorted(r[0] for r in c.execute("SELECT alias FROM entity_aliases WHERE entity_id=?", (self.a,))), ["Jane Q Doe", "Janie Doe"])
+        merge.undo(c, mid)
+        self.assertEqual((q("SELECT entity_id FROM findings"), q("SELECT subject_entity_id FROM claims"), q("SELECT target_id FROM comments")), (self.b, self.b, self.b))
+        self.assertEqual(q("SELECT a_entity_id FROM links WHERE id='l1'"), self.b)
+        self.assertEqual(q("SELECT kind FROM links WHERE id='l2'"), "same person?")                         # and comes back on undo
+        self.assertEqual([r[0] for r in c.execute("SELECT alias FROM entity_aliases ORDER BY alias")], ["Janie Doe"])
 
     def test_undo_restores_the_other_person(self):
         before = self.con.execute("SELECT COUNT(*) FROM facts").fetchone()[0]
@@ -93,7 +125,7 @@ class Merging(unittest.TestCase):
         self.assertEqual(sorted(x[0] for x in c.execute("SELECT value FROM facts WHERE entity_id=? AND field='role'", (self.b,))), ["Coach", "Teacher"])
         self.assertEqual(c.execute("SELECT subject_entity_id FROM actions WHERE id='x'").fetchone()[0], self.b)
         self.assertEqual(c.execute("SELECT related_entity_id FROM facts WHERE entity_id=?", (self.biz,)).fetchone()[0], self.b)
-        self.assertEqual(c.execute("SELECT COUNT(*) FROM facts WHERE field='alias'").fetchone()[0], 0)
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM entity_aliases").fetchone()[0], 0)
         with self.assertRaises(merge.MergeError):
             merge.undo(c, mid)
 

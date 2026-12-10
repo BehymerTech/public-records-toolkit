@@ -60,6 +60,44 @@ export function qs(params) {
   return s ? "?" + s : "";
 }
 
+// Comments on any record: <commentsPanel(api, "action", id)> returns a section to append to a page.
+export function commentsPanel(api, type, id) {
+  const box = h("section", { class: "comments" }), list = h("ul", { class: "runs" });
+  const text = h("textarea", { rows: 2, "aria-label": "New comment", placeholder: "Add a comment" });
+  const who = h("input", { size: 14, "aria-label": "Your name (optional)", placeholder: "your name (optional)", value: localStorage.getItem("prt-author") || "" });
+  const msg = h("p", { class: "msg", role: "status" }), add = h("button", { class: "primary" }, "Add comment");
+  const title = h("h2", { class: "gap" }, "Comments");
+  async function load() {
+    const rows = await api.get("/api/comments" + qs({ type, id }));
+    title.textContent = `Comments (${rows.length})`;
+    list.replaceChildren(...rows.map((c) => {
+      const edit = h("button", { class: "link" }, "edit"), del = h("button", { class: "link" }, "delete");
+      const body = h("div", { class: "commentbody" }, c.body);
+      edit.addEventListener("click", () => {
+        const t = h("textarea", { rows: 3, "aria-label": "Edit comment" }, c.body), save = h("button", { class: "primary" }, "Save");
+        save.addEventListener("click", async () => { try { await api.put("/api/comments/" + c.id, { body: t.value }); await load(); } catch (e) { msg.className = "msg err"; msg.textContent = e.message; } });
+        body.replaceChildren(t, " ", save);
+      });
+      del.addEventListener("click", async () => { await api.del("/api/comments/" + c.id); await load(); });
+      return h("li", {}, h("div", { class: "small" }, `${c.created}${c.updated ? " (edited " + c.updated + ")" : ""}${c.author ? " · " + c.author : ""} `, edit, " ", del), body);
+    }));
+  }
+  add.addEventListener("click", async () => {
+    try { await api.post("/api/comments", { target_type: type, target_id: id, body: text.value, author: who.value }); localStorage.setItem("prt-author", who.value); text.value = ""; msg.textContent = ""; await load(); }
+    catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
+  });
+  box.append(title, list, text, h("div", {}, who, " ", add), msg);
+  load();
+  return box;
+}
+
+// Same, collapsed: loads the comments only when opened (for rows in a list).
+export function commentsToggle(api, type, id) {
+  const d = h("details", {}, h("summary", {}, "comments"));
+  d.addEventListener("toggle", () => { if (d.open && !d.dataset.mounted) { d.dataset.mounted = "1"; d.append(commentsPanel(api, type, id)); } });
+  return d;
+}
+
 export const api = {
   async get(path) { return parse(await fetch(path)); },
   async post(path, body) {

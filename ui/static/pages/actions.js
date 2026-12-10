@@ -1,5 +1,5 @@
 // Actions page: records requests, outreach, drafts and follow-ups. Statuses are guesses until a person confirms them.
-import { h, qs, evLinks, sortHead } from "/app.js";
+import { h, qs, evLinks, sortHead, commentsPanel } from "/app.js";
 
 const STATUSES = ["new", "pending", "complete"];
 const KINDS = { records_request: "Records request", outreach: "Outreach", draft: "Draft", follow_up: "Follow-up" };
@@ -120,5 +120,6 @@ async function detail(root, api, id) {
       return h("li", {}, `${e.event_date} · ${d.event_kinds[e.kind] || e.kind}`, e.summary ? ": " + e.summary : "", " ", evLinks(e.source_evidence), " ", del);
     })) : h("p", { class: "small" }, "Nothing recorded yet."),
     h("div", { class: "filters" }, h("div", {}, h("label", { for: "ev-kind" }, "What happened"), kinds), h("div", {}, h("label", { for: "ev-date" }, "Date"), date),
-      h("div", {}, h("label", { for: "ev-text" }, "Summary"), text), h("div", {}, h("label", { for: "ev-ev" }, "Evidence"), evid), add));
+      h("div", {}, h("label", { for: "ev-text" }, "Summary"), text), h("div", {}, h("label", { for: "ev-ev" }, "Evidence"), evid), add),
+    commentsPanel(api, "action", id));
 }

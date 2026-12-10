@@ -1,5 +1,5 @@
 // People page: search people, businesses and addresses; open one for its facts grouped by field, with sources.
-import { h, qs, evLinks, pager, sortHead } from "/app.js";
+import { h, qs, evLinks, pager, sortHead, commentsPanel } from "/app.js";
 
 const FLAGS = { "": "Any", state_id: "Has an official ID", no_id: "Person without an ID", ambiguous: "Ambiguous-name bucket", dupes: "Possible duplicates (same name)" };
 const PAGE = 50;
@@ -59,7 +59,7 @@ export async function render(root, api, arg = "") {
     const cancel = h("button", { class: "secondary" }, "Cancel");
     cancel.addEventListener("click", () => { panel.hidden = true; });
     panel.replaceChildren(h("h2", {}, "Join people"),
-      h("p", { class: "small" }, "Pick which one to keep. Everything the others have (facts, relationships, actions, board notes) moves to it, and their names are kept as aliases. This can be undone."),
+      h("p", { class: "small" }, "Pick which one to keep. Everything the others have (facts, relationships, actions, board notes) moves to it, and any of their names that do not exactly match the kept name are saved as aliases of it (so loading the old spelling again lands on the kept person). This can be undone."),
       chk.conflicts.map((c) => h("p", { class: "msg err" }, "Cannot join: " + c)),
       chk.warnings.map((w) => h("p", { class: "msg warnflag" }, w)),
       h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Keep", "Name", "Official ID", "Born", "Facts", "Actions", "Board notes", ""].map((c) => h("th", {}, c)))), h("tbody", {}, radios))),
@@ -113,6 +113,7 @@ async function detail(root, api, id, all = false) {
   root.replaceChildren(h("a", { class: "back", href: "#people" }, "← People"), h("h2", {}, e.name, " ", h("span", { class: "badge pending" }, e.type)),
     h("p", { class: "small" }, h("a", { href: "#timeline/" + id }, "Plot on timeline"), " · ", h("a", { href: "#connections/" + id }, "Show connections")),
     e.description ? h("p", { class: "small" }, e.description) : "",
+    d.aliases.length ? h("p", { class: "small" }, "Also known as: ", d.aliases.map((a, i) => h("span", { title: (a.source === "merge" ? "from a joined duplicate" : "added by hand") + (a.created ? ", " + a.created : "") }, (i ? "; " : "") + a.alias))) : "",
     h("dl", { class: "kv" }, h("dt", {}, "Sources"), h("dd", {}, evLinks(e.source_evidence)), h("dt", {}, "Last updated"), h("dd", {}, e.updated || "")));
   for (const [field, g] of Object.entries(d.facts)) {
     const block = h("div", { class: "fieldblock" }, h("h2", {}, `${field} (${g.count})`),
@@ -130,5 +131,6 @@ async function detail(root, api, id, all = false) {
   root.append(
     list("Referenced by", d.incoming, (r) => h("li", {}, `${r.field}: `, h("a", { href: "#people/" + r.id }, r.name), ` (${r.type})`)),
     list("Actions", d.actions, (r) => h("li", {}, h("a", { href: "#actions" }, r.ref), `: ${r.title} `, h("span", { class: "badge " + r.status }, r.status))),
-    list("Board notes", d.board_notes, (r) => h("li", {}, `${r.meeting_date} ${r.kind}: ${r.title}`)));
+    list("Board notes", d.board_notes, (r) => h("li", {}, `${r.meeting_date} ${r.kind}: ${r.title}`)),
+    commentsPanel(api, "entity", id));
 }
