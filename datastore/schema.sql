@@ -79,7 +79,7 @@ CREATE INDEX IF NOT EXISTS idx_board_date ON board_notes(meeting_date);
 
 -- Evidence: one row per EV item, mapped to its original files and their extracted text.
 CREATE TABLE IF NOT EXISTS evidence (
-  ev_id            TEXT PRIMARY KEY,                        -- 'EV-0094' (the established evidence ID, kept as the key)
+  ev_id            TEXT PRIMARY KEY,                        -- 'EV-0001' (the established evidence ID, kept as the key)
   slug             TEXT NOT NULL DEFAULT '',
   title            TEXT NOT NULL DEFAULT '',
   type             TEXT NOT NULL DEFAULT '',
