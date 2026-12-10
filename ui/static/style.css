@@ -203,3 +203,14 @@ svg.cm .elabel { font-size:14px; }
 }
 
 .dsearch { display:flex; gap:8px; margin:0 0 14px; } .dsearch input { flex:1; min-width:0; font-size:16px; padding:9px 12px; } .dsearch button { min-height:40px; }
+
+/* Tags */
+.tag { display:inline-block; padding:1px 9px; margin:1px 2px; border-radius:999px; font-size:12px; border:1px solid var(--line); background:var(--surface-2); color:var(--fg); font-family:inherit; }
+button.tag { cursor:pointer; } button.tag[aria-pressed="true"] { box-shadow:inset 0 0 0 2px var(--accent); font-weight:650; }
+.tag .n { color:var(--muted); font-size:11px; } .tag .link { padding:0 0 0 4px; border:0; background:none; color:inherit; cursor:pointer; }
+.tag.important { font-weight:650; }
+.tag.c-good { color:var(--ok); border-color:var(--ok); } .tag.c-warn { color:var(--warn); border-color:var(--warn); } .tag.c-bad { color:var(--err); border-color:var(--err); }
+.tag.c-accent { color:var(--accent); border-color:var(--accent); } .tag.c-info { color:var(--muted); }
+.tagbar { display:flex; flex-wrap:wrap; align-items:center; gap:2px 4px; margin:6px 0; }
+.tagcallouts { margin:8px 0; } .callout { margin:4px 0; padding:6px 10px; border-left:4px solid var(--line); background:var(--surface-2); border-radius:4px; }
+.callout.c-bad { border-left-color:var(--err); } .callout.c-warn { border-left-color:var(--warn); } .callout.c-good { border-left-color:var(--ok); } .callout.c-accent { border-left-color:var(--accent); }

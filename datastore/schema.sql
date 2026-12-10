@@ -290,3 +290,43 @@ CREATE TABLE IF NOT EXISTS fact_tombstones (
   created     TEXT,
   PRIMARY KEY (entity_id, field, value, date, related, record_ref, loaded_from, note)
 );
+
+-- Tags: short labels on entities, used as quick filters and callouts. A tag is defined once (tag_defs) and applied to many entities.
+-- source on tag_defs: config (from config/tags.yaml, rules re-applied after each run), manual (made in the UI, applied by hand).
+-- source on entity_tags: rule (computed, recomputed on apply), manual (put there by a person), suppressed (a person removed a rule tag; rules do not re-add it).
+CREATE TABLE IF NOT EXISTS tag_defs (
+  id          TEXT PRIMARY KEY,                         -- slug: lowercase letters, digits, hyphens
+  label       TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  important   INTEGER NOT NULL DEFAULT 0,               -- shown as a callout on the entity page and list
+  color       TEXT NOT NULL DEFAULT '',                 -- a theme token name: accent, good, warn, bad, info (never a raw color)
+  source      TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('config','manual')),
+  rule_json   TEXT NOT NULL DEFAULT '',
+  position    INTEGER NOT NULL DEFAULT 0,
+  created     TEXT
+);
+CREATE TABLE IF NOT EXISTS entity_tags (
+  entity_id TEXT NOT NULL REFERENCES entities(id),
+  tag_id    TEXT NOT NULL REFERENCES tag_defs(id),
+  source    TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('rule','manual','suppressed')),
+  basis     TEXT NOT NULL DEFAULT '',                   -- why: the rule's text, or what the person wrote
+  created   TEXT,
+  PRIMARY KEY (entity_id, tag_id)
+);
+CREATE INDEX IF NOT EXISTS idx_entity_tags_tag ON entity_tags(tag_id, source);
+
+-- Photos attached to an entity. The file lives inside the case folder (photos/); this row says whose it is, where it came from and which is the main one.
+CREATE TABLE IF NOT EXISTS entity_photos (
+  id         TEXT PRIMARY KEY,
+  entity_id  TEXT NOT NULL REFERENCES entities(id),
+  path       TEXT NOT NULL,                              -- relative to the case folder
+  mime       TEXT NOT NULL,
+  sha256     TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  caption    TEXT NOT NULL DEFAULT '',
+  source     TEXT NOT NULL DEFAULT '',                   -- where the photo came from (a page, an evidence id, who supplied it)
+  is_primary INTEGER NOT NULL DEFAULT 0,
+  added      TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_entity_photos_entity ON entity_photos(entity_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_entity_photos_hash ON entity_photos(entity_id, sha256);

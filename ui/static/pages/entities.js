@@ -3,6 +3,13 @@ import { h, qs, evLinks, pager, sortHead, commentsPanel } from "/app.js";
 
 const FLAGS = { "": "Any", state_id: "Has an official ID", no_id: "Person without an ID", ambiguous: "Ambiguous-name bucket", dupes: "Possible duplicates (same name)" };
 const PAGE = 50;
+const QUERY_EXAMPLES = [["type:Person and tag:revoked", "people carrying a tag"], ["role:teacher and not tag:legal", "a fact field, with not"], ["tag:(legal or discipline)", "either tag"],
+  ['name:"Jane Doe"', "quotes match the whole value"], ["name:Doe*", "* is a wildcard"], ["salary >= 50000", "compare numbers or dates"], ["has:photo", "has:photo, social, alias, tag, or any fact field"], ["source:EV-0123", "cites an evidence item"]];
+
+// A tag as a small badge. Important tags are drawn stronger.
+export function tagChip(t, extra) {
+  return h("span", { class: `tag c-${t.color || "none"}${t.important ? " important" : ""}`, title: (t.basis || "") + (t.source === "manual" ? " (added by hand)" : "") }, t.label, extra || "");
+}
 
 // A person or business to attach an account to: search box with results. Returns {el, get()} where get() is the chosen {id, name} or null.
 function ownerPicker(api, fixed) {
@@ -54,7 +61,24 @@ export async function render(root, api, arg = "") {
   let timer;
   const type = h("select", { id: "p-type", "aria-label": "Type" }, [["", "Any"], ["Person", "Person"], ["Business", "Business"], ["Address", "Address"], ["Social", "Social"]].map(([v, t]) => h("option", { value: v }, t)));
   const flag = h("select", { id: "p-flag", "aria-label": "Filter" }, Object.entries(FLAGS).map(([v, t]) => h("option", { value: v, selected: v === f.flag }, t)));
-  const search = h("input", { id: "p-q", type: "search", placeholder: "name, alias or official ID", autocomplete: "off" });
+  const search = h("input", { id: "p-q", type: "search", size: 46, placeholder: 'name, or a query: type:Person and tag:revoked', autocomplete: "off", spellcheck: false });
+  const qmsg = h("p", { class: "msg err", role: "status", hidden: true });
+  const chosen = new Set(); f.tags = ""; f.tag_mode = "all";
+  const tagBar = h("div", { class: "tagbar", role: "group", "aria-label": "Filter by tags" });
+  const modeSel = h("select", { "aria-label": "Match all or any selected tags" }, [["all", "all selected"], ["any", "any selected"]].map(([v, t]) => h("option", { value: v }, t)));
+  modeSel.addEventListener("change", () => { f.tag_mode = modeSel.value; go(); });
+  const help = h("details", { class: "gap" }, h("summary", {}, "Query help"), h("p", { class: "small" }, "Type words to search names, aliases and official IDs, or build a query. Terms side by side mean and; use or, not (or a leading -), and parentheses. Click an example to try it."),
+    h("ul", { class: "runs" }, QUERY_EXAMPLES.map(([q, t]) => { const b = h("button", { class: "link", type: "button" }, q); b.addEventListener("click", () => { search.value = q; f.q = q; go(); }); return h("li", {}, b, h("span", { class: "small" }, "  " + t)); })));
+  api.get("/api/tags").then(({ tags }) => {
+    if (!tags.length) { tagBar.hidden = true; return; }
+    const apply = h("button", { class: "link", type: "button", title: "Recompute rule-based tags from config/tags.yaml" }, "refresh tags");
+    apply.addEventListener("click", async () => { apply.textContent = "working…"; try { await api.post("/api/tags/apply", {}); } catch (e) { qmsg.textContent = e.message; qmsg.hidden = false; } apply.textContent = "refresh tags"; load(); });
+    tagBar.replaceChildren(h("span", { class: "small" }, "Tags: "), ...tags.map((t) => {
+      const b = h("button", { type: "button", class: `tag c-${t.color || "none"}${t.important ? " important" : ""}`, "aria-pressed": "false", title: t.description || "" }, t.label, h("span", { class: "n" }, " " + t.count));
+      b.addEventListener("click", () => { if (chosen.has(t.id)) chosen.delete(t.id); else chosen.add(t.id); b.setAttribute("aria-pressed", String(chosen.has(t.id))); f.tags = [...chosen].join(","); go(); });
+      return b;
+    }), " ", modeSel, " ", apply);
+  });
   const go = () => { f.offset = 0; load(); };
   type.addEventListener("change", () => { f.type = type.value; go(); });
   flag.addEventListener("change", () => { f.flag = flag.value; go(); });
@@ -62,9 +86,9 @@ export async function render(root, api, arg = "") {
   const hist = h("div");
   root.append(h("h2", {}, "Entities"), summary,
     h("details", { class: "gap" }, h("summary", {}, "Add a social media handle"), h("p", { class: "small" }, "A handle is an entity of type Social. Tie it to the person or business that runs it, and say how well that is known. The same handle on the same platform is never recorded twice."), socialForm(api, null, () => load())),
-    h("div", { class: "filters" }, h("div", {}, h("label", { for: "p-type" }, "Type"), type), h("div", {}, h("label", { for: "p-flag" }, "Show"), flag), h("div", {}, h("label", { for: "p-q" }, "Search"), search)),
+    h("div", { class: "filters" }, h("div", {}, h("label", { for: "p-type" }, "Type"), type), h("div", {}, h("label", { for: "p-flag" }, "Show"), flag), h("div", {}, h("label", { for: "p-q" }, "Search or query"), search)), qmsg, tagBar, help,
     bar, panel,
-    h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "" }, { label: "Name", key: "name" }, { label: "Type", key: "type" }, { label: "Official ID", key: "state_id" }, { label: "Born", key: "birth" }, { label: "Facts", key: "facts" }, { label: "Sources", key: "sources" }, { label: "Updated", key: "updated" }], f, load), body)), pg, hist);
+    h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "" }, { label: "Name", key: "name" }, { label: "Type", key: "type" }, { label: "Official ID", key: "state_id" }, { label: "Born", key: "birth" }, { label: "Tags" }, { label: "Facts", key: "facts" }, { label: "Sources", key: "sources" }, { label: "Updated", key: "updated" }], f, load), body)), pg, hist);
 
   function paintBar() {
     bar.hidden = picked.size === 0;
@@ -129,8 +153,10 @@ export async function render(root, api, arg = "") {
   }
 
   async function load() {
-    const d = await api.get("/api/entities" + qs({ ...f, limit: PAGE }));
-    if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 8, class: "empty" }, "No datastore in this case yet."))); return; }
+    let d;
+    try { d = await api.get("/api/entities" + qs({ ...f, limit: PAGE })); qmsg.hidden = true; }
+    catch (e) { qmsg.textContent = e.message; qmsg.hidden = false; return; }
+    if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 9, class: "empty" }, "No datastore in this case yet."))); return; }
     summary.textContent = `${d.total.toLocaleString()} match.`;
     body.replaceChildren(...(d.rows.length ? d.rows.map((r) => {
       const box = h("input", { type: "checkbox", class: "pick", "aria-label": "Select " + r.name, checked: picked.has(r.id), disabled: r.type !== "Person" });
@@ -140,8 +166,8 @@ export async function render(root, api, arg = "") {
           r.ambiguous ? h("span", { class: "badge new", title: "Same-name entities are not merged by guess" }, "ambiguous") : "",
           r.same_name > 1 ? h("span", { class: "badge pending", title: "Another entity has the same name" }, r.same_name + " same name") : ""),
         h("td", {}, r.type), h("td", {}, r.state_id || (r.type === "Person" ? h("span", { class: "guess" }, "name only") : "")), h("td", {}, r.birth || ""),
-        h("td", { class: "num" }, r.fact_count), h("td", {}, evLinks(r.source_evidence)), h("td", {}, r.updated || ""));
-    }) : [h("tr", {}, h("td", { colspan: 8, class: "empty" }, "Nobody matches."))]));
+        h("td", {}, (r.tags || []).map((t) => tagChip(t))), h("td", { class: "num" }, r.fact_count), h("td", {}, evLinks(r.source_evidence)), h("td", {}, r.updated || ""));
+    }) : [h("tr", {}, h("td", { colspan: 9, class: "empty" }, "Nobody matches."))]));
     pager(pg, f, d.total, PAGE, load);
   }
   paintBar();
@@ -155,6 +181,7 @@ async function detail(root, api, id, all = false) {
   root.replaceChildren(h("a", { class: "back", href: "#entities" }, "← Entities"), h("h2", {}, e.name, " ", h("span", { class: "badge pending" }, e.type)),
     h("p", { class: "small" }, h("a", { href: "#timeline/" + id }, "Plot on timeline"), " · ", h("a", { href: "#connections/@" + id }, "Show connections"), " · ", h("a", { href: "#share/" + id }, "Share")),
     e.description ? h("p", { class: "small" }, e.description) : "",
+    tagsBlock(api, e, d.tags || [], () => detail(root, api, id, all)),
     editPanel(api, e, () => detail(root, api, id, all)),
     d.aliases.length ? h("p", { class: "small" }, "Also known as: ", d.aliases.map((a, i) => h("span", { title: (a.source === "merge" ? "from a joined duplicate" : "added by hand") + (a.created ? ", " + a.created : "") }, (i ? "; " : "") + a.alias))) : "",
     h("dl", { class: "kv" }, h("dt", {}, "Sources"), h("dd", {}, evLinks(e.source_evidence)), h("dt", {}, "Last updated"), h("dd", {}, e.updated || "")));
@@ -298,5 +325,27 @@ function accountsBlock(api, e, accounts, refresh) {
   if (accounts.length) box.append(h("ul", { class: "runs" }, accounts.map((a) => h("li", {}, h("a", { href: "#entities/" + a.id }, a.name), ` (${STATUS_TEXT[a.status]}) `,
     a.url ? h("a", { href: a.url, target: "_blank", rel: "noopener noreferrer" }, "profile") : "", a.basis ? h("span", { class: "small" }, " " + a.basis) : ""))));
   box.append(h("details", {}, h("summary", {}, "Add a social handle for " + e.name), socialForm(api, { id: e.id, name: e.name }, refresh)));
+  return box;
+}
+
+// Tags on one entity: important ones as callouts, the rest small; remove with ×, add from the defined tags.
+function tagsBlock(api, e, mine, refresh) {
+  const box = h("div", { class: "tagcallouts" });
+  const chip = (t) => {
+    const x = h("button", { class: "link", type: "button", "aria-label": `Remove tag ${t.label}`, title: t.source === "rule" ? "Remove it here; the rule will not put it back" : "Remove" }, "×");
+    x.addEventListener("click", async () => { await api.del(`/api/entities/${e.id}/tags/${t.id}`); refresh(); });
+    return tagChip(t, x);
+  };
+  box.append(...mine.filter((t) => t.important).map((t) => h("div", { class: `callout c-${t.color || "none"}` }, chip(t), t.basis ? h("span", { class: "small" }, " " + t.basis) : "")));
+  const rest = mine.filter((t) => !t.important);
+  if (rest.length) box.append(h("div", {}, ...rest.map((t) => [chip(t), " "]).flat()));
+  const sel = h("select", { "aria-label": "Add a tag" }, h("option", { value: "" }, "add a tag…")), why = h("input", { size: 24, placeholder: "why (optional)", "aria-label": "Why" });
+  api.get("/api/tags").then(({ tags }) => {
+    const have = new Set(mine.map((t) => t.id));
+    sel.append(...tags.filter((t) => !have.has(t.id)).map((t) => h("option", { value: t.id }, t.label)));
+    if (sel.options.length === 1) sel.hidden = why.hidden = true;
+  });
+  sel.addEventListener("change", async () => { if (sel.value) { await api.post(`/api/entities/${e.id}/tags`, { tag: sel.value, basis: why.value }); refresh(); } });
+  box.append(h("div", { class: "small" }, sel, " ", why));
   return box;
 }

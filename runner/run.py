@@ -117,9 +117,16 @@ def _run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None,
                                 url=b.get("source_url") or doc["evidence"].get("source_location", ""),
                                 tier=doc["evidence"].get("tier") or spec["tier"])
         notes += 1
+    tag_note = ""
+    try:                                                            # new facts may change who carries a tag; a broken tags.yaml must not fail the run
+        from datastore import tags
+        done = tags.apply(con, tags.load_rules(case_dir))
+        tag_note = "; ".join(done["problems"])[:300]
+    except Exception as e:
+        tag_note = f"tags not updated: {e}"[:300]
     con.commit()
     con.close()
-    return {"ev_id": ev_id, "folder": str(folder), "facts": n, "board_notes": notes}
+    return {"ev_id": ev_id, "folder": str(folder), "facts": n, "board_notes": notes, **({"tag_problems": tag_note} if tag_note else {})}
 
 def run_config(case_dir, name, connectors_root, accept_restricted=False):
     """Run a saved connector instance (see runner/config.py)."""
