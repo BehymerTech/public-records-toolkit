@@ -179,6 +179,15 @@ CREATE TABLE IF NOT EXISTS claims (
 );
 CREATE INDEX IF NOT EXISTS idx_claims_status ON claims(status);
 
+-- Which findings a claim rests on (many to many). Both sides keep their ids across reloads, so the link survives.
+CREATE TABLE IF NOT EXISTS claim_findings (
+  claim_id   TEXT NOT NULL REFERENCES claims(id) ON DELETE CASCADE,
+  finding_id TEXT NOT NULL REFERENCES findings(id) ON DELETE CASCADE,
+  created    TEXT,
+  PRIMARY KEY (claim_id, finding_id)
+);
+CREATE INDEX IF NOT EXISTS idx_claim_findings_finding ON claim_findings(finding_id);
+
 -- Data tables: CSV files loaded as-is into their own tables (t_<name>) so they can be browsed and searched. Every column is text.
 CREATE TABLE IF NOT EXISTS data_tables (
   name         TEXT PRIMARY KEY,                            -- table name without the t_ prefix

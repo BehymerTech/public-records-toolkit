@@ -4,6 +4,33 @@ import { h, qs, evLinks, pager, sortHead, commentsToggle } from "/app.js";
 const PAGE = 50;
 const STATUS = ["draft", "supported", "disputed", "retracted"], CONF = ["unrated", "low", "medium", "high"];
 
+// Pick findings by searching: returns {el, ids()} ; `initial` is [{id, label}]. onChange fires after each add or remove.
+function findingPicker(api, initial = [], onChange = () => {}) {
+  const chosen = new Map(initial.map((x) => [x.id, x.label]));
+  const chips = h("ul", { class: "runs" }), hits = h("ul", { class: "runs" });
+  const q = h("input", { type: "search", size: 30, placeholder: "find a finding: person, issue, detail", "aria-label": "Find a finding to link", autocomplete: "off" });
+  const drawChips = () => chips.replaceChildren(...[...chosen].map(([id, label]) => {
+    const rm = h("button", { class: "link", "aria-label": "Remove link to " + label }, "remove");
+    rm.addEventListener("click", () => { chosen.delete(id); drawChips(); onChange(); });
+    return h("li", {}, label || "(finding)", " ", rm);
+  }));
+  let timer;
+  q.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      if (!q.value.trim()) { hits.replaceChildren(); return; }
+      const d = await api.get("/api/findings" + qs({ q: q.value.trim(), limit: 8 }));
+      hits.replaceChildren(...d.rows.filter((r) => !chosen.has(r.id)).map((r) => {
+        const label = (r.name ? r.name + ": " : "") + r.issue, b = h("button", { class: "link" }, "add");
+        b.addEventListener("click", () => { chosen.set(r.id, label); hits.replaceChildren(); q.value = ""; drawChips(); onChange(); });
+        return h("li", {}, label, " ", b);
+      }));
+    }, 250);
+  });
+  drawChips();
+  return { el: h("div", {}, chips, q, hits), ids: () => [...chosen.keys()] };
+}
+
 export async function render(root, api, arg = "") {
   const tab = arg === "claims" ? "claims" : "findings";
   root.append(h("h2", {}, "Findings and claims"),
@@ -36,7 +63,7 @@ async function findings(root, api) {
       const more = h("details", {}, h("summary", {}, "detail"), h("p", { class: "small" }, r.detail || "(none)"), r.notified ? h("p", { class: "small" }, "Told: " + r.notified) : "");
       more.append(commentsToggle(api, "finding", r.id));
       return h("tr", {}, h("td", {}, r.entity_id ? h("a", { href: "#people/" + r.entity_id }, r.name) : ""), h("td", {}, h("span", { class: "badge pending" }, r.category || "")), h("td", {}, r.status),
-        h("td", { class: "cell-title" }, r.role), h("td", { class: "cell-title" }, r.issue, more), h("td", {}, evLinks(r.source_evidence)));
+        h("td", { class: "cell-title" }, r.role), h("td", { class: "cell-title" }, r.issue, r.claims.length ? h("div", { class: "small" }, h("a", { href: "#findings/claims" }, "Claims resting on this: " + r.claims.join(", "))) : "", more), h("td", {}, evLinks(r.source_evidence)));
     }) : [h("tr", {}, h("td", { colspan: 6, class: "empty" }, "No findings match."))]));
     pager(pg, f, d.total, PAGE, load);
   }
@@ -59,17 +86,18 @@ async function claims(root, api) {
   const nst = h("select", { id: "n-st" }, opt(STATUS, false)), ncf = h("select", { id: "n-cf" }, opt(CONF, false));
   const basis = h("input", { id: "n-basis", size: 50, placeholder: "how it is known: the document, or the command that was run" });
   const nev = h("input", { id: "n-ev", size: 24, placeholder: "EV-0001; EV-0002" });
+  const nfind = findingPicker(api);
   const msg = h("p", { class: "msg", role: "status" });
   const add = h("button", { class: "primary" }, "Add claim");
   add.addEventListener("click", async () => {
-    try { await api.post("/api/claims", { claim: text.value, status: nst.value, confidence: ncf.value, basis: basis.value, source_evidence: nev.value }); text.value = basis.value = nev.value = ""; msg.className = "msg ok"; msg.textContent = "Added."; go(); }
+    try { await api.post("/api/claims", { claim: text.value, status: nst.value, confidence: ncf.value, basis: basis.value, source_evidence: nev.value, finding_ids: nfind.ids() }); text.value = basis.value = nev.value = ""; nfind.el.replaceWith(Object.assign(nfind, findingPicker(api)).el); msg.className = "msg ok"; msg.textContent = "Added."; go(); }
     catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
   });
   root.append(summary,
     h("div", { class: "filters" }, h("div", {}, h("label", { for: "c-st" }, "Status"), st), h("div", {}, h("label", { for: "c-cf" }, "Confidence"), cf), h("div", {}, h("label", { for: "c-q" }, "Search"), search)),
     h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "Ref", key: "ref" }, { label: "Claim", key: "claim" }, { label: "Status", key: "status" }, { label: "Confidence", key: "confidence" }, { label: "About", key: "subject" }, { label: "Evidence" }], f, load), body)), pg,
     h("details", {}, h("summary", {}, "Add a claim"), h("p", { class: "small" }, "A claim can be marked supported only with a basis and the evidence it rests on; otherwise leave it as a draft."),
-      h("div", { class: "form" }, h("label", { for: "n-claim" }, "Claim"), text, h("label", { for: "n-st" }, "Status"), nst, h("label", { for: "n-cf" }, "Confidence"), ncf, h("label", { for: "n-basis" }, "Basis"), basis, h("label", { for: "n-ev" }, "Evidence"), nev), add, msg));
+      h("div", { class: "form" }, h("label", { for: "n-claim" }, "Claim"), text, h("label", { for: "n-st" }, "Status"), nst, h("label", { for: "n-cf" }, "Confidence"), ncf, h("label", { for: "n-basis" }, "Basis"), basis, h("label", { for: "n-ev" }, "Evidence"), nev, h("label", {}, "Findings it rests on"), nfind.el), add, msg));
 
   async function load() {
     const d = await api.get("/api/claims" + qs({ ...f, limit: PAGE }));
@@ -82,7 +110,14 @@ async function claims(root, api) {
       const save = async (body) => { try { await api.put("/api/claims/" + r.id, body); note.textContent = "saved"; } catch (e) { note.textContent = e.message; note.className = "small warnflag"; load(); } };
       s.addEventListener("change", () => save({ status: s.value })); c.addEventListener("change", () => save({ confidence: c.value }));
       return h("tr", {}, h("td", {}, r.ref),
-        h("td", { class: "cell-title" }, r.claim, h("details", {}, h("summary", {}, "basis"), r.basis ? h("p", { class: "small" }, r.basis) : h("div", { class: "guess" }, "no basis recorded"), r.result ? h("p", { class: "small" }, "Result: " + r.result) : ""), commentsToggle(api, "claim", r.id)),
+        h("td", { class: "cell-title" }, r.claim, h("details", {}, h("summary", {}, "basis"), r.basis ? h("p", { class: "small" }, r.basis) : h("div", { class: "guess" }, "no basis recorded"), r.result ? h("p", { class: "small" }, "Result: " + r.result) : ""),
+          h("details", {}, h("summary", {}, `findings (${r.findings.length})`), (() => {
+            const fm = h("div", { class: "small", role: "status" });
+            const pick = findingPicker(api, r.findings, async () => {
+              try { await api.put(`/api/claims/${r.id}/findings`, { finding_ids: pick.ids() }); fm.textContent = "saved"; } catch (e) { fm.textContent = e.message; }
+            });
+            return h("div", {}, pick.el, fm);
+          })()), commentsToggle(api, "claim", r.id)),
         h("td", {}, s, note), h("td", {}, c), h("td", {}, r.subject_entity_id ? h("a", { href: "#people/" + r.subject_entity_id }, r.subject) : ""), h("td", {}, evLinks(r.source_evidence)));
     }) : [h("tr", {}, h("td", { colspan: 6, class: "empty" }, "No claims yet. Add one below, or import an evidence ledger."))]));
     pager(pg, f, d.total, PAGE, load);

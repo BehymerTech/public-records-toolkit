@@ -1,5 +1,5 @@
 // Tables page: CSV files loaded as data tables, with search, sortable columns and paging.
-import { h, qs, evLinks, pager, sortHead } from "/app.js";
+import { h, qs, evLinks, pager, sortHead , commentsPanel } from "/app.js";
 
 const PAGE = 50;
 
@@ -34,4 +34,5 @@ export async function render(root, api, arg = "") {
     pager(pg, f, d.total, PAGE, load);
   }
   await load();
+  root.append(commentsPanel(api, "table", arg));
 }
