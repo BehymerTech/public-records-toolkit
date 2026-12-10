@@ -1,4 +1,4 @@
-import os, shutil, sqlite3, subprocess, sys, tempfile, unittest
+import json, os, shutil, sqlite3, subprocess, sys, tempfile, unittest
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -92,3 +92,30 @@ class GuardMessage(unittest.TestCase):
                 self.assertEqual(r.returncode, code, text + r.stdout)
         finally:
             shutil.rmtree(d)
+
+class DataTables(unittest.TestCase):
+    def test_load_and_browse(self):
+        import tempfile, shutil
+        from datastore import tables, store
+        d = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, d)
+        shutil.copytree(Path(__file__).resolve().parent.parent / "examples" / "sample-case", d / "c")
+        con = store.connect(d / "c" / "datastore" / "case.db") if (d / "c" / "datastore").exists() else store.connect(d / "case.db")
+        self.addCleanup(con.close)
+        done, problems = tables.load_config(con, d / "c")
+        self.assertEqual((done, problems), ([("vendors", 4)], []))
+        meta = {c["name"]: c for c in json.loads(con.execute("SELECT columns_json FROM data_tables WHERE name='vendors'").fetchone()[0])}
+        self.assertEqual(list(meta), ["vendor_name", "contract_amount", "year", "notes"])
+        self.assertTrue(meta["contract_amount"]["numeric"]); self.assertFalse(meta["vendor_name"]["numeric"])
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM t_vendors").fetchone()[0], 4)
+        tables.load_config(con, d / "c")                      # reload replaces, never duplicates
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM t_vendors").fetchone()[0], 4)
+
+    def test_headers_and_guards(self):
+        from datastore import tables
+        self.assertEqual(tables.clean_headers(["Name", "name", "", "2024 Total", "A/B"]), ["name", "name_2", "col_3", "c_2024_total", "a_b"])
+        import tempfile, shutil
+        from datastore import store
+        d = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, d)
+        con = store.connect(d / "x.db"); self.addCleanup(con.close)
+        with self.assertRaises(ValueError):
+            tables.load_csv(con, d, "../../etc/passwd")

@@ -23,7 +23,7 @@ class Base(unittest.TestCase):
         con.execute("INSERT INTO evidence_files(id,ev_id,path,role,ext,size_bytes,sha256) VALUES (?,?,?,?,?,?,?)",
                     (cls.evil, "EV-0001", "../../../../etc/hostname", "original", "", 1, ""))
         con.commit(); con.close()
-        (cls.case / "config").mkdir()
+        (cls.case / "config").mkdir(exist_ok=True)
         (cls.case / "config" / "views.yaml").write_text("""views:
   - {id: explorer, title: Explorer, description: d, type: embed, url: "http://{host}:8765/"}
   - {id: docs, title: Docs, type: link, url: "https://example.org/"}
@@ -408,3 +408,22 @@ class Timeline(Base):
         d = self.get(f"/api/timeline?entities={biz}&fields=_actions,_action_events")[1]
         self.assertEqual({e["series"] for e in d["events"]}, {"Actions", "Action history"})
         self.assertTrue(all(e["link"].startswith("#actions/") for e in d["events"]))
+
+class DataTablesApi(Base):
+    def setUp(self):
+        from datastore import tables
+        con = store.connect(self.db)
+        tables.load_config(con, self.case)
+        con.close()
+
+    def test_listing_browse_sort_search(self):
+        s, lst = self.get("/api/tables")
+        self.assertEqual([(t["name"], t["rows"]) for t in lst], [("vendors", 4)])
+        d = self.get("/api/tables/vendors")[1]
+        self.assertEqual(d["total"], 4)
+        top = self.get("/api/tables/vendors?sort=contract_amount&dir=desc")[1]["rows"][0]
+        self.assertEqual(top[0], "Cedar Works")                       # numeric sort, not text
+        self.assertEqual(self.get("/api/tables/vendors?q=riverbend")[1]["total"], 2)
+        self.assertEqual(self.get("/api/tables/vendors?sort=notes")[1]["rows"][-1][3], "")   # blanks last
+        self.assertEqual(self.get("/api/tables/vendors?sort=x;drop")[1]["total"], 4)       # unknown sort ignored
+        self.assertEqual(self.get("/api/tables/nope")[0], 404)

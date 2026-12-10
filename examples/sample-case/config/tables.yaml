@@ -1,0 +1,4 @@
+tables:
+  - path: vendors.csv
+    title: Vendor payments
+    description: Synthetic vendor payments for the sample case.
