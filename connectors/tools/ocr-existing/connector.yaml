@@ -1,0 +1,16 @@
+id: tool-ocr-existing
+kind: job                      # works on the case itself: adds extracted text to evidence items that were saved without any
+jurisdiction: any
+title: Read the text of evidence PDFs and images that were saved without it (OCR)
+tier: T3
+sensitivity: normal
+fetch: python3 fetch.py
+timeout: 7200
+inputs:
+  - {name: limit, type: integer, required: false, note: "items to read per run (default 10, cap 200); the rest wait for the next run"}
+  - {name: redo, type: string, required: false, note: "evidence IDs to read again even if they were tried or already have text, comma separated, for example EV-0081,EV-0092"}
+  - {name: dpi, type: integer, required: false, note: "OCR resolution, default 200"}
+emits:
+  files: [text/<original>.txt]
+rate_limit: none (local processing)
+terms_note: "Runs on this machine only (pdftotext, then tesseract for scanned pages and images). The original is never touched. The text is added to the item as text/<name>.txt, listed in the item's manifest with its SHA-256, noted in the chain of custody and indexed for Search. An item counts as unread when it has an original PDF or image and under 200 characters of text. OCR can contain errors: check the original before quoting it."
