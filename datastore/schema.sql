@@ -1,4 +1,4 @@
--- Public Records Workbench datastore. Standard library SQLite.
+-- Public Records Toolkit datastore. Standard library SQLite.
 -- IDs are random UUIDs so two people with the same name stay separate entities.
 
 CREATE TABLE IF NOT EXISTS entities (

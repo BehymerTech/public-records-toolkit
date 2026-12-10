@@ -5,7 +5,7 @@ Two layers:
  1. Built-in patterns (always on): real-looking state IDs, SSNs, phone numbers, non-example email addresses.
     The synthetic sample uses ZZ-prefixed IDs and example.org addresses, which are allowed.
  2. A private blocklist (one term per line, case-insensitive, '#' comments) kept OUTSIDE the repo:
-      $PRW_BLOCKLIST, else ~/.config/public-records-workbench/blocklist.txt
+      $PRT_BLOCKLIST, else ~/.config/public-records-toolkit/blocklist.txt
     A blocklist inside a public repo would itself leak the names, so it is never committed.
 
 usage: check_case_data.py [--staged] [--require-blocklist]
@@ -26,7 +26,7 @@ def files(staged):
     return [Path(p) for p in subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.splitlines()]
 
 def blocklist():
-    p = Path(os.environ.get("PRW_BLOCKLIST") or Path.home() / ".config" / "public-records-workbench" / "blocklist.txt")
+    p = Path(os.environ.get("PRT_BLOCKLIST") or Path.home() / ".config" / "public-records-toolkit" / "blocklist.txt")
     if not p.exists():
         return None
     return [t.strip().lower() for t in p.read_text().splitlines() if t.strip() and not t.startswith("#")]

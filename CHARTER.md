@@ -1,4 +1,4 @@
-# Charter: Public Records Workbench
+# Charter: Public Records Toolkit
 
 ## Purpose
 A local-first toolkit for people who investigate public institutions from public records: journalists, watchdogs, researchers, and citizens. It keeps evidence, entities, records requests, and claims in one place, and keeps proven facts separate from inference.
@@ -34,5 +34,5 @@ Selected pieces from assafkip/investigators-copilot (MIT) may be copied with not
 
 ## Open decisions
 - License (MIT, Apache-2.0, or AGPL).
-- Name of the project (working name: Public Records Workbench).
+- Name: settled as Public Records Toolkit.
 - Whether the voter-file connector ships at all.
