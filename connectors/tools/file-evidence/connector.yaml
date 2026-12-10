@@ -10,5 +10,7 @@ inputs:
   - {name: provided_by, type: string, required: false, note: "who or what supplied the file, for the chain of custody"}
 emits:
   evidence: {type: document}
+  facts:
+    - {entity_type: Person, field: pay_event}   # only when the optional pay-history step found pay records
 rate_limit: none (local processing)
 terms_note: "Creates an evidence item for a file you placed in the dropbox: the original is copied unchanged, its SHA-256 is recorded, and any text extracted from it is saved beside it. The tier defaults to T3 (unverified): raise it once you know where the file came from."

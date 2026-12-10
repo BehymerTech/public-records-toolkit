@@ -1,0 +1,17 @@
+id: tool-pay-history
+kind: transform                # a pipeline step: reads the OCR text and writes pay records for the evidence step to load; records nothing by itself
+jurisdiction: any
+title: Find pay and personnel actions in a document's text (a person's name beside a dollar amount)
+tier: T3
+sensitivity: normal
+fetch: python3 fetch.py
+timeout: 300
+inputs:
+  - {name: file, type: path, required: true, note: "the dropped file (its name may carry the meeting date)"}
+  - {name: work_dir, type: path, required: true, note: "the pipeline's working folder; reads text/*.txt, writes pay_events.json"}
+  - {name: date, type: string, required: false, note: "document date YYYY-MM-DD; otherwise read from the file name or the first date in the text"}
+  - {name: min_rows, type: integer, required: false, note: "write nothing unless at least this many lines look like pay records (default 3), so an unrelated PDF is left alone"}
+emits:
+  files: [pay_events.json]
+rate_limit: none (local processing)
+terms_note: "Runs on this machine only. A line counts as a pay record when it has a name written 'Last, First', a dollar amount and a personnel word (hire, salary, supplemental, step, stipend, contract, ...). OCR errors and lists that merely mention a name and a price can still produce wrong rows: every row keeps the original line so it can be checked against the document."

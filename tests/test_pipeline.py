@@ -1,4 +1,4 @@
-import importlib.util, json, shutil, sys, tempfile, unittest
+import sqlite3, importlib.util, json, shutil, sys, tempfile, unittest
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -42,7 +42,7 @@ class Pipeline(unittest.TestCase):
         self.assertTrue((self.case / "dropbox" / "processed" / f"{ev}--Budget memo.pdf").exists())
         self.assertEqual(list((self.case / "dropbox" / "inbox").glob("*")), [])
         steps = [(e["stage"], e["status"]) for e in pipeline.events(self.case) if e["file"] == "Budget memo.pdf"]
-        self.assertEqual(steps, [("*", "running"), ("text", "running"), ("text", "done"), ("evidence", "running"), ("evidence", "done"), ("*", "done")])
+        self.assertEqual(steps, [("*", "running"), ("text", "running"), ("text", "done"), ("pay", "running"), ("pay", "done"), ("evidence", "running"), ("evidence", "done"), ("*", "done")])
 
     @unittest.skipUnless(shutil.which("pdftotext"), "poppler is not installed")
     def test_same_content_is_a_duplicate_and_a_broken_file_fails_with_a_reason(self):
@@ -55,6 +55,21 @@ class Pipeline(unittest.TestCase):
         self.assertTrue((self.case / "dropbox" / "failed" / "broken.pdf").exists())
         self.assertIn("readable PDF", (self.case / "dropbox" / "failed" / "broken.pdf.error.txt").read_text())
         self.assertEqual(pipeline.counts(self.case)["duplicates"], 1)
+
+    def test_personnel_lists_load_pay_records_on_the_people_named_and_other_files_load_none(self):
+        hr = ("Human Resources Report, December 14, 2021\n"
+              "C17 Roe, Jane Teacher Supplemental 8/18/21 - 5/31/22 001 Example Elementary Student Council Advisor $426.52\n"
+              "C18 Doe, Sam Temporary New Hire 8/10/15 001 Administration Substitute $9.65 Hourly NTE 65\n"
+              "D4 Poe, Alex Rehire 8/24/21 Classified Annually $31,000.00\n")
+        pipeline.accept(self.case, "HR_12-14-2021.txt", hr.encode()); pipeline.accept(self.case, "memo.txt", b"Lunch with Smith, Pat cost $12.00 and nothing else.")
+        res = {r["file"]: r for r in pipeline.run_all(self.case, CONN, log=lambda m: None)}
+        self.assertEqual({r["status"] for r in res.values()}, {"done"})
+        con = sqlite3.connect(self.case / "datastore" / "case.db")
+        try:
+            rows = con.execute("SELECT e.name, f.value, f.date FROM facts f JOIN entities e ON e.id=f.entity_id WHERE f.field='pay_event' ORDER BY e.name").fetchall()
+        finally:
+            con.close()
+        self.assertEqual(rows, [("Alex Poe", "$31,000.00", "2021-12-14"), ("Jane Roe", "$426.52", "2021-12-14"), ("Sam Doe", "$9.65", "2021-12-14")])
 
     def test_files_that_do_not_match_are_left_alone_and_names_are_made_safe(self):
         name = pipeline.accept(self.case, "../../etc/evil name?.exe", b"x")
@@ -122,11 +137,11 @@ class PipelineApi(unittest.TestCase):
             time.sleep(0.25)
         self.assertEqual((st["counts"]["processed"], st["counts"]["inbox"]), (1, 0))
         self.assertEqual([p["name"] for p in st["pipelines"]], ["pdf-dropbox"])
-        self.assertEqual([x["kind"] for x in st["pipelines"][0]["stages"]], ["transform", "source"])
+        self.assertEqual([x["kind"] for x in st["pipelines"][0]["stages"]], ["transform", "transform", "source"])
         self.assertTrue(any(e["status"] == "done" and e["stage"] == "*" for e in st["events"]))
         s, flows = self.call("GET", "/api/workflows")
         pipe = next(f for f in flows if f["kind"] == "pipeline")
-        self.assertEqual([x["type"] for x in pipe["steps"]], ["dropbox", "transform", "connector", "evidence"])
+        self.assertEqual([x["type"] for x in pipe["steps"]], ["dropbox", "transform", "transform", "connector", "evidence"])
         self.assertEqual(pipe["last_status"], "done")
 
     def test_uploads_of_other_kinds_or_empty_files_are_refused(self):

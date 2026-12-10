@@ -6,6 +6,7 @@
         match: ["*.pdf", "*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.txt", "*.md"]
         stages:
           - {id: text,     connector: tool-pdf-ocr,       inputs: {file: "{file}", work_dir: "{work_dir}"}}
+          - {id: pay,      connector: tool-pay-history,   inputs: {file: "{file}", work_dir: "{work_dir}"}}   # optional: pay records in HR lists
           - {id: evidence, connector: tool-file-evidence, inputs: {file: "{file}", work_dir: "{work_dir}"}}
 
 Folders under <case>/dropbox/:  inbox/ (drop files here)  processing/  processed/ (named EV-NNNN--original name)  failed/ (with the reason)
@@ -26,6 +27,7 @@ DEFAULT_MATCH = ["*.pdf", "*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.txt"
 DEFAULT = {"pipeline": "pdf-dropbox", "title": "PDFs and images to searchable evidence",
            "match": DEFAULT_MATCH,
            "stages": [{"id": "text", "connector": "tool-pdf-ocr", "inputs": {"file": "{file}", "work_dir": "{work_dir}"}},
+                      {"id": "pay", "connector": "tool-pay-history", "inputs": {"file": "{file}", "work_dir": "{work_dir}"}},
                       {"id": "evidence", "connector": "tool-file-evidence", "inputs": {"file": "{file}", "work_dir": "{work_dir}"}}]}
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,60}$")
 PIPE_LOCK = threading.Lock()
