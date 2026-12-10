@@ -18,6 +18,12 @@ def get(domain, dataset, params):
         with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=TIMEOUT) as r:
             d = json.loads(r.read().decode("utf-8", "replace"))
     except urllib.error.HTTPError as e:
+        try:
+            why = json.loads(e.read().decode("utf-8", "replace")).get("message", "")
+        except Exception:
+            why = ""
+        if "app_token" in why.lower() and os.environ.get("SOCRATA_APP_TOKEN"):
+            raise SystemExit("Socrata rejected the app token (\"%s\"). Paste the App Token (a short string from the app tokens section of Developer Settings), not an API key secret; or clear it under Settings, API tokens to run without one." % why)
         raise SystemExit(f"Socrata portal {domain} answered HTTP {e.code} for dataset {dataset}" + {
             400: " (bad $where, $order or column name)", 401: " (the dataset is private)", 403: " (the dataset needs an app token or is private)",
             404: " (check the domain and dataset id)", 429: " (throttled: set SOCRATA_APP_TOKEN under Settings, API tokens)"}.get(e.code, ""))
