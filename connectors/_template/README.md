@@ -1,0 +1,1 @@
+Copy this folder to `connectors/<jurisdiction>/<name>/`, add `connector.yaml` and `fetch.py` per `docs/contracts/connector.md`, and a synthetic fixture. See `connectors/oh/educator-core/` for a working example.

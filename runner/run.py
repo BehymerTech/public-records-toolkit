@@ -1,0 +1,117 @@
+"""Connector runner. Standard library plus PyYAML.
+
+The runner, not the connector, writes evidence folders and datastore rows, so hashing, IDs and provenance are uniform.
+A connector is a subprocess: it receives its inputs as JSON on stdin and prints one JSON document on stdout.
+It never gets a case path and cannot write outside its own process.
+
+usage: python3 -m runner.run CONNECTOR_DIR --case CASE_DIR --input key=value [--input ...] [--accept-restricted]
+"""
+import argparse, csv, datetime, hashlib, json, re, shlex, subprocess, sys
+from pathlib import Path
+from datastore import ingest, store
+from . import connector
+
+SAFE_NAME = re.compile(r"^[\w][\w.\- ]{0,120}$")
+
+class ConnectorError(Exception):
+    pass
+
+def next_ev_id(items_dir):
+    nums = [int(m.group(1)) for p in items_dir.glob("EV-*") if (m := re.match(r"EV-(\d{4})", p.name))]
+    return f"EV-{(max(nums) + 1 if nums else 1):04d}"
+
+def slugify(s):
+    return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:60] or "item"
+
+def validate(spec, doc):
+    ev = doc.get("evidence")
+    if not isinstance(ev, dict) or not ev.get("title") or not ev.get("originals"):
+        raise ConnectorError("output needs evidence.title and at least one evidence.originals entry")
+    for o in ev["originals"]:
+        if not SAFE_NAME.match(o.get("filename", "")) or "/" in o["filename"] or ".." in o["filename"]:
+            raise ConnectorError(f"unsafe original filename: {o.get('filename')!r}")
+        if ("text" in o) == ("content_b64" in o):
+            raise ConnectorError("each original needs exactly one of text or content_b64")
+    for f in doc.get("facts") or []:
+        key = (f.get("entity_type"), f.get("field"))
+        if key not in spec["_allowed_facts"]:
+            raise ConnectorError(f"fact {key} is not declared in connector.yaml emits")
+        if not f.get("name"):
+            raise ConnectorError("every fact needs a name")
+
+def write_evidence(case_dir, spec, doc, inputs):
+    ev = doc["evidence"]
+    items = Path(case_dir) / "evidence" / "items"
+    items.mkdir(parents=True, exist_ok=True)
+    ev_id = next_ev_id(items)
+    d = items / f"{ev_id}-{slugify(ev['title'])}"
+    (d / "originals").mkdir(parents=True)
+    (d / "text").mkdir()
+    first_sha = ""
+    for o in ev["originals"]:
+        data = o["text"].encode() if "text" in o else __import__("base64").b64decode(o["content_b64"])
+        (d / "originals" / o["filename"]).write_bytes(data)
+        first_sha = first_sha or hashlib.sha256(data).hexdigest()
+    for t in ev.get("text") or []:
+        (d / "text" / t["filename"]).write_text(t["text"])
+    (d / "content.md").write_text(ev.get("content_md") or f"# {ev['title']}\n")
+    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    (d / "source.json").write_text(json.dumps({
+        "ev_id": ev_id, "slug": d.name[8:], "type": ev.get("type", "document"), "source_tier": ev.get("tier") or spec["tier"],
+        "url": ev.get("source_location", ""), "collected": ev.get("collected") or now[:10], "sha256": first_sha,
+        "overall_status": "collected", "connector": spec["id"]}, indent=1))
+    (d / "chain-of-custody.md").write_text(
+        f"Collected by connector `{spec['id']}` at {now}.\nInputs: {json.dumps(inputs, sort_keys=True)}\n")
+    files = sorted(p for p in d.rglob("*") if p.is_file() and p.name != "manifest.csv")
+    with open(d / "manifest.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["file", "sha256"])
+        for p in files:
+            w.writerow([p.relative_to(d).as_posix(), ingest.sha256(p)])
+    return ev_id, d
+
+def run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None, timeout=300):
+    spec = connector.load(connector_dir)
+    if spec["sensitivity"] == "restricted" and not accept_restricted:
+        raise ConnectorError(f"{spec['id']} is a restricted connector: {spec.get('terms_note', '')} Re-run with --accept-restricted.")
+    proc = subprocess.run(shlex.split(spec["fetch"]), cwd=spec["_dir"], input=json.dumps(inputs), capture_output=True, text=True, timeout=timeout)
+    if proc.returncode != 0:
+        raise ConnectorError(f"connector exited {proc.returncode}: {proc.stderr.strip()[:500]}")
+    try:
+        doc = json.loads(proc.stdout)
+    except json.JSONDecodeError as e:
+        raise ConnectorError(f"connector output is not JSON: {e}")
+    validate(spec, doc)
+    ev_id, folder = write_evidence(case_dir, spec, doc, inputs)
+    con = store.connect(db_path or Path(case_dir) / "datastore" / "case.db")
+    ingest.ingest_evidence(con, case_dir)
+    loaded_from = f"connector:{spec['id']}"
+    n = 0
+    for f in doc.get("facts") or []:
+        if f["entity_type"] == "Person":
+            eid, basis = store.person(con, f["name"], f.get("state_id", ""), ev_id, "", loaded_from)
+        else:
+            eid, basis = store.named(con, f["entity_type"], f["name"], "", ev_id), "name-exact"
+        store.add_fact(con, eid, f["field"], f.get("value", ""), note=f.get("note", ""), date=f.get("date"), evidence=ev_id,
+                       url=doc["evidence"].get("source_location", ""), tier=doc["evidence"].get("tier") or spec["tier"],
+                       record_ref=f.get("record_ref", ""), match_basis=basis, loaded_from=loaded_from)
+        n += 1
+    con.commit()
+    con.close()
+    return {"ev_id": ev_id, "folder": str(folder), "facts": n}
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("connector_dir"); ap.add_argument("--case", required=True)
+    ap.add_argument("--input", action="append", default=[], help="key=value")
+    ap.add_argument("--accept-restricted", action="store_true")
+    a = ap.parse_args()
+    inputs = dict(i.split("=", 1) for i in a.input)
+    try:
+        print(json.dumps(run(a.connector_dir, a.case, inputs, a.accept_restricted)))
+    except ConnectorError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+
+if __name__ == "__main__":
+    sys.exit(main())
