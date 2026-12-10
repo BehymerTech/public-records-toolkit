@@ -1,4 +1,4 @@
-import shutil, sqlite3, subprocess, sys, tempfile, unittest
+import os, shutil, sqlite3, subprocess, sys, tempfile, unittest
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -79,3 +79,16 @@ class Guards(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class GuardMessage(unittest.TestCase):
+    def test_commit_message_is_checked(self):
+        d = Path(tempfile.mkdtemp())
+        try:
+            (d / "bl.txt").write_text("secretname\n")
+            for text, code in (("Fix sorting\n", 0), ("Example: SecretName was joined\n", 1), ("Call " + "937-555" + "-0100\n", 1)):
+                (d / "msg").write_text(text)
+                r = subprocess.run([sys.executable, str(ROOT / "tools" / "check_case_data.py"), "--message", str(d / "msg")],
+                                   capture_output=True, text=True, env={**os.environ, "PRT_BLOCKLIST": str(d / "bl.txt")})
+                self.assertEqual(r.returncode, code, text + r.stdout)
+        finally:
+            shutil.rmtree(d)

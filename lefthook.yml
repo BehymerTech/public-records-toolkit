@@ -1,4 +1,8 @@
 # Install: `lefthook install`. Both checks also run in CI.
+commit-msg:
+  commands:
+    case-data-message:
+      run: python3 tools/check_case_data.py --message {1}
 pre-commit:
   commands:
     case-data:
