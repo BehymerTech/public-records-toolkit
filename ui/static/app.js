@@ -3,6 +3,7 @@ export function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
     if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k.startsWith("aria-") && typeof v === "boolean") el.setAttribute(k, String(v));
     else if (v === true) el.setAttribute(k, "");
     else if (v !== false && v != null) el.setAttribute(k, v);
   }
@@ -22,7 +23,10 @@ async function parse(r) {
   return data;
 }
 
+import { mountThemePicker } from "/theme.js";
+
 async function main() {
+  mountThemePicker(document.getElementById("theme-slot"), h);
   const pages = await (await fetch("/pages.json")).json();
   const nav = document.getElementById("nav");
   const root = document.getElementById("page");

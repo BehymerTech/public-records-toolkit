@@ -5,7 +5,7 @@ export async function render(root, api, arg = "") {
   const [connectors, configs] = await Promise.all([api.get("/api/connectors"), api.get("/api/configs")]);
   const byId = Object.fromEntries(connectors.map((c) => [c.id, c]));
   const state = { selected: null, name: "", values: {} };
-  const left = h("div"), right = h("div");
+  const left = h("div"), right = h("div", { class: "card" });
   root.append(h("div", { class: "cols" }, left, right));
 
   function pick(connectorId, name = "", values = {}) {

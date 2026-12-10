@@ -100,10 +100,10 @@ flowchart TD
 | `datastore/` | SQLite schema (`schema.sql`), helpers (`store.py`: IDs, identity matching, facts, board notes), `ingest.py` (case folder to database, manifest verification), and `actions.py` (Markdown tracker import into the actions table, status guessing, manual confirmation) |
 | `runner/` | `run.py` (the connector runner: gates restricted connectors, validates output, writes evidence folders, loads facts and board notes; `--config` runs a saved instance), `connector.py` (loads and validates `connector.yaml`), and `config.py` (discovers connectors, validates inputs, saves and loads instance configs) |
 | `connectors/` | Jurisdiction connectors, one folder each with a `connector.yaml` and a `fetch` entry point. Shipped: `educator-core` (Ohio licensure profile), `diligent-community` (public meeting schedule and document list: which meetings exist, what is posted, whether minutes are up) and `boarddocs` (meeting list plus detailed agenda text saved as searchable evidence; no vote parsing yet), each with a synthetic offline fixture and each checked once against a live public portal. `_template/` is the starting point |
-| `ui/` | The light web UI: `server.py` (stdlib server, host and origin checks), `api/connectors.py` (list connectors, view and save configs), `static/` (shell, `app.js` router, `style.css`, `pages.json`, `pages/connectors.js`) |
-| `docs/` | Contracts: `contracts/evidence-item.md` (folder format) and `contracts/connector.md` (connector YAML, draft) |
+| `ui/` | The light web UI: `server.py` (stdlib server, host and origin checks), `api/connectors.py` (list connectors, view and save configs), `static/` (shell `index.html`, `app.js` router, `theme.js` picker, `theme-init.js` no-flash loader, `themes.css` palettes, `themes.json`, `style.css` layout, `pages.json`, `pages/connectors.js`) |
+| `docs/` | `screenshots/` (UI images for this README) and contracts: `contracts/evidence-item.md` (folder format) and `contracts/connector.md` (connector YAML, draft) |
 | `examples/` | `sample-case/`: a fully synthetic case (invented names, `ZZ` IDs, `example.org` URLs) used by the tests |
-| `tests/` | `test_datastore.py`: identity matching, idempotence, evidence integrity, plus the two repository guards. `test_actions.py`: tracker import and status confirmation. `test_ui.py`: API, validation, host/origin checks, static serving. `test_runner.py`: all three connectors end to end, board-note upserts, dropped identifiers, restricted gating, undeclared facts, unsafe filenames, failed connectors |
+| `tests/` | `test_datastore.py`: identity matching, idempotence, evidence integrity, plus the two repository guards. `test_actions.py`: tracker import and status confirmation. `test_themes.py`: theme completeness and contrast. `test_ui.py`: API, validation, host/origin checks, static serving. `test_runner.py`: all three connectors end to end, board-note upserts, dropped identifiers, restricted gating, undeclared facts, unsafe filenames, failed connectors |
 | `tools/` | `check_case_data.py` (blocks real case data) and `check_readme.py` (keeps this README current) |
 
 ## Web UI and connector configs
@@ -121,6 +121,16 @@ flowchart LR
 ```
 
 The UI is a tiny stdlib server plus static ES modules: no framework, no build step. A page is one file in `ui/static/pages/` listed in `pages.json`; an API is one module in `ui/api/` with a `register(routes, ctx)` function. The Connectors page lists connectors, builds a form from each connector's declared inputs, and saves the values to `config/connectors/<name>.yaml` in the case workspace (or opens an existing one: `#connectors/<config name>`). Secrets are never stored in configs.
+
+### Themes
+
+Six themes: Light, Dark, Solarized Light, Solarized Dark, Monokai, and Neon Night (an original cyberpunk palette: near-black indigo with cyan and magenta neon and a soft glow). The picker is in the header; the choice is remembered in the browser, and the first visit follows the system light/dark setting. `?theme=<id>` overrides it for one view.
+
+| Light | Neon Night |
+|---|---|
+| ![Connectors page, light theme](docs/screenshots/connectors-light.png) | ![Connectors page, Neon Night theme](docs/screenshots/connectors-neon-night.png) |
+
+Palettes live in `ui/static/themes.css` (one block per theme, identical tokens) and are listed in `themes.json`. `style.css` uses tokens only, never literal colors. `tests/test_themes.py` fails if a theme is missing a token or any text pair falls below WCAG AA contrast (4.5:1), so a new theme can be tuned by number.
 
 ## How a connector run works
 
