@@ -134,3 +134,44 @@ class Views(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+class Sorting(Base):
+    def ids(self, path, key="ev_id"):
+        return [r[key] for r in self.get(path)[1]["rows"]]
+    def test_evidence_sort_both_directions_and_default(self):
+        self.assertEqual(self.ids("/api/evidence"), ["EV-0003", "EV-0002", "EV-0001"])
+        self.assertEqual(self.ids("/api/evidence?sort=ev_id&dir=asc"), ["EV-0001", "EV-0002", "EV-0003"])
+        self.assertEqual(self.ids("/api/evidence?sort=ev_id&dir=desc"), ["EV-0003", "EV-0002", "EV-0001"])
+        titles = self.ids("/api/evidence?sort=title&dir=asc", "title")
+        self.assertEqual(titles, sorted(titles, key=str.lower))
+
+    def test_people_sort_by_official_id_puts_blanks_last(self):
+        ids = self.ids("/api/people?sort=state_id&dir=asc", "state_id")
+        known = [i for i in ids if i]
+        self.assertEqual(known, sorted(known))
+        self.assertEqual(ids[:len(known)], known)                     # blanks sink to the end, not the top
+        names = self.ids("/api/people?sort=name&dir=desc", "name")
+        self.assertEqual(names, sorted(names, key=str.lower, reverse=True))
+
+    def test_board_notes_and_actions_sort(self):
+        d = self.ids("/api/actions?sort=title&dir=desc", "title")
+        self.assertEqual(d, sorted(d, key=str.lower, reverse=True))
+        self.assertEqual(self.get("/api/board-notes?sort=date&dir=asc")[0], 200)
+
+    def test_unknown_sort_key_is_ignored_and_cannot_inject(self):
+        base = self.ids("/api/evidence")
+        for bad in ("nope", "ev_id;DROP%20TABLE%20evidence", "1)--", "title%20DESC"):
+            s, d = self.get(f"/api/evidence?sort={bad}&dir=asc")
+            self.assertEqual((s, [r["ev_id"] for r in d["rows"]]), (200, base))
+        self.assertEqual(self.q("SELECT COUNT(*) FROM evidence")[0][0], 3)
+
+class RefSort(Base):
+    def test_refs_sort_naturally(self):
+        con = store.connect(self.db)
+        for r in ("10", "9", "C2", "C10"):
+            con.execute("INSERT OR IGNORE INTO actions(id,ref,kind,title,status,status_basis,loaded_from) VALUES (?,?,?,?,?,?,?)", (str(uuid.uuid4()), r, "follow_up", "t" + r, "new", "heuristic", "ref-sort-test"))
+        con.commit(); con.close()
+        refs = [a["ref"] for a in self.get("/api/actions?sort=ref&dir=asc")[1]["rows"]]
+        self.assertLess(refs.index("9"), refs.index("10"))
+        self.assertLess(refs.index("C2"), refs.index("C10"))
+        self.assertLess(refs.index("10"), refs.index("C2"))

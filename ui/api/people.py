@@ -2,6 +2,9 @@
 from . import _db
 
 TYPES = ("Person", "Business", "Address")
+SORTS = {"name": "e.name COLLATE NOCASE", "type": "e.type",
+         "state_id": "(SELECT value FROM facts f WHERE f.entity_id=e.id AND f.field='state_id' LIMIT 1)",
+         "facts": "(SELECT COUNT(*) FROM facts f WHERE f.entity_id=e.id)", "sources": "e.source_evidence", "updated": "e.updated"}
 
 def register(routes, ctx):
     def listing(ctx, m, body, q=None):
@@ -26,12 +29,13 @@ def register(routes, ctx):
             w = "WHERE " + " AND ".join(where) if where else ""
             total = con.execute(f"SELECT COUNT(*) FROM entities e {w}", args).fetchone()[0]
             limit, offset = _db.intval(q.get("limit"), 50, 1, 200), _db.intval(q.get("offset"), 0, 0, 10**9)
+            order = _db.order_by(q, SORTS, "e.name COLLATE NOCASE, e.id", "e.name COLLATE NOCASE, e.id")
             rows = [dict(r) for r in con.execute(
                 f"""SELECT e.id, e.type, e.name, e.description, e.source_evidence, e.updated,
                            (SELECT COUNT(*) FROM facts f WHERE f.entity_id=e.id) AS fact_count,
                            (SELECT value FROM facts f WHERE f.entity_id=e.id AND f.field='state_id' LIMIT 1) AS state_id,
                            EXISTS (SELECT 1 FROM facts f WHERE f.entity_id=e.id AND f.field='bucket') AS ambiguous
-                    FROM entities e {w} ORDER BY e.name COLLATE NOCASE, e.id LIMIT ? OFFSET ?""", args + [limit, offset])]
+                    FROM entities e {w} {order} LIMIT ? OFFSET ?""", args + [limit, offset])]
             return 200, {"datastore": True, "rows": rows, "total": total, "limit": limit, "offset": offset}
         finally:
             con.close()

@@ -16,6 +16,35 @@ export function evLinks(text) {
   return String(text ?? "").split(/(EV-\d{4})/).map((part) => /^EV-\d{4}$/.test(part) ? h("a", { href: "#evidence/" + part }, part) : part);
 }
 
+// Clickable column headers. cols: [{label, key?, cls?}]; a column without key is not sortable. state.sort / state.dir are
+// sent to the server (?sort=&dir=); clicking toggles ascending, descending, then back to the default order.
+export function sortHead(cols, state, reload) {
+  const ths = cols.map((c) => {
+    const th = h("th", { class: c.cls || "" });
+    if (!c.key) { th.append(c.label); return th; }
+    const btn = h("button", { class: "sortbtn", type: "button" }, c.label, h("span", { class: "arrow", "aria-hidden": "true" }));
+    btn.addEventListener("click", () => {
+      if (state.sort !== c.key) { state.sort = c.key; state.dir = "asc"; }
+      else if (state.dir === "asc") state.dir = "desc";
+      else { state.sort = ""; state.dir = ""; }
+      if ("offset" in state) state.offset = 0;
+      paint(); reload();
+    });
+    th.append(btn);
+    return th;
+  });
+  function paint() {
+    cols.forEach((c, i) => {
+      if (!c.key) return;
+      const on = state.sort === c.key;
+      ths[i].setAttribute("aria-sort", on ? (state.dir === "desc" ? "descending" : "ascending") : "none");
+      ths[i].querySelector(".arrow").textContent = on ? (state.dir === "desc" ? " ▼" : " ▲") : "";
+    });
+  }
+  paint();
+  return h("thead", {}, h("tr", {}, ths));
+}
+
 export function pager(host, state, total, size, reload) {
   const prev = h("button", { class: "secondary", disabled: state.offset === 0 }, "Previous");
   const next = h("button", { class: "secondary", disabled: state.offset + size >= total }, "Next");

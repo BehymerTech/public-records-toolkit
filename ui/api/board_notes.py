@@ -4,6 +4,9 @@ from . import _db
 
 KINDS = ("vote", "event", "note")
 
+SORTS = {"date": "meeting_date", "kind": "kind", "item": "item_ref", "title": "title COLLATE NOCASE", "result": "result",
+         "yes": "yes_n", "evidence": "source_evidence"}
+
 def register(routes, ctx):
     def listing(ctx, m, body, q=None):
         q = q or {}
@@ -24,9 +27,10 @@ def register(routes, ctx):
             w = "WHERE " + " AND ".join(where) if where else ""
             total = con.execute(f"SELECT COUNT(*) FROM board_notes {w}", args).fetchone()[0]
             limit, offset = _db.intval(q.get("limit"), 50, 1, 200), _db.intval(q.get("offset"), 0, 0, 10**9)
+            order = _db.order_by(q, SORTS, "meeting_date DESC, kind, record_ref", "meeting_date DESC, kind, record_ref")
             rows = [dict(r) for r in con.execute(
                 f"""SELECT id,kind,meeting_date,meeting_type,item_ref,title,result,yes_n,no_n,abstain_n,absent_n,source_evidence,tier
-                    FROM board_notes {w} ORDER BY meeting_date DESC, kind, record_ref LIMIT ? OFFSET ?""", args + [limit, offset])]
+                    FROM board_notes {w} {order} LIMIT ? OFFSET ?""", args + [limit, offset])]
             counts = dict(con.execute("SELECT kind, COUNT(*) FROM board_notes GROUP BY kind").fetchall())
             return 200, {"datastore": True, "rows": rows, "total": total, "counts": counts, "limit": limit, "offset": offset}
         finally:
