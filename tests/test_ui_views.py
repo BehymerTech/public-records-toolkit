@@ -77,23 +77,23 @@ class Dashboard(Base):
 
 class People(Base):
     def test_search_filters_and_detail(self):
-        s, d = self.get("/api/people?q=Doe")
+        s, d = self.get("/api/entities?q=Doe")
         self.assertEqual((s, d["total"]), (200, 2))                       # same name, two separate people
         self.assertEqual({r["state_id"] for r in d["rows"]}, {"ZZ0000001", "ZZ0000002"})
-        self.assertEqual(self.get("/api/people?q=ZZ0000003")[1]["total"], 1)          # search by state ID
-        self.assertEqual(self.get("/api/people?type=Business")[1]["total"], 3)
-        self.assertEqual(self.get("/api/people?flag=state_id")[1]["total"], 4)
-        self.assertEqual(self.get("/api/people?flag=no_id")[1]["total"], 0)   # every sample person ended up with an ID (name-only rows attach to them)
-        self.assertEqual(self.get("/api/people?q=%25")[1]["total"], 0)
-        poe = next(r for r in self.get("/api/people?q=Poe")[1]["rows"])
-        det = self.get(f"/api/people/{poe['id']}")[1]
+        self.assertEqual(self.get("/api/entities?q=ZZ0000003")[1]["total"], 1)          # search by state ID
+        self.assertEqual(self.get("/api/entities?type=Business")[1]["total"], 3)
+        self.assertEqual(self.get("/api/entities?flag=state_id")[1]["total"], 4)
+        self.assertEqual(self.get("/api/entities?flag=no_id")[1]["total"], 0)   # every sample person ended up with an ID (name-only rows attach to them)
+        self.assertEqual(self.get("/api/entities?q=%25")[1]["total"], 0)
+        poe = next(r for r in self.get("/api/entities?q=Poe")[1]["rows"])
+        det = self.get(f"/api/entities/{poe['id']}")[1]
         self.assertEqual(det["facts"]["state_id"]["rows"][0]["value"], "ZZ0000009")
         self.assertIn("role", det["facts"])
-        self.assertEqual(self.get("/api/people/00000000-0000-0000-0000-000000000000")[0], 404)
+        self.assertEqual(self.get("/api/entities/00000000-0000-0000-0000-000000000000")[0], 404)
 
     def test_business_detail_lists_its_actions(self):
-        b = self.get("/api/people?q=Riverbend")[1]["rows"][0]
-        det = self.get(f"/api/people/{b['id']}")[1]
+        b = self.get("/api/entities?q=Riverbend")[1]["rows"][0]
+        det = self.get(f"/api/entities/{b['id']}")[1]
         self.assertTrue(det["actions"])
 
 class Evidence(Base):
@@ -160,11 +160,11 @@ class Sorting(Base):
         self.assertEqual(titles, sorted(titles, key=str.lower))
 
     def test_people_sort_by_official_id_puts_blanks_last(self):
-        ids = self.ids("/api/people?sort=state_id&dir=asc", "state_id")
+        ids = self.ids("/api/entities?sort=state_id&dir=asc", "state_id")
         known = [i for i in ids if i]
         self.assertEqual(known, sorted(known))
         self.assertEqual(ids[:len(known)], known)                     # blanks sink to the end, not the top
-        names = self.ids("/api/people?sort=name&dir=desc", "name")
+        names = self.ids("/api/entities?sort=name&dir=desc", "name")
         self.assertEqual(names, sorted(names, key=str.lower, reverse=True))
 
     def test_board_notes_and_actions_sort(self):
@@ -201,32 +201,32 @@ class MergeApi(Base):
         con = store.connect(self.db)
         a = store.add_entity(con, "Person", "SAMPLE, DUPLICATE"); b = store.add_entity(con, "Person", "Duplicate Sample")
         store.add_fact(con, b, "role", "Clerk"); con.commit(); con.close()
-        rows = self.get("/api/people?flag=dupes&q=Duplicate")[1]["rows"]
+        rows = self.get("/api/entities?flag=dupes&q=Duplicate")[1]["rows"]
         self.assertEqual([r["same_name"] for r in rows], [2, 2])
-        self.assertTrue(self.get("/api/people/duplicates")[1]["groups"] >= 1)
-        s, chk = self.post("/api/people/merge-check", {"ids": [a, b]})
+        self.assertTrue(self.get("/api/entities/duplicates")[1]["groups"] >= 1)
+        s, chk = self.post("/api/entities/merge-check", {"ids": [a, b]})
         self.assertEqual((s, chk["conflicts"]), (200, []))
-        self.assertEqual(self.post("/api/people/merge", {"ids": [a, b], "keep": "nope"})[0], 400)
-        s, r = self.post("/api/people/merge", {"ids": [a, b], "keep": a})
+        self.assertEqual(self.post("/api/entities/merge", {"ids": [a, b], "keep": "nope"})[0], 400)
+        s, r = self.post("/api/entities/merge", {"ids": [a, b], "keep": a})
         self.assertEqual((s, r["merged"]), (200, 1))
-        self.assertEqual(self.get("/api/people?q=Duplicate")[1]["total"], 1)
+        self.assertEqual(self.get("/api/entities?q=Duplicate")[1]["total"], 1)
         hist = self.get("/api/merges")[1]
         self.assertEqual(hist[0]["lost_name"], "Duplicate Sample")
         self.assertEqual(self.post(f"/api/merges/{hist[0]['id']}/undo", {})[0], 200)
-        self.assertEqual(self.get("/api/people?q=Duplicate")[1]["total"], 2)
+        self.assertEqual(self.get("/api/entities?q=Duplicate")[1]["total"], 2)
         self.assertEqual(self.post(f"/api/merges/{hist[0]['id']}/undo", {})[0], 409)
 
     def test_conflicting_ids_are_refused_with_409(self):
         con = store.connect(self.db)
         a = store.add_entity(con, "Person", "Clash, One"); b = store.add_entity(con, "Person", "One Clash")
         store.add_fact(con, a, "state_id", "ZZ0000091"); store.add_fact(con, b, "state_id", "ZZ0000092"); con.commit(); con.close()
-        self.assertEqual(self.post("/api/people/merge-check", {"ids": [a, b]})[1]["conflicts"] != [], True)
-        self.assertEqual(self.post("/api/people/merge", {"ids": [a, b], "keep": a})[0], 409)
-        self.assertEqual(self.get("/api/people?q=Clash")[1]["total"], 2)
+        self.assertEqual(self.post("/api/entities/merge-check", {"ids": [a, b]})[1]["conflicts"] != [], True)
+        self.assertEqual(self.post("/api/entities/merge", {"ids": [a, b], "keep": a})[0], 409)
+        self.assertEqual(self.get("/api/entities?q=Clash")[1]["total"], 2)
 
     def test_bad_input(self):
-        self.assertEqual(self.post("/api/people/merge-check", {"ids": ["x"]})[0], 400)
-        self.assertEqual(self.post("/api/people/merge-check", {})[0], 400)
+        self.assertEqual(self.post("/api/entities/merge-check", {"ids": ["x"]})[0], 400)
+        self.assertEqual(self.post("/api/entities/merge-check", {})[0], 400)
 
 class Search(Base):
     def test_builtin_index_finds_stored_text_with_highlights(self):
@@ -341,7 +341,7 @@ class FindingsClaims(Base):
         self.assertEqual(self.get("/api/findings?category=note")[1]["rows"][0]["name"], "Casey Roe")
         self.assertEqual(self.get("/api/findings?q=pump")[1]["total"], 1)
         row = self.get("/api/findings?q=conflict")[1]["rows"][0]
-        self.assertEqual(self.get(f"/api/people/{row['entity_id']}")[1]["entity"]["name"], "Jordan Doe")
+        self.assertEqual(self.get(f"/api/entities/{row['entity_id']}")[1]["entity"]["name"], "Jordan Doe")
 
     def test_claims_link_to_findings_both_ways(self):
         fs = self.get("/api/findings")[1]["rows"]
@@ -382,8 +382,8 @@ class FindingsClaims(Base):
 
 class Timeline(Base):
     def setUp(self):
-        self.poe = self.get("/api/people?q=Poe")[1]["rows"][0]["id"]
-        self.doe = self.get("/api/people?q=Zz0000001")[1]["rows"] or self.get("/api/people?q=ZZ0000001")[1]["rows"]
+        self.poe = self.get("/api/entities?q=Poe")[1]["rows"][0]["id"]
+        self.doe = self.get("/api/entities?q=Zz0000001")[1]["rows"] or self.get("/api/entities?q=ZZ0000001")[1]["rows"]
         self.doe = self.doe[0]["id"]
         con = store.connect(self.db)
         for eid, field, value, date in ((self.poe, "milestone", "Hired", "2020-03-01"), (self.poe, "milestone", "Promoted", "2022"), (self.poe, "milestone", "Typo date", "unda-te-d_"),
@@ -453,7 +453,7 @@ class Graph(Base):
         return r.status, d
 
     def ids(self):
-        g = lambda q: self.get("/api/people?q=" + q)[1]["rows"][0]["id"]
+        g = lambda q: self.get("/api/entities?q=" + q)[1]["rows"][0]["id"]
         return g("Doe"), g("Roe"), g("Poe")
 
     def test_evidence_edges_are_weak_and_labelled(self):
@@ -583,7 +583,7 @@ class CommentsApi(Base):
         return r.status, d
 
     def test_comments_attach_to_any_record_by_type_and_id(self):
-        person = self.get("/api/people?q=Doe")[1]["rows"][0]["id"]
+        person = self.get("/api/entities?q=Doe")[1]["rows"][0]["id"]
         s, d = self.call("POST", "/api/comments", {"target_type": "entity", "target_id": person, "body": "Check the 2019 filing", "author": "JB"})
         self.assertEqual(s, 200)
         self.call("POST", "/api/comments", {"target_type": "evidence", "target_id": "EV-0002", "body": "Original is a scan"})
@@ -682,7 +682,7 @@ class ShareApi(Base):
         return r.status, data, r.getheader("Content-Type")
 
     def person_with_facts(self):
-        for r in self.get("/api/people?limit=50")[1]["rows"]:
+        for r in self.get("/api/entities?limit=50")[1]["rows"]:
             d = self.get("/api/share/facts/" + r["id"])[1]
             if len(d["facts"]) >= 2 and any("EV-" in (f["source_evidence"] or "") for f in d["facts"]):
                 return r["id"], d

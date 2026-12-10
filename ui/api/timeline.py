@@ -85,7 +85,7 @@ def register(routes, ctx):
                 fp = ",".join("?" * len(facts))
                 for r in con.execute(f"""SELECT entity_id, date, field, value, note, source_evidence, related_entity_id FROM facts
                                          WHERE entity_id IN ({ph}) AND field IN ({fp}) AND date IS NOT NULL AND date!='' ORDER BY date LIMIT {MAX_EVENTS + 1}""", ids + facts):
-                    add(r[0], r[1], r[2], r[3], r[4], r[5], "#people/" + (r[6] or r[0]))
+                    add(r[0], r[1], r[2], r[3], r[4], r[5], "#entities/" + (r[6] or r[0]))
             if "_board_notes" in wanted:
                 for r in con.execute(f"SELECT entity_id, meeting_date, kind, title, result, source_evidence, id FROM board_notes WHERE entity_id IN ({ph}) LIMIT {MAX_EVENTS + 1}", ids):
                     add(r[0], r[1], "Board notes", r[3] or r[2], r[4], r[5], "#board-notes")

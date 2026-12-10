@@ -141,10 +141,10 @@ def register(routes, ctx):
 
     if _db.path(ctx).exists():                        # bring an older database up to the current schema once, at start
         store.connect(_db.path(ctx)).close()
-    routes.add("GET", r"/api/people", listing)
-    routes.add("POST", r"/api/people/merge-check", merge_check)
-    routes.add("POST", r"/api/people/merge", merge_do)
-    routes.add("GET", r"/api/people/duplicates", duplicates)
+    routes.add("GET", r"/api/entities", listing)
+    routes.add("POST", r"/api/entities/merge-check", merge_check)
+    routes.add("POST", r"/api/entities/merge", merge_do)
+    routes.add("GET", r"/api/entities/duplicates", duplicates)
     routes.add("GET", r"/api/merges", merges_list)
     routes.add("POST", r"/api/merges/([0-9a-f-]{36})/undo", merge_undo)
-    routes.add("GET", r"/api/people/([0-9a-f-]{36})", detail)
+    routes.add("GET", r"/api/entities/([0-9a-f-]{36})", detail)
