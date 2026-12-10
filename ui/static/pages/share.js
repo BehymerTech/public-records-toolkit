@@ -6,7 +6,7 @@ export async function render(root, api, arg = "") {
   const picked = new Map();                 // entity id -> {entity, facts, chosen:Set}
   const opts = { include_originals: true, include_birth: false };
   const people = h("div"), out = h("div"), msg = h("p", { class: "msg", role: "status" });
-  const find = h("input", { id: "s-q", type: "search", size: 30, placeholder: "find a person, business or address", autocomplete: "off", "aria-label": "Find someone to add" });
+  const find = h("input", { id: "s-q", type: "search", size: 30, placeholder: "find an entity (person, business or address)", autocomplete: "off", "aria-label": "Find an entity to add" });
   const hits = h("ul", { class: "runs" });
   let timer;
 
@@ -14,7 +14,7 @@ export async function render(root, api, arg = "") {
     clearTimeout(timer);
     timer = setTimeout(async () => {
       if (!find.value.trim()) { hits.replaceChildren(); return; }
-      const d = await api.get("/api/people" + qs({ q: find.value.trim(), limit: 8 }));
+      const d = await api.get("/api/entities" + qs({ q: find.value.trim(), limit: 8 }));
       hits.replaceChildren(...d.rows.filter((r) => !picked.has(r.id)).map((r) => {
         const b = h("button", { class: "link" }, "add");
         b.addEventListener("click", () => { add(r.id); hits.replaceChildren(); find.value = ""; });
@@ -46,7 +46,7 @@ export async function render(root, api, arg = "") {
         h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, all), h("th", {}, "Field"), h("th", {}, "Value"), h("th", {}, "Date"), h("th", {}, "Source"))),
           h("tbody", {}, boxes.map(([c, f]) => h("tr", {}, h("td", {}, c), h("td", {}, f.field), h("td", { class: "cell-title" }, f.value), h("td", {}, f.date || ""), h("td", {}, f.source_evidence)))))));
     }));
-    if (!picked.size) people.append(h("p", { class: "small" }, "Add one or more people, businesses or addresses, then tick the facts to include."));
+    if (!picked.size) people.append(h("p", { class: "small" }, "Add one or more entities, then tick the facts to include."));
   }
 
   const body = () => ({ entity_ids: [...picked.keys()], fact_ids: [...picked.values()].flatMap((p) => [...p.chosen]), ...opts });
@@ -86,7 +86,7 @@ export async function render(root, api, arg = "") {
   const go = h("button", { class: "primary" }, "Build preview");
   go.addEventListener("click", preview);
 
-  root.append(h("h2", {}, "Share"), h("p", { class: "small" }, "Choose people and the facts to include. The cited originals can come along. You get a summary, a hash manifest and the original files; you send them yourself."),
+  root.append(h("h2", {}, "Share"), h("p", { class: "small" }, "Choose entities and the facts to include. The cited originals can come along. You get a summary, a hash manifest and the original files; you send them yourself."),
     h("div", {}, h("label", { for: "s-q" }, "Add"), find), hits, people,
     h("div", { class: "filters" }, h("label", { class: "check", for: "s-orig" }, orig, "include the original documents the facts cite"), h("label", { class: "check", for: "s-birth" }, birth, "include birth dates (left out by default)")),
     go, msg, out);

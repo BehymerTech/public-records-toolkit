@@ -62,7 +62,7 @@ async function findings(root, api) {
     body.replaceChildren(...(d.rows.length ? d.rows.map((r) => {
       const more = h("details", {}, h("summary", {}, "detail"), h("p", { class: "small" }, r.detail || "(none)"), r.notified ? h("p", { class: "small" }, "Told: " + r.notified) : "");
       more.append(commentsToggle(api, "finding", r.id));
-      return h("tr", {}, h("td", {}, r.entity_id ? h("a", { href: "#people/" + r.entity_id }, r.name) : ""), h("td", {}, h("span", { class: "badge pending" }, r.category || "")), h("td", {}, r.status),
+      return h("tr", {}, h("td", {}, r.entity_id ? h("a", { href: "#entities/" + r.entity_id }, r.name) : ""), h("td", {}, h("span", { class: "badge pending" }, r.category || "")), h("td", {}, r.status),
         h("td", { class: "cell-title" }, r.role), h("td", { class: "cell-title" }, r.issue, r.claims.length ? h("div", { class: "small" }, h("a", { href: "#findings/claims" }, "Claims resting on this: " + r.claims.join(", "))) : "", more), h("td", {}, evLinks(r.source_evidence)));
     }) : [h("tr", {}, h("td", { colspan: 6, class: "empty" }, "No findings match."))]));
     pager(pg, f, d.total, PAGE, load);
@@ -118,7 +118,7 @@ async function claims(root, api) {
             });
             return h("div", {}, pick.el, fm);
           })()), commentsToggle(api, "claim", r.id)),
-        h("td", {}, s, note), h("td", {}, c), h("td", {}, r.subject_entity_id ? h("a", { href: "#people/" + r.subject_entity_id }, r.subject) : ""), h("td", {}, evLinks(r.source_evidence)));
+        h("td", {}, s, note), h("td", {}, c), h("td", {}, r.subject_entity_id ? h("a", { href: "#entities/" + r.subject_entity_id }, r.subject) : ""), h("td", {}, evLinks(r.source_evidence)));
     }) : [h("tr", {}, h("td", { colspan: 6, class: "empty" }, "No claims yet. Add one below, or import an evidence ledger."))]));
     pager(pg, f, d.total, PAGE, load);
   }

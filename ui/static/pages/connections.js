@@ -96,7 +96,7 @@ export async function render(root, api, arg = "") {
     clearTimeout(timer);
     timer = setTimeout(async () => {
       const t = add.value.trim(); if (t.length < 2) { results.hidden = true; return; }
-      const d = await api.get("/api/people" + qs({ q: t, limit: 8 }));
+      const d = await api.get("/api/entities" + qs({ q: t, limit: 8 }));
       results.replaceChildren(...d.rows.map((r) => { const b = h("a", { href: "#connections/" + [...new Set([...seeds, r.id])].join(",") }, `${r.name} · ${r.type}${r.state_id ? " · " + r.state_id : ""}`); return h("li", {}, b); }), d.rows.length ? "" : h("li", { class: "small" }, "Nobody matches."));
       results.hidden = false;
     }, 250);
@@ -156,8 +156,8 @@ export async function render(root, api, arg = "") {
         const move = (m) => { const { x: nx, y: ny } = toUser(m.clientX, m.clientY); if (Math.abs(nx - n.x) + Math.abs(ny - n.y) > 3) moved = true; n.x = nx; n.y = ny; place(); };
         grp.addEventListener("pointermove", move); grp.addEventListener("pointerup", () => { grp.removeEventListener("pointermove", move); if (!moved) select(n.id); }, { once: true });
       });
-      grp.addEventListener("dblclick", () => { location.hash = "#people/" + n.id; });
-      grp.addEventListener("keydown", (k) => { if (k.key === "Enter") { k.preventDefault(); if (k.shiftKey) location.hash = "#people/" + n.id; else select(n.id); } });
+      grp.addEventListener("dblclick", () => { location.hash = "#entities/" + n.id; });
+      grp.addEventListener("keydown", (k) => { if (k.key === "Enter") { k.preventDefault(); if (k.shiftKey) location.hash = "#entities/" + n.id; else select(n.id); } });
     }
     // Pan and zoom. The view is the SVG viewBox: drag the background to pan, wheel or pinch to zoom, buttons for +, - and fit.
     let vb = { ...full };
@@ -254,14 +254,14 @@ export async function render(root, api, arg = "") {
     const n = idx.get(sel);
     if (n) {
       const mine = edges.filter((e) => visibleEdge(e) && (e.a === n.id || e.b === n.id)).sort((a, b) => b.weight - a.weight);
-      const open = h("a", { class: "button primary", href: "#people/" + n.id }, `Open ${n.name} →`);
+      const open = h("a", { class: "button primary", href: "#entities/" + n.id }, `Open ${n.name} →`);
       const kv = h("p", { class: "small" }, `${n.type}${n.map_type && n.map_type !== n.type ? " · " + n.map_type : ""} · weight ${n.weight} · ${mine.length} connection${mine.length === 1 ? "" : "s"}`);
       const gin = h("input", { id: "g-in", size: 30, value: n.groups.join(", "), "aria-label": "Groups, separated by commas" }), gsave = h("button", {}, "Save groups"), gmsg = h("span", { class: "small" });
       gsave.addEventListener("click", async () => { try { await api.put(`/api/entities/${n.id}/groups`, { groups: gin.value.split(",").map((x) => x.trim()).filter(Boolean) }); await load(); sel = n.id; paint(); panel(); } catch (e) { gmsg.textContent = e.message; } });
       side.append(h("h2", {}, n.name), kv, n.sub ? h("p", { class: "small" }, n.sub) : "", h("div", {}, open, " ", seeds.includes(n.id) ? "" : h("a", { class: "button", href: "#connections/" + [...new Set([...seeds, n.id])].join(",") }, "Expand from the records")),
         h("ul", { class: "clist" }, mine.map((e) => {
           const o = idx.get(e.a === n.id ? e.b : e.a);
-          const go = h("a", { href: "#people/" + o.id, title: "Open " + o.name, "aria-label": "Open " + o.name }, "↗"), pick = h("button", { class: "link" }, o.name);
+          const go = h("a", { href: "#entities/" + o.id, title: "Open " + o.name, "aria-label": "Open " + o.name }, "↗"), pick = h("button", { class: "link" }, o.name);
           pick.addEventListener("click", () => select(o.id));
           return h("li", {}, h("span", { class: "st " + e.status }, STATUS[e.status].label), " ", pick, " ", go, h("div", { class: "small" }, e.label), e.basis ? h("div", { class: "small basis" }, e.basis.slice(0, 260) + (e.basis.length > 260 ? "…" : "")) : "", e.evidence ? h("div", { class: "small" }, evLinks(e.evidence)) : "");
         })),
@@ -270,7 +270,7 @@ export async function render(root, api, arg = "") {
     }
     if (selEdge) {
       const e = selEdge, a = idx.get(e.a), b = idx.get(e.b);
-      side.append(h("h2", {}, h("a", { href: "#people/" + a.id }, a.name), " — ", h("a", { href: "#people/" + b.id }, b.name)), h("p", {}, h("span", { class: "st " + e.status }, STATUS[e.status].label), " · ", KINDS[e.kind], ": ", e.label), h("p", { class: "small" }, STATUS[e.status].help + "."),
+      side.append(h("h2", {}, h("a", { href: "#entities/" + a.id }, a.name), " — ", h("a", { href: "#entities/" + b.id }, b.name)), h("p", {}, h("span", { class: "st " + e.status }, STATUS[e.status].label), " · ", KINDS[e.kind], ": ", e.label), h("p", { class: "small" }, STATUS[e.status].help + "."),
         e.basis ? h("p", { class: "basis" }, e.basis) : "", e.evidence ? h("p", { class: "small" }, "Evidence: ", evLinks(e.evidence)) : "", (e.urls || []).length ? h("ul", { class: "small" }, e.urls.map((u) => h("li", {}, h("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, u)))) : "");
       if (e.link_id) {
         const st = h("select", { "aria-label": "Status" }, Object.entries(STATUS).map(([k, v]) => h("option", { value: k, selected: k === e.status }, v.label))), basis = h("textarea", { rows: 3, "aria-label": "Basis" }, e.basis || "");

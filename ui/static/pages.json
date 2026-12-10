@@ -11,9 +11,9 @@
   "description": "Full-text search across the evidence, with highlighted passages."
  },
  {
-  "id": "people",
+  "id": "entities",
   "title": "Entities",
-  "module": "/pages/people.js",
+  "module": "/pages/entities.js",
   "description": "People, businesses and addresses (entities) with every fact and its source."
  },
  {

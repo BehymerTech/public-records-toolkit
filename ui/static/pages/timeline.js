@@ -39,7 +39,7 @@ export async function render(root, api, arg = "") {
     timer = setTimeout(async () => {
       const t = pick.value.trim();
       if (t.length < 2) { results.hidden = true; return; }
-      const d = await api.get("/api/people" + qs({ q: t, type: "Person", limit: 8 }));
+      const d = await api.get("/api/entities" + qs({ q: t, type: "Person", limit: 8 }));
       results.replaceChildren(...d.rows.map((r) => {
         const b = h("button", { class: "link", type: "button" }, `${r.name}${r.state_id ? " · " + r.state_id : ""}${r.birth ? " · b. " + r.birth : ""} (${r.fact_count} facts)`);
         b.addEventListener("click", () => { people.set(r.id, r.name); results.hidden = true; pick.value = ""; changed(true); });
@@ -60,13 +60,13 @@ export async function render(root, api, arg = "") {
 
   root.append(h("h2", {}, "Timeline"),
     h("p", { class: "small" }, "Add people, choose which dated facts to plot, and hover or click a mark for its source. Untick a row below to take one event off the chart."),
-    h("div", { class: "filters" }, h("div", { class: "pickwrap" }, h("label", { for: "t-q" }, "People"), pick, results), h("div", {}, h("label", { for: "t-from" }, "From"), from), h("div", {}, h("label", { for: "t-to" }, "To"), to), presets),
+    h("div", { class: "filters" }, h("div", { class: "pickwrap" }, h("label", { for: "t-q" }, "Entities"), pick, results), h("div", {}, h("label", { for: "t-from" }, "From"), from), h("div", {}, h("label", { for: "t-to" }, "To"), to), presets),
     chips, h("h2", { class: "gap" }, "Facts to plot"), fieldBox, status, legend, stage, tip,
     h("h2", { class: "gap" }, "Events"),
     h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Show", "Date", "Who", "What", "Detail", "Evidence"].map((c) => h("th", {}, c)))), table)));
 
   const ids = arg.split(",").filter((x) => /^[0-9a-f-]{36}$/.test(x));
-  for (const id of ids) { try { people.set(id, (await api.get("/api/people/" + id)).entity.name); } catch { /* unknown id: skip */ } }
+  for (const id of ids) { try { people.set(id, (await api.get("/api/entities/" + id)).entity.name); } catch { /* unknown id: skip */ } }
   await changed(true);
 
   async function changed(reloadFields) {
@@ -74,7 +74,7 @@ export async function render(root, api, arg = "") {
     chips.replaceChildren(...[...people].map(([id, name]) => {
       const x = h("button", { class: "link", type: "button", "aria-label": "Remove " + name }, " ×");
       x.addEventListener("click", () => { people.delete(id); changed(true); });
-      return h("span", { class: "chip" }, h("a", { href: "#people/" + id }, name), x);
+      return h("span", { class: "chip" }, h("a", { href: "#entities/" + id }, name), x);
     }));
     if (!people.size) { fieldBox.replaceChildren(); data = null; draw(); return; }
     if (reloadFields) {
