@@ -54,6 +54,8 @@ def validate_inputs(spec, inputs):
                 raise ConfigError(f"missing required input {name!r}")
             continue
         v = str(v).strip()
+        if d.get("type") == "text" and len(v) > 5000:
+            raise ConfigError(f"input {name!r} is too long (5,000 characters at most)")
         if d.get("type") == "date" and not (DATE.match(v) or TOKEN.match(v)):
             raise ConfigError(f"input {name!r} must be a date (YYYY-MM-DD) or a relative date such as {{today-30d}}")
         if d.get("type") == "integer" and not re.fullmatch(r"\d{1,6}", v):
