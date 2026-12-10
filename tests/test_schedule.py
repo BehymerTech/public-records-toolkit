@@ -99,3 +99,20 @@ class Schedule(unittest.TestCase):
 
 def utcnow_after(row):
     return schedule.parse_time(row["finished"]) + datetime.timedelta(minutes=5)
+
+
+class Scaffold(unittest.TestCase):
+    def test_new_connector_runs_end_to_end(self):
+        import subprocess
+        from runner import run as runner
+        tmp = Path(tempfile.mkdtemp()); case = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp); self.addCleanup(shutil.rmtree, case)
+        out = subprocess.run([sys.executable, str(ROOT / "tools" / "new_connector.py"), "us-zz", "demo-agendas", "Demo agendas", "--out", str(tmp)], capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        d = tmp / "zz" / "demo-agendas"
+        res = runner.run(d, case, {"from": "2025-03-01", "to": "2025-03-31", "fixture": str(d / "fixtures" / "sample.json")})
+        self.assertEqual((res["ev_id"], res["board_notes"]), ("EV-0001", 2))
+        again = subprocess.run([sys.executable, str(ROOT / "tools" / "new_connector.py"), "us-zz", "demo-agendas", "x", "--out", str(tmp)], capture_output=True, text=True)
+        self.assertNotEqual(again.returncode, 0)                                  # never overwrites
+        bad = subprocess.run([sys.executable, str(ROOT / "tools" / "new_connector.py"), "US", "Bad Name", "x", "--out", str(tmp)], capture_output=True, text=True)
+        self.assertNotEqual(bad.returncode, 0)
