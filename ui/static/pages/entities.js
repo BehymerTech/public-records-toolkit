@@ -60,7 +60,7 @@ export async function render(root, api, arg = "") {
   const summary = h("p", { class: "small", role: "status" }), body = h("tbody"), pg = h("div", { class: "pager" });
   const bar = h("div", { class: "selbar", hidden: true }), panel = h("div", { class: "mergepanel", hidden: true });
   let timer;
-  const type = h("select", { id: "p-type", "aria-label": "Type" }, [["", "Any"], ["Person", "Person"], ["Business", "Business"], ["Address", "Address"], ["Social", "Social"]].map(([v, t]) => h("option", { value: v }, t)));
+  const type = h("select", { id: "p-type", "aria-label": "Type" }, [["", "Any"], ["Person", "Person"], ["Business", "Business"], ["Address", "Address"], ["Social", "Social"]].map(([v, t]) => h("option", { value: v, selected: v === f.type }, t)));
   const flag = h("select", { id: "p-flag", "aria-label": "Filter" }, Object.entries(FLAGS).map(([v, t]) => h("option", { value: v, selected: v === f.flag }, t)));
   const search = h("input", { id: "p-q", type: "search", size: 46, placeholder: 'name, or a query: type:Person and tag:revoked', autocomplete: "off", spellcheck: false });
   const qmsg = h("p", { class: "msg err", role: "status", hidden: true });
@@ -81,6 +81,8 @@ export async function render(root, api, arg = "") {
     }), " ", modeSel, " ", apply);
   });
   const go = () => { f.offset = 0; load(); };
+  // clicking a type in the table scopes the list to that type, the same as choosing it in the Type box
+  const typeLink = (t) => { const b = h("button", { class: "link", type: "button", title: `Show only ${t} entities` }, t); b.addEventListener("click", () => { type.value = f.type = t; go(); window.scrollTo({ top: 0 }); }); return b; };
   type.addEventListener("change", () => { f.type = type.value; go(); });
   flag.addEventListener("change", () => { f.flag = flag.value; go(); });
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { f.q = search.value.trim(); go(); }, 250); });
@@ -166,7 +168,7 @@ export async function render(root, api, arg = "") {
         h("td", {}, r.photo ? h("img", { class: "thumb", src: "/api/photos/" + r.photo, alt: "", loading: "lazy" }) : h("span", { class: "thumb ph", title: r.type }, typeIcon(r.type, 16)), h("a", { href: "#entities/" + r.id, title: r.raw_name && r.raw_name !== r.name ? "written as: " + r.raw_name : "" }, r.name),
           r.ambiguous ? h("span", { class: "badge new", title: "Same-name entities are not merged by guess" }, "ambiguous") : "",
           r.same_name > 1 ? h("span", { class: "badge pending", title: "Another entity has the same name" }, r.same_name + " same name") : ""),
-        h("td", {}, r.type), h("td", {}, r.state_id || (r.type === "Person" ? h("span", { class: "guess" }, "name only") : "")), h("td", {}, r.birth || ""),
+        h("td", {}, typeLink(r.type)), h("td", {}, r.state_id || (r.type === "Person" ? h("span", { class: "guess" }, "name only") : "")), h("td", {}, r.birth || ""),
         h("td", {}, (r.tags || []).map((t) => tagChip(t))), h("td", { class: "num" }, r.fact_count), h("td", {}, evLinks(r.source_evidence)), h("td", {}, r.updated || ""));
     }) : [h("tr", {}, h("td", { colspan: 9, class: "empty" }, "Nobody matches."))]));
     pager(pg, f, d.total, PAGE, load);

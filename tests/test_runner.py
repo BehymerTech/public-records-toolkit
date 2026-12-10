@@ -48,12 +48,13 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual({r[0] for r in self.q("SELECT DISTINCT source_evidence FROM facts WHERE entity_id=? AND field!='state_id'", eid)}, {"EV-0004"})
         self.assertEqual({r[0] for r in self.q("SELECT tier FROM facts WHERE entity_id=? AND field='credential'", eid)}, {"T1"})
 
-    def test_ssn_dropped_birth_date_kept_for_deconfliction(self):
+    def test_ssn_dropped_only_birth_year_kept_for_deconfliction(self):
         out = runner.run(OH, self.case, {"state_id": "ZZ0000011", "fixture": FIXTURE})
         raw = (Path(out["folder"]) / "originals" / "profile-ZZ0000011.json").read_text()
         self.assertNotIn("XXX-XX-0000", raw)
         self.assertIn("BirthDate", raw)
-        self.assertEqual(self.q("SELECT value FROM facts WHERE field='birth_date'"), [("1980-01-01",)])
+        self.assertEqual(self.q("SELECT value FROM facts WHERE field='birth_date'"), [])
+        self.assertEqual(self.q("SELECT value FROM facts WHERE field='birth_year'"), [("1980",)])
 
     def test_rerun_adds_evidence_but_no_duplicate_people_or_facts(self):
         runner.run(OH, self.case, {"state_id": "ZZ0000011", "fixture": FIXTURE})

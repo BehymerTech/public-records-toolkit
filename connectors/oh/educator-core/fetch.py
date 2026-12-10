@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Ohio educator profile connector. stdin: {"state_id": "...", "fixture": "optional/path.json"}; stdout: connector JSON.
-Standard library only. Network calls are spaced 1 s apart. SSN and contact details are dropped; birth date is kept for deconfliction."""
+Standard library only. Network calls are spaced 1 s apart. SSN and contact details are dropped; only the birth year is kept, for deconfliction."""
 import datetime as dt, json, sys, time, urllib.parse, urllib.request
 
 BASE = "https://core.ode.state.oh.us/CORE4/ODE.CORE.Lic.Profile.Public.UI"
@@ -64,10 +64,9 @@ def build(c, collected):
     facts = []
     def add(field, value, note="", date=None, ref=""):
         facts.append({"entity_type": "Person", "name": name, "state_id": sid, "field": field, "value": value, "note": note, "date": date, "record_ref": ref})
-    if p.get("BirthDate"):
-        add("birth_date", day(p["BirthDate"]), "for deconfliction of same-name people; not a matching key")
-    elif p.get("BirthYear"):
-        add("birth_year", str(p["BirthYear"]), "for deconfliction of same-name people; not a matching key")
+    year = (day(p.get("BirthDate")) or str(p.get("BirthYear") or ""))[:4]          # keep the year only; the full date is not stored
+    if year.isdigit():
+        add("birth_year", year, "year only; for telling same-name people apart, not a matching key")
     for x in credentials(c):
         fields = ", ".join(t.get("Name", "") for t in x.get("TeachingFields") or [])
         add("credential", x.get("Title", ""), f"fields: {fields}; issued {day(x.get('IssueDate'))}; expires {day(x.get('ExpirationDate'))}; status {x.get('PublicStatus') or x.get('Status')}",
@@ -79,7 +78,7 @@ def build(c, collected):
         add("license_gap", y, "assignment year with no credential valid in that fiscal year", None, f"gap:{y}")
     lines = [f"# Ohio educator profile: {name} ({sid})", "",
              f"Source: state educator public profile, {c['profile_url']}. Tier T1. Collected {collected}.", "",
-             f"Birth date on the public profile: {day(p.get('BirthDate')) or p.get('BirthYear') or 'n/a'} (deconfliction only).",
+             f"Birth year on the public profile: {(day(p.get('BirthDate')) or str(p.get('BirthYear') or ''))[:4] or 'n/a'} (deconfliction only; the full date is not kept).",
              f"**Public discipline:** {'YES' if disc.get('HasPublicDiscipline') else 'none shown'}"]
     if gaps(c):
         lines.append(f"**Flag:** assignment year(s) with no credential valid in that fiscal year: {', '.join(gaps(c))}")
