@@ -100,7 +100,7 @@ def history(case_dir):
                 pass
     return sorted(rows.values(), key=lambda j: j.get("started", ""))
 
-def status_of(cfg, spec, runs, now=None):
+def status_of(cfg, spec, runs, now=None, case_dir=None):
     """Schedule state for one config: when it last ran, whether that worked, and when it is next due."""
     now = now or utcnow()
     schedule = cfg.get("schedule", "manual")
@@ -120,6 +120,12 @@ def status_of(cfg, spec, runs, now=None):
     except config.ConfigError as e:
         out["blocked"] = str(e)
         return out
+    if case_dir is not None and not (cfg.get("inputs") or {}).get("fixture"):
+        from . import secrets
+        absent = secrets.missing_required(case_dir, spec)
+        if absent:                                                  # waiting for a token is not a failure: do not run, do not back off
+            out["blocked"] = f"waiting for the {absent[0].get('label', absent[0]['name'])} (Settings, API tokens)"
+            return out
     interval = INTERVALS[schedule]
     base = parse_time(out["last_ok"]) if out["last_ok"] else None
     at = cfg.get("at") or ""
@@ -142,7 +148,7 @@ def status_of(cfg, spec, runs, now=None):
 def statuses(case_dir, connectors_root, now=None):
     specs = config.discover(connectors_root)
     runs = history(case_dir)
-    return [status_of(c, specs.get(c["connector"]), runs, now) for c in config.list_configs(case_dir)]
+    return [status_of(c, specs.get(c["connector"]), runs, now, case_dir) for c in config.list_configs(case_dir)]
 
 def due_configs(case_dir, connectors_root, now=None):
     return [s["name"] for s in statuses(case_dir, connectors_root, now) if s["due"]]

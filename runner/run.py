@@ -10,7 +10,7 @@ usage: python3 -m runner.run CONNECTOR_DIR --case CASE_DIR --input key=value [--
 import argparse, csv, datetime, hashlib, json, re, shlex, shutil, subprocess, sys, threading
 from pathlib import Path
 from datastore import ingest, layout, store
-from . import connector
+from . import connector, secrets
 
 SAFE_NAME = re.compile(r"^[\w][\w.\- ]{0,120}$")
 
@@ -103,7 +103,10 @@ def _run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None,
         raise ConnectorError(f"{spec['id']} is a restricted connector: {spec.get('terms_note', '')} Re-run with --accept-restricted.")
     if timeout is None:                          # a connector that reads many records declares a longer limit (seconds, at most two hours)
         timeout = max(60, min(int(spec.get("timeout") or 300), 7200))
-    proc = subprocess.run(shlex.split(spec["fetch"]), cwd=spec["_dir"], input=json.dumps(inputs), capture_output=True, text=True, timeout=timeout)
+    absent = [] if inputs.get("fixture") else secrets.missing_required(case_dir, spec)      # an offline fixture run needs no token
+    if absent:
+        raise ConnectorError(f"{spec['id']} needs the {absent[0].get('label', absent[0]['name'])}: enter it under Settings, API tokens" + (f" (get one at {absent[0]['help_url']})" if absent[0].get("help_url") else ""))
+    proc = subprocess.run(shlex.split(spec["fetch"]), cwd=spec["_dir"], input=json.dumps(inputs), capture_output=True, text=True, timeout=timeout, env=secrets.env_for(case_dir, spec))
     if proc.returncode != 0:
         raise ConnectorError(f"connector exited {proc.returncode}: {proc.stderr.strip()[:500]}")
     try:
@@ -159,7 +162,7 @@ def run_transform(connector_dir, case_dir, inputs, timeout=None):
         raise ConnectorError(f"{spec['id']} is not a transform connector")
     if timeout is None:
         timeout = max(60, min(int(spec.get("timeout") or 300), 7200))
-    proc = subprocess.run(shlex.split(spec["fetch"]), cwd=spec["_dir"], input=json.dumps(inputs), capture_output=True, text=True, timeout=timeout)
+    proc = subprocess.run(shlex.split(spec["fetch"]), cwd=spec["_dir"], input=json.dumps(inputs), capture_output=True, text=True, timeout=timeout, env=secrets.env_for(case_dir, spec))
     if proc.returncode != 0:
         raise ConnectorError(f"{spec['id']} exited {proc.returncode}: {(proc.stderr.strip() or proc.stdout.strip())[:500]}")
     try:
@@ -177,7 +180,7 @@ def run_job(connector_dir, case_dir, inputs, timeout=None):
     if timeout is None:
         timeout = max(60, min(int(spec.get("timeout") or 300), 7200))
     with RUN_LOCK:                                   # nothing else writes to the case while a job copies it
-        proc = subprocess.run(shlex.split(spec["fetch"]), cwd=spec["_dir"], input=json.dumps({**inputs, "case_dir": str(Path(case_dir).resolve())}), capture_output=True, text=True, timeout=timeout)
+        proc = subprocess.run(shlex.split(spec["fetch"]), cwd=spec["_dir"], input=json.dumps({**inputs, "case_dir": str(Path(case_dir).resolve())}), capture_output=True, text=True, timeout=timeout, env=secrets.env_for(case_dir, spec))
     if proc.returncode != 0:
         raise ConnectorError(f"{spec['id']} exited {proc.returncode}: {(proc.stderr.strip() or proc.stdout.strip())[:500]}")
     try:

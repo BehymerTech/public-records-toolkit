@@ -34,7 +34,7 @@ def polling_of(spec):
     return schedule.polling(spec)
 
 def public_spec(spec):
-    return {k: spec.get(k) for k in ("id", "kind", "jurisdiction", "title", "tier", "sensitivity", "inputs", "emits", "rate_limit", "terms_note")} | {"polling": polling_of(spec)}
+    return {k: spec.get(k) for k in ("id", "kind", "jurisdiction", "title", "tier", "sensitivity", "inputs", "emits", "rate_limit", "terms_note", "secrets")} | {"polling": polling_of(spec)}
 
 def validate_inputs(spec, inputs):
     declared = {i["name"]: i for i in spec.get("inputs") or []}

@@ -56,3 +56,6 @@ A connector may set `kind: transform` in `connector.yaml`. It is a pipeline step
 
 ## Job connectors
 `kind: job` is a maintenance task on the case itself, such as `tool-backup`. The runner adds `case_dir` to its inputs (so only connectors you trust should be jobs), runs it while holding the write lock, and records its short JSON summary in the run history instead of an evidence item. A saved config may set `at: "02:00"` with `schedule: daily` to run at that local time each day instead of every 24 hours after the last run.
+
+## Secrets (API tokens)
+A connector that needs a token lists it in its manifest: `secrets: [{name: COURTLISTENER_API_TOKEN, label: ..., help_url: ..., required: true}]`. A person enters it under Settings, API tokens; it is stored in `<case>/secrets/secrets.yaml` (0600), never in a saved config or backup, and the runner passes it to that connector only, as the environment variable of that name (a server environment variable of the same name is the fallback). A run without a required token fails with a clear message, and a scheduled config waits (shown as blocked) instead of failing and backing off. Fixture runs need no token.

@@ -8,6 +8,8 @@ inputs:
   - {name: query, type: string, required: true, note: 'CourtListener query syntax, e.g. "Jane Roe" (quotes for an exact name), caseName:(acme), docketNumber:"1:21-cv-00123"'}
   - {name: mode, type: string, required: false, note: "dockets (default; RECAP federal filings) | opinions | oral | people"}
   - {name: fixture, type: path, required: false, note: "offline JSON; used by tests"}
+secrets:
+  - {name: COURTLISTENER_API_TOKEN, label: CourtListener API token, help_url: "https://www.courtlistener.com/help/api/rest/", required: true}
 emits:
   evidence: {type: document}
 polling: {recommended: weekly, minimum: daily}
