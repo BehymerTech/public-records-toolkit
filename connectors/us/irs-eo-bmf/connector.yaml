@@ -1,0 +1,26 @@
+id: us-irs-eo-bmf
+jurisdiction: US
+title: IRS Exempt Organizations Business Master File (tax-exempt organizations by state)
+tier: T1
+sensitivity: normal
+fetch: python3 fetch.py
+inputs:
+  - {name: state, type: string, required: true, note: "two-letter state code, e.g. oh (the IRS publishes one file per state)"}
+  - {name: terms, type: string, required: true, note: "comma-separated name fragments to look for in NAME, care-of and sort name, e.g. 'example club, sample foundation'"}
+  - {name: fixture, type: path, required: false, note: "offline CSV in the IRS layout; used by tests"}
+emits:
+  evidence: {type: records-api}
+  facts:
+    - {entity_type: Business, field: ein}
+    - {entity_type: Business, field: address}
+    - {entity_type: Business, field: care_of}
+    - {entity_type: Business, field: ntee_code}
+    - {entity_type: Business, field: irs_ruling_year}
+    - {entity_type: Business, field: irs_status}
+    - {entity_type: Business, field: irs_subsection}
+    - {entity_type: Business, field: irs_asset_amount}
+    - {entity_type: Business, field: irs_income_amount}
+    - {entity_type: Business, field: irs_revenue_amount}
+polling: {recommended: monthly, minimum: weekly}
+rate_limit: 1 req/s
+terms_note: "The IRS publishes this file for the public (https://www.irs.gov/pub/irs-soi/eo_<st>.csv, updated about monthly). The whole state file is read; only the rows that match your terms are saved, with the file's size, date and SHA-256 so the match can be repeated."

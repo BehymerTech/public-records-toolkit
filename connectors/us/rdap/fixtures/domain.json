@@ -1,0 +1,4 @@
+{"ldhName": "EXAMPLE-CLUB.ORG", "handle": "0000000_DOMAIN_ORG-EXAMPLE", "status": ["client transfer prohibited"],
+ "events": [{"eventAction": "registration", "eventDate": "2023-02-27T18:26:35Z"}, {"eventAction": "expiration", "eventDate": "2031-02-27T18:26:35Z"}],
+ "entities": [{"roles": ["registrar"], "vcardArray": ["vcard", [["fn", {}, "text", "Example Registrar Ltd."]]]}],
+ "nameservers": [{"ldhName": "NS1.EXAMPLE.NET"}, {"ldhName": "NS2.EXAMPLE.NET"}]}
