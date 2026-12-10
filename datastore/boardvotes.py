@@ -17,6 +17,12 @@ _cache = {}
 def short(name):
     return name.split()[-1] if name.strip() else name
 
+def _deceased(con):
+    try:
+        return {r[0] for r in con.execute("SELECT entity_id FROM entity_tags WHERE tag_id='deceased' AND source!='suppressed'")}
+    except Exception:
+        return set()
+
 def load(con, board_id):
     """The board's votes as {votes, order, split, members, latest, sitting, events, bands}, cached on a cheap fingerprint of the table."""
     fp = con.execute("SELECT COUNT(*), MAX(updated), SUM(LENGTH(ballots_json)) FROM board_notes WHERE board_id=?", (board_id,)).fetchone()
@@ -24,6 +30,10 @@ def load(con, board_id):
         fp = fp + con.execute("SELECT COUNT(*), GROUP_CONCAT(id) FROM links WHERE b_entity_id=? AND kind IN ('board member of','former board member of')", (board_id,)).fetchone()
     except Exception:
         pass                                                   # an older database without the links table
+    try:
+        fp = fp + con.execute("SELECT COUNT(*), GROUP_CONCAT(entity_id) FROM entity_tags WHERE tag_id='deceased' AND source!='suppressed'").fetchone()
+    except Exception:
+        pass
     hit = _cache.get(board_id)
     if hit and hit[0] == fp:
         return hit[1]
@@ -76,6 +86,9 @@ def load(con, board_id):
         linked = set()
     if linked:
         sitting = {m for m in members if any(i in linked for i in _store.persons_named(con, m))}
+    gone = _deceased(con)
+    if gone:                                                   # a member who has died is not sitting; the votes already cast stay on the record
+        sitting = {m for m in sitting if not any(i in gone for i in _store.persons_named(con, m))}
     events = [{"id": r[0], "date": r[1], "kind": r[2] or "board", "label": r[3], "detail": r[4], "src": r[5]} for r in
               con.execute("SELECT id, meeting_date, event_kind, title, body_md, source_url FROM board_notes WHERE board_id=? AND kind='event' ORDER BY meeting_date", (board_id,))]
     bands = [{"label": r[0], "role": r[1], "start": r[2], "end": r[3]} for r in con.execute("SELECT label, role, start, end FROM board_bands WHERE board_id=? ORDER BY start", (board_id,))]

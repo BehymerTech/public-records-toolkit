@@ -38,6 +38,15 @@ class Analytics(unittest.TestCase):
         self.assertEqual(sorted({m["slot"] for m in D["members"].values()}), [1, 2, 3, 4])
         self.assertEqual([v["miss"] for v in D["split"] if v["miss"]], [{"Cy Cole": "Absent"}])
 
+    def test_a_member_tagged_deceased_is_not_sitting_but_keeps_the_votes_cast(self):
+        from datastore import tags
+        self.assertIn("Di Dunn", self.D["sitting"])
+        di = store.add_entity(self.con, "Person", "Di Dunn")
+        tags.create_manual(self.con, "deceased", "Deceased"); tags.add_manual(self.con, di, "deceased", "obituary")
+        D = boardvotes.load(self.con, self.bid)
+        self.assertNotIn("Di Dunn", D["sitting"])
+        self.assertEqual(D["members"]["Di Dunn"]["cast"], self.D["members"]["Di Dunn"]["cast"])
+
     def test_matrix_and_pair_votes(self):
         mx = boardvotes.matrix(self.D, {})
         same, n, opp = mx["cells"]["Ann Able|Bob Baker"]
