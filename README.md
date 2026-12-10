@@ -239,7 +239,10 @@ These were used by hand in a real investigation and are not yet connectors or pa
 | Meeting video transcription (download, speech-to-text, search) | scripted outside the toolkit; transcripts can be ingested as evidence |
 | Board-meeting vote parsing (roll calls from minutes into board notes) | partly done by hand; a connector is planned |
 | Request-thread import (reading the mailbox to fill action history) | planned; events are entered by hand or from the tracker today |
+| Share connector (see below) | to do |
 | Claim-to-finding links (a claim citing the findings it rests on) | planned; today a claim cites evidence ids |
+
+**To do: a "share" connector.** Select several entities and facts, attach the original supporting documents, and send the bundle using what is already connected (email through an existing connection) or the standard browser and mobile share options (the Web Share API, a download, or a copyable link). Each share should list exactly what leaves the machine, honour the restricted-source rules, drop contact details, and be logged in the case.
 
 ## How a connector run works
 
@@ -278,7 +281,7 @@ sqlite3 /tmp/sample.db "select name, count(*) from entities group by name"
 ```
 
 ## Guardrails in code
-- `tools/check_case_data.py` runs before every commit and in tests. It blocks state-ID, SSN, phone and non-example email patterns, plus a private blocklist kept outside the repository.
+- `tools/check_case_data.py` blocks state-ID, SSN, phone and non-example email patterns, plus a private blocklist kept outside the repository. It runs at three points through the hooks in `.githooks/`: **pre-commit** (staged files, and the README check), **commit-msg** (the message) and **pre-push** (the messages and every file version of the commits about to be pushed, so a name committed and later removed is still caught). Turn them on once per clone with `git config core.hooksPath .githooks`. The same script runs in tests; CI cannot run the blocklist because the blocklist is private, so the hooks are the real gate.
 - `datastore/store.py` never merges same-name people without an ID.
 - `ui/server.py` refuses requests whose Host header is not an IP literal, localhost, this hostname or an allowed name (DNS rebinding), refuses cross-origin writes, requires JSON for writes, caps body size, and serves only files under `ui/static/`. The config API validates names and inputs and never stores secrets.
 - `runner/run.py` refuses restricted connectors without `--accept-restricted`, rejects facts a connector did not declare, rejects path-traversal filenames, and writes nothing if a connector fails.

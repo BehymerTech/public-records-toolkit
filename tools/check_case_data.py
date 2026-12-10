@@ -8,7 +8,9 @@ Two layers:
       $PRT_BLOCKLIST, else ~/.config/public-records-toolkit/blocklist.txt
     A blocklist inside a public repo would itself leak the names, so it is never committed.
 
-usage: check_case_data.py [--staged] [--message COMMIT_MSG_FILE] [--require-blocklist]
+usage: check_case_data.py [--staged] [--message COMMIT_MSG_FILE] [--history [RANGE|all]] [--require-blocklist]
+--history checks the messages and every file version of commits about to be pushed (pre-push hook), so a name committed and
+then removed is still caught before it reaches the public remote.
 """
 import argparse, os, re, subprocess, sys
 from pathlib import Path
@@ -31,10 +33,41 @@ def blocklist():
         return None
     return [t.strip().lower() for t in p.read_text().splitlines() if t.strip() and not t.startswith("#")]
 
+def history_hits(rng, terms):
+    """Hits in commit messages and in every file version introduced by the commits in a range."""
+    def git(*args):
+        return subprocess.run(["git", *args], capture_output=True, text=True, errors="replace").stdout
+    if rng == "all":
+        revs = ["--all"]
+    elif rng == "unpushed":
+        up = subprocess.run(["git", "rev-parse", "--verify", "-q", "@{u}"], capture_output=True, text=True).stdout.strip()
+        revs = [f"{up}..HEAD"] if up else ["HEAD"]
+    else:
+        revs = [rng]
+    out = []
+    for c in git("rev-list", *revs).split():
+        short = c[:8]
+        msg = git("show", "-s", "--format=%B", c)
+        if any(t in msg.lower() for t in terms) or any(p.search(msg) for p in PATTERNS.values()):
+            out.append(f"commit {short}: message contains a blocklisted term or matches a pattern")
+        for line in git("show", "--format=", "--name-only", c).splitlines():
+            if Path(line).suffix.lower() in SKIP_EXT or Path(line).name == "LICENSE":
+                continue
+            text = git("show", f"{c}:{line}")
+            low = text.lower()
+            if any(t in low for t in terms):
+                out.append(f"commit {short}: {line} contains a blocklisted term (term not shown)")
+            for name, pat in PATTERNS.items():
+                if pat.search(text):
+                    out.append(f"commit {short}: {line} matches pattern '{name}'")
+    return out
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--staged", action="store_true")
     ap.add_argument("--message", help="check a commit message file (used by the commit-msg hook) instead of the files")
+    ap.add_argument("--history", nargs="?", const="unpushed", metavar="RANGE",
+                    help="scan commit messages and every file version in a revision range (default: commits not yet on the remote; 'all' for everything). Used by the pre-push hook")
     ap.add_argument("--require-blocklist", action="store_true")
     a = ap.parse_args()
     terms = blocklist()
@@ -43,12 +76,14 @@ def main():
         if a.require_blocklist:
             return 2
     hits = []
-    if a.message:
+    if a.history:
+        hits += history_hits(a.history, terms or [])
+    elif a.message:
         text = Path(a.message).read_text(errors="replace")
         low = text.lower()
         hits += [f"commit message: contains a blocklisted term (term not shown)" for t in terms or [] if t in low]
         hits += [f"commit message: matches pattern '{n}'" for n, pat in PATTERNS.items() if pat.search(text)]
-    for f in ([] if a.message else files(a.staged)):
+    for f in ([] if (a.message or a.history) else files(a.staged)):
         if f.suffix.lower() in SKIP_EXT or not f.is_file() or f.name == "LICENSE":
             continue
         try:

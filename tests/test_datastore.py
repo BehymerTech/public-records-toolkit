@@ -93,6 +93,23 @@ class GuardMessage(unittest.TestCase):
         finally:
             shutil.rmtree(d)
 
+class GuardHistory(unittest.TestCase):
+    def test_history_scan_finds_a_term_removed_in_a_later_commit(self):
+        d = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, d)
+        g = lambda *a: subprocess.run(["git", "-C", str(d), "-c", "user.name=t", "-c", "user.email=t@example.org", *a], capture_output=True, text=True, check=True)
+        g("init", "-q")
+        (d / "a.txt").write_text("hello\n"); g("add", "."); g("commit", "-qm", "first")
+        (d / "a.txt").write_text("Mention of SecretName here\n"); g("commit", "-qam", "second")
+        (d / "a.txt").write_text("clean again\n"); g("commit", "-qam", "third")
+        (d / "bl.txt").write_text("secretname\n")
+        run = lambda *args: subprocess.run([sys.executable, str(ROOT / "tools" / "check_case_data.py"), *args], cwd=d, capture_output=True, text=True,
+                                           env={**os.environ, "PRT_BLOCKLIST": str(d / "bl.txt")})
+        r = run("--history", "all")
+        self.assertEqual(r.returncode, 1, r.stdout)                    # the working tree is clean but history is not
+        self.assertNotIn("secretname", r.stdout.lower())
+        self.assertEqual(run("--history", "HEAD~2..HEAD~1").returncode, 1)
+        self.assertEqual(run("--history", "HEAD~1..HEAD").returncode, 0)
+
 class DataTables(unittest.TestCase):
     def test_load_and_browse(self):
         import tempfile, shutil

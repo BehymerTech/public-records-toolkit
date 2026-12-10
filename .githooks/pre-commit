@@ -1,0 +1,3 @@
+#!/bin/sh
+# Block real-case data and an out-of-date README before a commit is created.
+python3 tools/check_case_data.py --staged && python3 tools/check_readme.py

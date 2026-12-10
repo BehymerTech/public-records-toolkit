@@ -1,0 +1,3 @@
+#!/bin/sh
+# Last gate before the public remote: scan messages and every file version of the commits being pushed.
+python3 tools/check_case_data.py --history
