@@ -3,7 +3,7 @@
 For each evidence item with an original PDF or image and little or no text, runs the toolkit's tool-pdf-ocr on every such original, saves the result
 as <item>/text/<original name>.txt, appends it to manifest.csv with its SHA-256, adds a line to chain-of-custody.md and re-indexes the item.
 Items already tried are listed in <case>/config/state/ocr-existing.json so an image with no readable text is not retried every run. Standard library only."""
-import datetime as dt, hashlib, json, subprocess, sys, tempfile
+import csv, datetime as dt, hashlib, io, json, re, subprocess, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -28,6 +28,34 @@ def text_chars(d):
     files += [d / "text_extract.txt"] if (d / "text_extract.txt").exists() else []
     return sum(len(p.read_text(errors="replace").strip()) for p in files)
 
+def list_in_manifest(mf, d, wrote):
+    """Add the new text files, and the custody log's new hash, to a manifest in whatever layout it uses: header columns with file (or path) and
+    sha256, or sha256sum lines ('<hash> *<name>'). Other columns stay blank."""
+    lines = [l for l in mf.read_text().splitlines() if l.strip()]
+    head = [c.strip() for c in lines[0].split(",")] if lines else []
+    key = "file" if "file" in head else "path" if "path" in head else ""
+    if key and "sha256" in head:
+        rows = list(csv.reader(lines[1:]))
+        fi, hi = head.index(key), head.index("sha256")
+        for r in rows:
+            if len(r) > hi and r[fi] == "chain-of-custody.md":
+                r[hi] = sha(d / "chain-of-custody.md")                   # the custody log grew; its listed hash follows
+        have = {r[fi] for r in rows if len(r) > fi}
+        for o in wrote:
+            if f"text/{o.name}" not in have:
+                r = [""] * len(head); r[fi] = f"text/{o.name}"; r[hi] = sha(o)
+                if "downloaded_as" in head:
+                    r[head.index("downloaded_as")] = r[fi]
+                rows.append(r)
+        buf = io.StringIO(); w = csv.writer(buf, lineterminator="\n"); w.writerow(head); w.writerows(rows)
+        mf.write_text(buf.getvalue())
+    elif re.match(r"^[0-9a-f]{64} [ *]", lines[0] if lines else ""):
+        out = [f"{sha(d / 'chain-of-custody.md')} *chain-of-custody.md" if l.endswith("chain-of-custody.md") else l for l in lines]
+        out += [f"{sha(o)} *text/{o.name}" for o in wrote if not any(l.endswith(f"text/{o.name}") for l in out)]
+        mf.write_text("\n".join(out) + "\n")
+    else:
+        raise ValueError("manifest layout not recognised")
+
 def main():
     a = json.load(sys.stdin)
     from datastore import ingest, layout, store
@@ -43,7 +71,10 @@ def main():
         if (ev in state or text_chars(d) >= MIN_CHARS) and ev not in redo:
             continue
         if originals(d) and (d / "manifest.csv").exists():
-            todo.append((ev, d))
+            first = (d / "manifest.csv").read_text().splitlines()[:1]
+            head = [c.strip() for c in first[0].split(",")] if first else []
+            if ("sha256" in head and ("file" in head or "path" in head)) or re.match(r"^[0-9a-f]{64} [ *]", first[0] if first else ""):
+                todo.append((ev, d))
     batch = todo[:limit]
     done, empty, failed = [], [], []
     today = dt.date.today().isoformat()
@@ -66,11 +97,7 @@ def main():
         if wrote:
             with open(d / "chain-of-custody.md", "a") as cc:
                 cc.write(f"\n{today}: text read from the original by OCR (tool-ocr-existing) and added as {', '.join('text/' + o.name for o in wrote)}; the original was not changed. OCR can contain errors.\n")
-            rows = [l for l in (d / "manifest.csv").read_text().splitlines() if l.strip()]
-            rows = [f"chain-of-custody.md,{sha(d / 'chain-of-custody.md')}" if l.startswith("chain-of-custody.md,") else l for l in rows]      # the custody log grew; its listed hash follows
-            have = {l.split(",")[0] for l in rows}
-            rows += [f"text/{o.name},{sha(o)}" for o in wrote if f"text/{o.name}" not in have]
-            (d / "manifest.csv").write_text("\n".join(rows) + "\n")
+            list_in_manifest(d / "manifest.csv", d, wrote)
             con = store.connect(case / "datastore" / "case.db")
             try:
                 ingest.ingest_evidence(con, case, only={ev})

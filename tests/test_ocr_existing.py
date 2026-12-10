@@ -34,5 +34,16 @@ class OcrExisting(unittest.TestCase):
         again = runner.run_job(JOB, self.case, {})
         self.assertEqual((again["read"], again["waiting"]), ([], 0))      # tried once, so not read every run
 
+    def test_other_manifest_layouts_get_rows_in_their_own_format(self):
+        h = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
+        (self.item / "manifest.csv").write_text(f"{h(self.item / 'originals/scan.pdf')} *originals/scan.pdf\n{h(self.item / 'chain-of-custody.md')} *chain-of-custody.md\n")
+        runner.run_job(JOB, self.case, {})
+        lines = (self.item / "manifest.csv").read_text().splitlines()
+        self.assertEqual(len(lines), 3); self.assertTrue(lines[2].endswith(" *text/scan-ocr.txt"))
+        self.assertIn(h(self.item / "chain-of-custody.md"), lines[1])
+        (self.item / "manifest.csv").write_text("something else entirely\n")
+        (self.item / "text" / "scan-ocr.txt").unlink(); (self.item / "text").rmdir()
+        self.assertEqual(runner.run_job(JOB, self.case, {"redo": "EV-9001"})["read"], [])       # an unknown layout is left alone
+
 if __name__ == "__main__":
     unittest.main()
