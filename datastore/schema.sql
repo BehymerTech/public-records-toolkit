@@ -204,3 +204,17 @@ CREATE TABLE IF NOT EXISTS links (
 );
 CREATE INDEX IF NOT EXISTS idx_links_a ON links(a_entity_id);
 CREATE INDEX IF NOT EXISTS idx_links_b ON links(b_entity_id);
+
+-- Documents: the case's own reports, profiles and visualizations (markdown, HTML, PDF, images) catalogued so they can be listed, searched and opened.
+CREATE TABLE IF NOT EXISTS documents (
+  id          TEXT PRIMARY KEY,                             -- uuid4
+  path        TEXT NOT NULL UNIQUE,                         -- relative to the case folder
+  title       TEXT NOT NULL,
+  grp         TEXT NOT NULL DEFAULT '',                     -- group name from config/documents.yaml (e.g. Reports, Profiles)
+  kind        TEXT NOT NULL,                                -- md | html | pdf | image | text | other
+  size_bytes  INTEGER NOT NULL DEFAULT 0,
+  modified    TEXT,
+  text        TEXT,                                         -- searchable text (markdown and text as-is, HTML with tags removed)
+  loaded_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_documents_grp ON documents(grp);

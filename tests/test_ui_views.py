@@ -474,3 +474,50 @@ class Graph(Base):
         con.commit(); con.close()
         e = self.get(f"/api/graph?seeds={roe}&via=relation")[1]["edges"]
         self.assertEqual([(x["kind"], x["label"]) for x in e], [("relation", "employer")])      # found from the other end too
+
+class Documents(Base):
+    def setUp(self):
+        from datastore import documents
+        con = store.connect(self.db)
+        documents.load_config(con, self.case)
+        con.close()
+
+    def raw(self, path):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        c.request("GET", path, headers={"Host": f"127.0.0.1:{self.port}"})
+        r = c.getresponse(); b = r.read(); h = dict(r.getheaders()); c.close()
+        return r.status, h, b
+
+    def test_catalogue_titles_groups_and_search(self):
+        d = self.get("/api/documents")[1]
+        by = {r["path"]: r for r in d["rows"]}
+        self.assertEqual(by["reports/pump-contract-summary.md"]["title"], "Pump contract summary")
+        self.assertEqual(by["reports/vote-chart.html"]["title"], "Vote chart")
+        self.assertEqual(d["groups"], {"Reports": 1, "Visualizations": 1})
+        self.assertEqual(self.get("/api/documents?q=subcontractor")[1]["total"], 1)
+        self.assertEqual(self.get("/api/documents?q=Yes%203")[1]["total"], 1)             # HTML text is searchable, script is not
+        self.assertEqual(self.get("/api/documents?q=document.title")[1]["total"], 0)
+        self.assertEqual(self.get("/api/documents?group=Reports")[1]["total"], 1)
+
+    def test_open_markdown_and_html_safely(self):
+        rows = {r["path"]: r["id"] for r in self.get("/api/documents")[1]["rows"]}
+        s, d = self.get(f"/api/documents/{rows['reports/pump-contract-summary.md']}")
+        self.assertIn("lead, not a finding", d["text"])
+        s, h, b = self.raw(f"/api/documents/{rows['reports/vote-chart.html']}/raw")
+        self.assertEqual(s, 200)
+        csp = h["Content-Security-Policy"]
+        self.assertIn("sandbox allow-scripts", csp); self.assertIn("default-src 'none'", csp)   # no network, no same-origin
+        self.assertEqual(h["Content-Security-Policy"].count("sandbox"), 1)
+        s, h, b = self.raw(f"/api/documents/{rows['reports/pump-contract-summary.md']}/raw")
+        self.assertTrue(h["Content-Type"].startswith("text/plain"))
+        self.assertEqual(self.get(f"/api/documents/{uuid.uuid4()}")[0], 404)
+
+    def test_reload_removes_deleted_files_and_stays_inside_case(self):
+        from datastore import documents
+        con = store.connect(self.db)
+        (self.case / "reports" / "tmp.md").write_text("# Temp\n")
+        self.assertEqual(documents.load_config(con, self.case), (3, 0))
+        (self.case / "reports" / "tmp.md").unlink()
+        self.assertEqual(documents.load_config(con, self.case), (2, 1))
+        self.assertEqual(documents.load(con, self.case, [{"glob": "../*.md"}]), (0, 2))        # a glob that escapes the case matches nothing
+        con.close()
