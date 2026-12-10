@@ -162,7 +162,7 @@ export async function render(root, api, arg = "") {
       const box = h("input", { type: "checkbox", class: "pick", "aria-label": "Select " + r.name, checked: picked.has(r.id), disabled: r.type !== "Person" });
       box.addEventListener("change", () => { if (box.checked) picked.set(r.id, r.name); else picked.delete(r.id); panel.hidden = true; paintBar(); });
       return h("tr", {}, h("td", {}, box),
-        h("td", {}, h("a", { href: "#entities/" + r.id, title: r.raw_name && r.raw_name !== r.name ? "written as: " + r.raw_name : "" }, r.name),
+        h("td", {}, r.photo ? h("img", { class: "thumb", src: "/api/photos/" + r.photo, alt: "", loading: "lazy" }) : "", h("a", { href: "#entities/" + r.id, title: r.raw_name && r.raw_name !== r.name ? "written as: " + r.raw_name : "" }, r.name),
           r.ambiguous ? h("span", { class: "badge new", title: "Same-name entities are not merged by guess" }, "ambiguous") : "",
           r.same_name > 1 ? h("span", { class: "badge pending", title: "Another entity has the same name" }, r.same_name + " same name") : ""),
         h("td", {}, r.type), h("td", {}, r.state_id || (r.type === "Person" ? h("span", { class: "guess" }, "name only") : "")), h("td", {}, r.birth || ""),
@@ -178,10 +178,12 @@ export async function render(root, api, arg = "") {
 async function detail(root, api, id, all = false) {
   const d = await api.get(`/api/entities/${id}` + (all ? "?limit=5000" : ""));
   const e = d.entity;
-  root.replaceChildren(h("a", { class: "back", href: "#entities" }, "← Entities"), h("h2", {}, e.name, " ", h("span", { class: "badge pending" }, e.type)),
+  const main = (d.photos || [])[0];
+  root.replaceChildren(h("a", { class: "back", href: "#entities" }, "← Entities"), h("h2", {}, main ? h("img", { class: "avatar", src: "/api/photos/" + main.id, alt: "Photo of " + e.name, loading: "lazy" }) : "", e.name, " ", h("span", { class: "badge pending" }, e.type)),
     h("p", { class: "small" }, h("a", { href: "#timeline/" + id }, "Plot on timeline"), " · ", h("a", { href: "#connections/@" + id }, "Show connections"), " · ", h("a", { href: "#share/" + id }, "Share")),
     e.description ? h("p", { class: "small" }, e.description) : "",
     tagsBlock(api, e, d.tags || [], () => detail(root, api, id, all)),
+    photosBlock(api, e, d.photos || [], () => detail(root, api, id, all)),
     editPanel(api, e, () => detail(root, api, id, all)),
     d.aliases.length ? h("p", { class: "small" }, "Also known as: ", d.aliases.map((a, i) => h("span", { title: (a.source === "merge" ? "from a joined duplicate" : "added by hand") + (a.created ? ", " + a.created : "") }, (i ? "; " : "") + a.alias))) : "",
     h("dl", { class: "kv" }, h("dt", {}, "Sources"), h("dd", {}, evLinks(e.source_evidence)), h("dt", {}, "Last updated"), h("dd", {}, e.updated || "")));
@@ -347,5 +349,37 @@ function tagsBlock(api, e, mine, refresh) {
   });
   sel.addEventListener("change", async () => { if (sel.value) { await api.post(`/api/entities/${e.id}/tags`, { tag: sel.value, basis: why.value }); refresh(); } });
   box.append(h("div", { class: "small" }, sel, " ", why));
+  return box;
+}
+
+// Photos: a strip of thumbnails with caption, source, main and remove; add by choosing a file, dropping one here, or pasting an image.
+function photosBlock(api, e, list, refresh) {
+  const box = h("details", { class: "gap", open: list.length > 0 }, h("summary", {}, `Photos (${list.length})`));
+  const msg = h("p", { class: "msg", role: "status" });
+  const strip = h("div", { class: "photostrip" }, list.map((p) => {
+    const cap = h("input", { size: 22, value: p.caption, placeholder: "caption", "aria-label": "Caption" }), src = h("input", { size: 22, value: p.source, placeholder: "where it came from", "aria-label": "Source of the photo" });
+    const save = h("button", { class: "link", type: "button" }, "save"), main = h("button", { class: "link", type: "button" }, "make main"), del = h("button", { class: "link", type: "button" }, "remove");
+    save.addEventListener("click", async () => { try { await api.put("/api/photos/" + p.id, { caption: cap.value, source: src.value }); msg.className = "msg ok"; msg.textContent = "Saved."; } catch (x) { msg.className = "msg err"; msg.textContent = x.message; } });
+    main.addEventListener("click", async () => { await api.put("/api/photos/" + p.id, { primary: true }); refresh(); });
+    del.addEventListener("click", async () => { if (confirm("Remove this photo and delete its file from the case folder?")) { await api.del("/api/photos/" + p.id); refresh(); } });
+    return h("figure", {}, h("a", { href: "/api/photos/" + p.id, target: "_blank", rel: "noopener" }, h("img", { src: "/api/photos/" + p.id, alt: p.caption || "Photo of " + e.name, loading: "lazy" })),
+      h("figcaption", {}, p.primary ? h("span", { class: "badge complete" }, "main") : "", h("div", {}, cap), h("div", {}, src), h("div", { class: "small" }, save, " ", p.primary ? "" : [main, " "], del)));
+  }));
+  async function send(file) {
+    try {
+      const r = await fetch(`/api/entities/${e.id}/photos`, { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream", "X-Filename": encodeURIComponent(file.name || "pasted image") }, body: file });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || r.statusText);
+      refresh();
+    } catch (x) { msg.className = "msg err"; msg.textContent = x.message; }
+  }
+  const pick = h("input", { type: "file", accept: "image/jpeg,image/png,image/gif,image/webp", "aria-label": "Add a photo" });
+  pick.addEventListener("change", () => { if (pick.files[0]) send(pick.files[0]); });
+  const drop = h("div", { class: "dropzone", tabindex: 0 }, "Drop an image here, paste one, or choose a file: ", pick);
+  drop.addEventListener("dragover", (ev) => { ev.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", (ev) => { ev.preventDefault(); drop.classList.remove("over"); const f = ev.dataTransfer.files[0]; if (f) send(f); });
+  drop.addEventListener("paste", (ev) => { const f = [...(ev.clipboardData?.files || [])][0]; if (f) { ev.preventDefault(); send(f); } });
+  box.append(strip, drop, h("p", { class: "small" }, "JPEG, PNG, GIF or WebP up to 12 MB. Stored in the case folder under photos/, so it stays private with the case. Note where it came from so it can be checked."), msg);
   return box;
 }
