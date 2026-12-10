@@ -29,6 +29,12 @@
   "description": "Findings about people and organizations, and the claims the work rests on."
  },
  {
+  "id": "timeline",
+  "title": "Timeline",
+  "module": "/pages/timeline.js",
+  "description": "Pick people and dated facts and plot them on a timeline."
+ },
+ {
   "id": "actions",
   "title": "Actions",
   "module": "/pages/actions.js",

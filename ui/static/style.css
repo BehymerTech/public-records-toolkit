@@ -112,3 +112,23 @@ mark { background:var(--btn-bg); color:var(--btn-fg); border-radius:3px; padding
 .form { display:grid; grid-template-columns:max-content 1fr; gap:8px 14px; align-items:center; margin:8px 0; }
 .form input, .form select { max-width:420px; }
 label.check { display:flex; align-items:center; gap:6px; align-self:end; padding-bottom:8px; }
+
+/* timeline */
+.tl-stage { position:relative; margin:8px 0 14px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:8px; overflow-x:auto; }
+svg.tl { width:100%; min-width:760px; height:auto; display:block; }
+svg.tl .grid { stroke:var(--line); stroke-width:1; }
+svg.tl .lane { stroke:var(--line); stroke-width:2; }
+svg.tl text { fill:var(--muted); font-size:12px; }
+svg.tl .lanelabel { fill:var(--fg); font-weight:600; }
+svg.tl .hit { fill:transparent; cursor:pointer; outline:none; }
+svg.tl .hit:hover, svg.tl .hit:focus-visible { stroke:var(--accent); stroke-width:2; }
+.pt { stroke:var(--surface); stroke-width:1.5; } .pt.line { stroke-width:2.5; fill:none; } .pt.ring { fill:none; stroke-width:2.5; }
+.pt.s0 { fill:var(--accent); } .pt.s1 { fill:var(--ok); } .pt.s2 { fill:var(--warn); } .pt.s3 { fill:var(--err); } .pt.s4 { fill:var(--fg); } .pt.s5 { fill:var(--muted); }
+.pt.line.s0, .pt.ring.s0 { stroke:var(--accent); } .pt.line.s1, .pt.ring.s1 { stroke:var(--ok); } .pt.line.s2, .pt.ring.s2 { stroke:var(--warn); }
+.pt.line.s3, .pt.ring.s3 { stroke:var(--err); } .pt.line.s4, .pt.ring.s4 { stroke:var(--fg); } .pt.line.s5, .pt.ring.s5 { stroke:var(--muted); }
+.legend { display:flex; flex-wrap:wrap; gap:14px; margin:6px 0; } .legitem { display:inline-flex; align-items:center; gap:4px; font-size:13px; }
+.tip { position:absolute; z-index:5; max-width:290px; padding:8px 10px; background:var(--surface-2); border:1px solid var(--accent); border-radius:var(--radius); box-shadow:var(--shadow), var(--glow); pointer-events:none; }
+.fieldchecks { display:flex; flex-wrap:wrap; gap:4px 18px; }
+.pickwrap { position:relative; } .pickresults { position:absolute; z-index:6; margin:2px 0 0; padding:6px 10px; list-style:none; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); min-width:320px; }
+.pickresults li { padding:3px 0; }
+.pt.line, .pt.ring { fill:none; }
