@@ -1,6 +1,6 @@
 // Entities page (route #entities): search people, businesses and addresses; open one for its facts grouped by field, with sources.
 import { h, qs, evLinks, pager, sortHead, commentsPanel } from "/app.js";
-import { icon, typeIcon } from "/icons.js";
+import { icon, typeIcon, platformBadge, platformOf } from "/icons.js";
 
 const FLAGS = { "": "Any", state_id: "Has an official ID", no_id: "Person without an ID", ambiguous: "Ambiguous-name bucket", dupes: "Possible duplicates (same name)" };
 const PAGE = 50;
@@ -165,7 +165,7 @@ export async function render(root, api, arg = "") {
       const box = h("input", { type: "checkbox", class: "pick", "aria-label": "Select " + r.name, checked: picked.has(r.id), disabled: r.type !== "Person" });
       box.addEventListener("change", () => { if (box.checked) picked.set(r.id, r.name); else picked.delete(r.id); panel.hidden = true; paintBar(); });
       return h("tr", {}, h("td", {}, box),
-        h("td", {}, r.photo ? h("img", { class: "thumb", src: "/api/photos/" + r.photo, alt: "", loading: "lazy" }) : h("span", { class: "thumb ph", title: r.type }, typeIcon(r.type, 16)), h("a", { href: "#entities/" + r.id, title: r.raw_name && r.raw_name !== r.name ? "written as: " + r.raw_name : "" }, r.name),
+        h("td", {}, r.photo ? h("img", { class: "thumb", src: "/api/photos/" + r.photo, alt: "", loading: "lazy" }) : h("span", { class: "thumb ph", title: r.type }, typeIcon(r.type, 16, r.name)), h("a", { href: "#entities/" + r.id, title: r.raw_name && r.raw_name !== r.name ? "written as: " + r.raw_name : "" }, r.name),
           r.ambiguous ? h("span", { class: "badge new", title: "Same-name entities are not merged by guess" }, "ambiguous") : "",
           r.same_name > 1 ? h("span", { class: "badge pending", title: "Another entity has the same name" }, r.same_name + " same name") : ""),
         h("td", {}, typeLink(r.type)), h("td", {}, r.state_id || (r.type === "Person" ? h("span", { class: "guess" }, "name only") : "")), h("td", {}, r.birth || ""),
@@ -182,7 +182,7 @@ async function detail(root, api, id, all = false) {
   const d = await api.get(`/api/entities/${id}` + (all ? "?limit=5000" : ""));
   const e = d.entity;
   const main = (d.photos || [])[0];
-  root.replaceChildren(h("a", { class: "back", href: "#entities" }, "← Entities"), h("h2", {}, main ? h("img", { class: "avatar", src: "/api/photos/" + main.id, alt: "Photo of " + e.name, loading: "lazy" }) : h("span", { class: "avatar ph", title: e.type }, typeIcon(e.type, 30)), e.name, " ", h("span", { class: "badge pending" }, e.type)),
+  root.replaceChildren(h("a", { class: "back", href: "#entities" }, "← Entities"), h("h2", {}, main ? h("img", { class: "avatar", src: "/api/photos/" + main.id, alt: "Photo of " + e.name, loading: "lazy" }) : h("span", { class: "avatar ph", title: e.type }, typeIcon(e.type, 30, e.name)), e.name, " ", h("span", { class: "badge pending" }, e.type)),
     h("p", { class: "small" }, h("a", { href: "#timeline/" + id }, "Plot on timeline"), " · ", h("a", { href: "#connections/@" + id }, "Show connections"), " · ", h("a", { href: "#share/" + id }, "Share")),
     e.description ? h("p", { class: "small" }, e.description) : "",
     tagsBlock(api, e, d.tags || [], () => detail(root, api, id, all)),
@@ -335,7 +335,7 @@ function ownersBlock(api, id, owners, refresh) {
 // On a person or business: their social accounts, and a form to add one already tied to them.
 function accountsBlock(api, e, accounts, refresh) {
   const box = h("div", { class: "fieldblock" }, h("h2", {}, `Social accounts (${accounts.length})`));
-  if (accounts.length) box.append(h("ul", { class: "runs" }, accounts.map((a) => h("li", {}, h("a", { href: "#entities/" + a.id }, a.name), ` (${STATUS_TEXT[a.status]}) `,
+  if (accounts.length) box.append(h("ul", { class: "runs" }, accounts.map((a) => h("li", {}, platformBadge(platformOf(a.name), 20), h("a", { href: "#entities/" + a.id }, a.name), ` (${STATUS_TEXT[a.status]}) `,
     a.url ? h("a", { href: a.url, target: "_blank", rel: "noopener noreferrer" }, "profile") : "", a.basis ? h("span", { class: "small" }, " " + a.basis) : ""))));
   box.append(h("details", {}, h("summary", {}, "Add a social handle for " + e.name), socialForm(api, { id: e.id, name: e.name }, refresh)));
   return box;
