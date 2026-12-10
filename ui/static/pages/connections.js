@@ -117,12 +117,15 @@ export async function render(root, api, arg = "") {
   const visibleEdge = (e) => onStatus.has(e.status) && onKind.has(e.kind) && visibleNode(idx.get(e.a)) && visibleNode(idx.get(e.b));
   const visibleNode = (n) => n && onGroup.has(n.group) && (n.focus || n.weight >= minW);
 
+  let focusOn = () => {}, fitView = () => {};
+  const narrow = () => window.matchMedia("(max-width: 700px)").matches;
   let gEdges, gNodes, gHulls, eEl = new Map(), nEl = new Map(), hullEl = new Map();
   function draw(H) {
     stage.replaceChildren();
     if (!nodes.length) { status.textContent = "Nothing recorded yet. Add someone from the records, then record connections from their panel."; side.replaceChildren(); ledger.replaceChildren(); stage.append(h("p", { class: "empty" }, "No connections to show.")); return; }
     const x0 = Math.min(...nodes.map((n) => n.x)) - 130, x1 = Math.max(...nodes.map((n) => n.x)) + 130, y0 = Math.min(...nodes.map((n) => n.y)) - 90, y1 = Math.max(...nodes.map((n) => n.y)) + 100;
-    const g = svg("svg", { viewBox: `${x0} ${y0} ${x1 - x0} ${y1 - y0}`, class: "cm", role: "group", "aria-label": "Connection map. Nodes are people and organizations; click one to see its connections." });
+    const full = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    const g = svg("svg", { viewBox: `${x0} ${y0} ${x1 - x0} ${y1 - y0}`, preserveAspectRatio: "xMidYMid meet", class: "cm", role: "group", "aria-label": "Connection map. Nodes are people and organizations; click one to see its connections." });
     gHulls = svg("g"); gEdges = svg("g"); gNodes = svg("g"); g.append(gHulls, gEdges, gNodes);
     eEl.clear(); nEl.clear(); hullEl.clear();
     for (const k of new Set(nodes.map((n) => n.group))) {
@@ -148,14 +151,48 @@ export async function render(root, api, arg = "") {
       grp.append(c, ic, nm, sb); gNodes.append(grp); nEl.set(n.id, grp);
       let moved = false;
       grp.addEventListener("pointerdown", (ev) => {
+        ev.stopPropagation();                                                                 // a node drag must not also pan the map
         grp.setPointerCapture(ev.pointerId); moved = false;
-        const move = (m) => { const r = g.getBoundingClientRect(); const nx = x0 + ((m.clientX - r.left) / r.width) * (x1 - x0), ny = y0 + ((m.clientY - r.top) / r.height) * (y1 - y0); if (Math.abs(nx - n.x) + Math.abs(ny - n.y) > 3) moved = true; n.x = nx; n.y = ny; place(); };
+        const move = (m) => { const { x: nx, y: ny } = toUser(m.clientX, m.clientY); if (Math.abs(nx - n.x) + Math.abs(ny - n.y) > 3) moved = true; n.x = nx; n.y = ny; place(); };
         grp.addEventListener("pointermove", move); grp.addEventListener("pointerup", () => { grp.removeEventListener("pointermove", move); if (!moved) select(n.id); }, { once: true });
       });
       grp.addEventListener("dblclick", () => { location.hash = "#people/" + n.id; });
       grp.addEventListener("keydown", (k) => { if (k.key === "Enter") { k.preventDefault(); if (k.shiftKey) location.hash = "#people/" + n.id; else select(n.id); } });
     }
-    stage.append(g);
+    // Pan and zoom. The view is the SVG viewBox: drag the background to pan, wheel or pinch to zoom, buttons for +, - and fit.
+    let vb = { ...full };
+    const setVB = (v) => {
+      const k = Math.min(Math.max(v.w, full.w / 12), full.w * 3) / v.w;                    // limit zoom out to 3x the content and in to 12x
+      vb = { x: v.x + (v.w - v.w * k) / 2, y: v.y + (v.h - v.h * k) / 2, w: v.w * k, h: v.h * k };
+      g.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+    };
+    const toUser = (cx, cy) => { const pt = g.createSVGPoint(); pt.x = cx; pt.y = cy; const m = g.getScreenCTM(); return m ? pt.matrixTransform(m.inverse()) : { x: 0, y: 0 }; };
+    const zoomAt = (cx, cy, f) => { const p = toUser(cx, cy); setVB({ x: p.x - (p.x - vb.x) / f, y: p.y - (p.y - vb.y) / f, w: vb.w / f, h: vb.h / f }); };
+    const zoomMid = (f) => { const r = g.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, f); };
+    focusOn = (n) => { const r = g.getBoundingClientRect(), w = Math.min(full.w, 760), hh = w * (r.height / Math.max(1, r.width)); setVB({ x: n.x - w / 2, y: n.y - hh / 2, w, h: hh }); };
+    fitView = () => setVB({ ...full });
+    g.addEventListener("wheel", (e) => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018))); }, { passive: false });
+    const ptrs = new Map();
+    g.addEventListener("pointerdown", (e) => { ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY }); });           // capture only once it is a drag, so taps still reach edges
+    g.addEventListener("pointermove", (e) => {
+      if (!ptrs.has(e.pointerId)) return;
+      const cur = ptrs.get(e.pointerId);
+      if (!g.hasPointerCapture(e.pointerId)) { if (Math.hypot(e.clientX - cur.sx, e.clientY - cur.sy) < 5 && ptrs.size < 2) return; try { g.setPointerCapture(e.pointerId); } catch { /* a pointer that is already gone */ } g.classList.add("panning"); }
+      const before = [...ptrs.values()].map((p) => ({ ...p })); Object.assign(cur, { x: e.clientX, y: e.clientY }); const now = [...ptrs.values()];
+      if (now.length === 1) {                                                                // pan: move the view by how far the finger moved, in map units
+        const a = toUser(before[0].x, before[0].y), b = toUser(now[0].x, now[0].y);
+        setVB({ ...vb, x: vb.x + a.x - b.x, y: vb.y + a.y - b.y });
+      } else if (now.length === 2) {                                                         // pinch: zoom by the change in finger distance, around the midpoint
+        const d0 = Math.hypot(before[0].x - before[1].x, before[0].y - before[1].y), d1 = Math.hypot(now[0].x - now[1].x, now[0].y - now[1].y);
+        if (d0 > 0 && d1 > 0) zoomAt((now[0].x + now[1].x) / 2, (now[0].y + now[1].y) / 2, d1 / d0);
+      }
+    });
+    const up = (e) => { ptrs.delete(e.pointerId); if (!ptrs.size) g.classList.remove("panning"); };
+    g.addEventListener("pointerup", up); g.addEventListener("pointercancel", up);
+    const ctl = h("div", { class: "mapctl", role: "group", "aria-label": "Map view" },
+      ...[["+", "Zoom in", () => zoomMid(1.4)], ["−", "Zoom out", () => zoomMid(1 / 1.4)], ["Fit", "Fit the whole map", fitView]].map(([t, l, f]) => { const b = h("button", { type: "button", "aria-label": l, title: l }, t); b.addEventListener("click", f); return b; }));
+    stage.append(g, ctl);
+    if (narrow() && sel && idx.get(sel)) focusOn(idx.get(sel));
     place(); paint(); panel();
   }
 
@@ -207,7 +244,10 @@ export async function render(root, api, arg = "") {
     return (x < y ? -1 : x > y ? 1 : 0) * d || idx.get(a.a).name.localeCompare(idx.get(b.a).name);
   };
 
-  function select(id) { sel = id; selEdge = null; paint(); panel(); }
+  function select(id) {
+    sel = id; selEdge = null; paint(); panel();
+    if (narrow()) { const n = idx.get(id); if (n) focusOn(n); side.scrollIntoView({ block: "nearest", behavior: "smooth" }); }       // on a phone the panel sits below the map
+  }
 
   function panel() {
     side.replaceChildren();
