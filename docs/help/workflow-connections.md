@@ -1,6 +1,6 @@
 # Map who is connected to whom
 
-**Goal:** a weighted map of people, businesses and addresses where each line says how it is known. **You need:** the people in **People**.
+**Goal:** a weighted map of people, businesses and addresses where each line says how it is known. **You need:** the people in **Entities**.
 
 ## Steps
 1. Open **Connections**. Choose a focus (the *Subject* group by default); nodes are weighted by how strongly they tie to it.

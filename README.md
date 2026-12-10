@@ -18,7 +18,7 @@ python3 -m ui.server --case ~/my-case                # open http://localhost:877
 
 What to do next, in the order most people need it:
 
-1. **Look around** the sample case: People, Timeline, Connections, Findings, Tables. Every page reads the same database.
+1. **Look around** the sample case: Entities, Timeline, Connections, Findings, Tables. Every page reads the same database.
 2. **Collect something.** Connectors page: pick *Diligent Community* or *BoardDocs*, enter a district's public site, save, press Run now. You get a numbered evidence item (hashed original plus text) and people, facts and meeting notes tied to it.
 3. **Keep it fresh.** Set the config to Weekly (or Daily for meeting schedules) and leave the server running; see [Scheduling](#scheduling-connectors).
 4. **Bring your own material.** Drop CSVs in `config/tables.yaml` (Tables), your reports in `config/documents.yaml` (Documents), `findings.csv` for Findings; `python3 -m datastore.ingest` loads them.
@@ -161,7 +161,7 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-  B["Browser (any device on the network)<br/>ui/static: app.js router, pages:<br/>Dashboard, People, Evidence, Actions,<br/>Board notes, Connectors, embedded views"] -->|JSON over HTTP| S["ui/server.py<br/>all addresses, port 8770"]
+  B["Browser (any device on the network)<br/>ui/static: app.js router, pages:<br/>Dashboard, Entities, Evidence, Actions,<br/>Board notes, Connectors, embedded views"] -->|JSON over HTTP| S["ui/server.py<br/>all addresses, port 8770"]
   S --> AC[ui/api/connectors.py]
   S --> AR[ui/api/runs.py]
   S --> AA[ui/api/actions.py]
@@ -191,7 +191,7 @@ flowchart LR
 
 **Pages**
 - **Dashboard**: totals across the datastore (people by type, official-ID coverage, ambiguous-name buckets, facts, actions by status and how many statuses are still guesses, board notes, evidence by tier), each linking to its page, plus a card for every page and every configured view. Cards for other dashboards show whether the address answers.
-- **People**: people, businesses and addresses; search by name, alias or official ID; filter to people with an ID, without one, or in an ambiguous-name bucket. Opening one shows every fact grouped by field with date, source evidence, tier and how it was matched, what refers to it, and its actions and board notes. Evidence IDs everywhere link to the Evidence page.
+- **Entities** (the menu item that was called People): people, businesses and addresses; search by name, alias or official ID; filter to people with an ID, without one, or in an ambiguous-name bucket. Opening one shows every fact grouped by field with date, source evidence, tier and how it was matched, what refers to it, and its actions and board notes. Evidence IDs everywhere link to the Evidence page.
 - **Join people.** Tick two or more people (the selection survives paging and filtering), choose **Join**, and pick which one to keep. Facts, relationships, actions and board notes move to it, the other names become aliases, and the join is logged under **Merge history** with an **undo** link. A join is refused when the people are provably different: two different official IDs, or two different birth dates or years (birth data is kept for exactly this check). The **Possible duplicates** filter lists people who share a name.
 - **Search**: full-text search over evidence with highlighted passages. Words are ANDed, `"quoted text"` is a phrase, `word*` is a prefix; results can be limited to one evidence item and link to it. The built-in index covers the evidence text stored in the datastore (kept current on every ingest). To search an existing large index too (for example OCR of every file), list it in `config/indexes.yaml`:
 ```yaml
@@ -238,7 +238,7 @@ views:
 ```
 Only `http` and `https` addresses are accepted. Some tools refuse to be embedded; use `type: link` for those. A ready-made dashboard service such as Datasette can be listed the same way, and the toolkit does not depend on it.
 
-**Sorting.** Click any column header on People, Evidence, Actions or Board notes to sort by it; click again for descending, a third time to return to the default order. Sorting happens on the server across the whole result (not just the visible page), from a fixed list of columns per page, and empty values sort last.
+**Sorting.** Click any column header on Entities, Evidence, Actions or Board notes to sort by it; click again for descending, a third time to return to the default order. Sorting happens on the server across the whole result (not just the visible page), from a fixed list of columns per page, and empty values sort last.
 
 The UI is a stdlib server plus plain ES modules: no framework, no build step. A page is one file in `ui/static/pages/` listed in `pages.json`; an API is one module in `ui/api/` with `register(routes, ctx)`.
 
