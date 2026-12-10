@@ -1,0 +1,108 @@
+"""Datastore v2 helpers: entities and facts with generated IDs. Standard library only."""
+import re, sqlite3, uuid, datetime
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+def connect(db_path):
+    Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(db_path)
+    con.execute("PRAGMA foreign_keys=ON")
+    con.executescript((HERE / "schema.sql").read_text())
+    return con
+
+def new_id():
+    return str(uuid.uuid4())
+
+def norm(s):
+    return re.sub(r"\s+", " ", (s or "").strip())
+
+def today():
+    return datetime.date.today().isoformat()
+
+def _merge_ev(old, new):
+    parts = [p.strip() for p in (old or "").split(";") if p.strip()]
+    for p in [p.strip() for p in (new or "").split(";") if p.strip()]:
+        if p not in parts:
+            parts.append(p)
+    return "; ".join(parts)
+
+def add_entity(con, type_, name, description="", evidence=""):
+    eid = new_id()
+    con.execute("INSERT INTO entities(id,type,name,description,source_evidence,updated) VALUES (?,?,?,?,?,?)",
+                (eid, type_, norm(name), description, evidence, today()))
+    return eid
+
+def touch_entity(con, eid, evidence="", description=""):
+    row = con.execute("SELECT source_evidence, description FROM entities WHERE id=?", (eid,)).fetchone()
+    ev = _merge_ev(row[0], evidence)
+    desc = row[1] or description
+    if ev != row[0] or desc != row[1]:
+        con.execute("UPDATE entities SET source_evidence=?, description=?, updated=? WHERE id=?", (ev, desc, today(), eid))
+
+def add_fact(con, entity_id, field, value="", note="", date=None, evidence="", url="", tier="",
+             related=None, record_ref="", match_basis="", loaded_from=""):
+    cur = con.execute("""INSERT OR IGNORE INTO facts(id,entity_id,field,value,note,date,source_evidence,source_url,tier,
+                   related_entity_id,record_ref,match_basis,loaded_from) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (new_id(), entity_id, field, norm(str(value)) if value is not None else "", note, date or None,
+                 evidence, url, tier, related, record_ref, match_basis, loaded_from))
+    if cur.rowcount > 0:   # only a real change moves the last-update date
+        con.execute("UPDATE entities SET updated=? WHERE id=?", (today(), entity_id))
+
+def by_identifier(con, field, value):
+    r = con.execute("SELECT entity_id FROM facts WHERE field=? AND value=? LIMIT 1", (field, value)).fetchone()
+    return r[0] if r else None
+
+def persons_named(con, name):
+    return [r[0] for r in con.execute("SELECT id FROM entities WHERE type='Person' AND name=?", (norm(name),))]
+
+def person(con, name, state_id="", evidence="", description="", loaded_from=""):
+    """Find or create a Person. Returns (entity_id, match_basis).
+    state_id wins. Without one: exactly one same-name Person -> reuse (name-exact); none -> new name-only entity;
+    several -> NEVER merge: attach to the entity flagged as the unassigned bucket for that name."""
+    name = norm(name)
+    state_id = norm(state_id)
+    if state_id:
+        eid = by_identifier(con, "state_id", state_id)
+        if eid:
+            touch_entity(con, eid, evidence)
+            return eid, "state_id"
+        # same name exists with no state_id yet -> adopt the ID onto it rather than splitting one person in two
+        cands = [e for e in persons_named(con, name)
+                 if not con.execute("SELECT 1 FROM facts WHERE entity_id=? AND field='state_id'", (e,)).fetchone()]
+        if len(cands) == 1 and len(persons_named(con, name)) == 1:
+            eid = cands[0]
+            add_fact(con, eid, "state_id", state_id, evidence=evidence, match_basis="adopted-onto-name-only", loaded_from=loaded_from)
+            touch_entity(con, eid, evidence)
+            return eid, "state_id"
+        eid = add_entity(con, "Person", name, description, evidence)
+        add_fact(con, eid, "state_id", state_id, evidence=evidence, match_basis="state_id", loaded_from=loaded_from)
+        return eid, "state_id"
+    al = {r[0] for r in con.execute("SELECT entity_id FROM facts WHERE field='alias' AND value=?", (name,))}
+    if len(al) == 1:
+        e = al.pop()
+        touch_entity(con, e, evidence)
+        return e, "alias"
+    ids = persons_named(con, name)
+    if len(ids) == 1:
+        touch_entity(con, ids[0], evidence)
+        return ids[0], "name-exact"
+    if len(ids) == 0:
+        eid = add_entity(con, "Person", name, description or "Name only; identity not verified (no state ID).", evidence)
+        return eid, "name-only-new"
+    # several people share this name: use/create the bucket
+    for e in ids:
+        if con.execute("SELECT 1 FROM facts WHERE entity_id=? AND field='bucket'", (e,)).fetchone():
+            return e, "name-ambiguous"
+    eid = add_entity(con, "Person", name, "AMBIGUOUS NAME: several people share this name; facts here are unassigned.", evidence)
+    add_fact(con, eid, "bucket", "unassigned", loaded_from=loaded_from)
+    return eid, "name-ambiguous"
+
+def named(con, type_, name, description="", evidence=""):
+    """Business / Address: reuse by exact (type, name), else create."""
+    name = norm(name)
+    r = con.execute("SELECT id FROM entities WHERE type=? AND name=?", (type_, name)).fetchone()
+    if r:
+        touch_entity(con, r[0], evidence)
+        return r[0]
+    return add_entity(con, type_, name, description, evidence)

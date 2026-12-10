@@ -1,0 +1,8 @@
+name,state_id,role,evidence
+"Doe, Jordan",ZZ0000001,Water board trustee,EV-0001
+"Doe, Jordan",ZZ0000002,Treasurer,EV-0002
+"Roe, Casey",ZZ0000003,Water board chair,EV-0001
+"Roe, Casey",,Attended meeting,EV-0002
+"Poe, Alex",,Public commenter,EV-0002
+"Poe, Alex",,Contractor representative,EV-0003
+"Poe, Alex",ZZ0000009,Contractor representative,EV-0003

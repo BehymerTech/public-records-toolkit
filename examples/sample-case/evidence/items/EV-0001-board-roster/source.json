@@ -1,0 +1,10 @@
+{
+ "ev_id": "EV-0001",
+ "slug": "board-roster",
+ "type": "document",
+ "source_tier": "T2",
+ "url": "https://example.org/riverbend/roster",
+ "collected": "2025-03-12",
+ "sha256": "812625f1374c57f461e2cb8e8079182a4d563aa45f33e238595941b103737410",
+ "overall_status": "verified"
+}
