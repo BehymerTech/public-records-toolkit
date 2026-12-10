@@ -3,8 +3,8 @@
 
 CREATE TABLE IF NOT EXISTS entities (
   id              TEXT PRIMARY KEY,                       -- uuid4, generated
-  type            TEXT NOT NULL CHECK (type IN ('Person','Address','Business')),
-  name            TEXT NOT NULL,                          -- people: normalized "First Last" (see names.py); others as written
+  type            TEXT NOT NULL CHECK (type IN ('Person','Address','Business','Social')),
+  name            TEXT NOT NULL,                          -- people: normalized "First Last" (see names.py); social: "@handle (Platform)"; others as written
   raw_name        TEXT NOT NULL DEFAULT '',               -- the name exactly as the source wrote it
   name_key        TEXT NOT NULL DEFAULT '',               -- people: case/punctuation-blind match key
   description     TEXT NOT NULL DEFAULT '',

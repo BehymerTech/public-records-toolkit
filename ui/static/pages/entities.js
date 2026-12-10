@@ -4,6 +4,47 @@ import { h, qs, evLinks, pager, sortHead, commentsPanel } from "/app.js";
 const FLAGS = { "": "Any", state_id: "Has an official ID", no_id: "Person without an ID", ambiguous: "Ambiguous-name bucket", dupes: "Possible duplicates (same name)" };
 const PAGE = 50;
 
+// A person or business to attach an account to: search box with results. Returns {el, get()} where get() is the chosen {id, name} or null.
+function ownerPicker(api, fixed) {
+  let chosen = fixed || null;
+  const label = h("span", {}, chosen ? chosen.name : "nobody yet");
+  const q = h("input", { type: "search", size: 26, placeholder: "owner: search a person or business", "aria-label": "Search for the owner", autocomplete: "off" }), hits = h("ul", { class: "runs" });
+  let timer;
+  q.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      if (!q.value.trim()) { hits.replaceChildren(); return; }
+      const d = await api.get("/api/entities" + qs({ q: q.value.trim(), limit: 12 }));
+      hits.replaceChildren(...d.rows.filter((r) => r.type === "Person" || r.type === "Business").slice(0, 8).map((r) => {
+        const b = h("button", { class: "link", type: "button" }, "choose");
+        b.addEventListener("click", () => { chosen = { id: r.id, name: r.name }; label.textContent = r.name; hits.replaceChildren(); q.value = ""; });
+        return h("li", {}, `${r.name} (${r.type}) `, b);
+      }));
+    }, 250);
+  });
+  return { el: fixed ? h("span", {}, label) : h("div", {}, h("div", { class: "small" }, "Owner: ", label), q, hits), get: () => chosen };
+}
+
+// Add a social handle (or open an existing one), optionally tied to an owner. `owner` fixes the owner (used on a person or business page).
+function socialForm(api, owner, done) {
+  const platform = h("select", { id: "so-platform", "aria-label": "Platform" }), handle = h("input", { id: "so-handle", size: 28, placeholder: "@handle or a profile address", autocomplete: "off" });
+  const status = h("select", { id: "so-status", "aria-label": "How well is the owner known" }, [["unverified", "unverified (a lead)"], ["self_reported", "self-reported"], ["confirmed", "confirmed (a record shows it)"]].map(([v, t]) => h("option", { value: v }, t)));
+  const basis = h("input", { id: "so-basis", size: 40, placeholder: "what shows it (optional)", autocomplete: "off" });
+  const pick = ownerPicker(api, owner), msg = h("p", { class: "msg", role: "status" }), go = h("button", { class: "primary", type: "button" }, "Save handle");
+  api.get("/api/social/platforms").then((d) => platform.replaceChildren(h("option", { value: "" }, "(from the address)"), ...d.platforms.map((p) => h("option", { value: p }, p))));
+  go.addEventListener("click", async () => {
+    msg.className = "msg"; msg.textContent = "";
+    try {
+      const o = pick.get();
+      const r = await api.post("/api/social", { platform: platform.value, handle: handle.value, owner_ids: o ? [o.id] : [], status: status.value, basis: basis.value });
+      msg.className = "msg ok"; msg.append(`${r.created ? "Added" : "Already recorded:"} `, h("a", { href: "#entities/" + r.id }, r.name), o ? ` (owner: ${o.name})` : "");
+      handle.value = ""; if (done) done(r);
+    } catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
+  });
+  return h("div", { class: "form" }, h("label", { for: "so-platform" }, "Platform"), platform, h("label", { for: "so-handle" }, "Handle"), handle, pick.el,
+    h("label", { for: "so-status" }, "Owner is"), status, h("label", { for: "so-basis" }, "Basis"), basis, go, msg);
+}
+
 export async function render(root, api, arg = "") {
   if (/^[0-9a-f-]{36}$/.test(arg)) return detail(root, api, arg);
   const f = { q: "", type: "", flag: FLAGS[arg] !== undefined ? arg : "", offset: 0, sort: "", dir: "" };
@@ -11,7 +52,7 @@ export async function render(root, api, arg = "") {
   const summary = h("p", { class: "small", role: "status" }), body = h("tbody"), pg = h("div", { class: "pager" });
   const bar = h("div", { class: "selbar", hidden: true }), panel = h("div", { class: "mergepanel", hidden: true });
   let timer;
-  const type = h("select", { id: "p-type", "aria-label": "Type" }, [["", "Any"], ["Person", "Person"], ["Business", "Business"], ["Address", "Address"]].map(([v, t]) => h("option", { value: v }, t)));
+  const type = h("select", { id: "p-type", "aria-label": "Type" }, [["", "Any"], ["Person", "Person"], ["Business", "Business"], ["Address", "Address"], ["Social", "Social"]].map(([v, t]) => h("option", { value: v }, t)));
   const flag = h("select", { id: "p-flag", "aria-label": "Filter" }, Object.entries(FLAGS).map(([v, t]) => h("option", { value: v, selected: v === f.flag }, t)));
   const search = h("input", { id: "p-q", type: "search", placeholder: "name, alias or official ID", autocomplete: "off" });
   const go = () => { f.offset = 0; load(); };
@@ -20,6 +61,7 @@ export async function render(root, api, arg = "") {
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { f.q = search.value.trim(); go(); }, 250); });
   const hist = h("div");
   root.append(h("h2", {}, "Entities"), summary,
+    h("details", { class: "gap" }, h("summary", {}, "Add a social media handle"), h("p", { class: "small" }, "A handle is an entity of type Social. Tie it to the person or business that runs it, and say how well that is known. The same handle on the same platform is never recorded twice."), socialForm(api, null, () => load())),
     h("div", { class: "filters" }, h("div", {}, h("label", { for: "p-type" }, "Type"), type), h("div", {}, h("label", { for: "p-flag" }, "Show"), flag), h("div", {}, h("label", { for: "p-q" }, "Search"), search)),
     bar, panel,
     h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "" }, { label: "Name", key: "name" }, { label: "Type", key: "type" }, { label: "Official ID", key: "state_id" }, { label: "Born", key: "birth" }, { label: "Facts", key: "facts" }, { label: "Sources", key: "sources" }, { label: "Updated", key: "updated" }], f, load), body)), pg, hist);
@@ -132,5 +174,36 @@ async function detail(root, api, id, all = false) {
     list("Referenced by", d.incoming, (r) => h("li", {}, `${r.field}: `, h("a", { href: "#entities/" + r.id }, r.name), ` (${r.type})`)),
     list("Actions", d.actions, (r) => h("li", {}, h("a", { href: "#actions" }, r.ref), `: ${r.title} `, h("span", { class: "badge " + r.status }, r.status))),
     list("Board notes", d.board_notes, (r) => h("li", {}, `${r.meeting_date} ${r.kind}: ${r.title}`)),
+    e.type === "Social" ? ownersBlock(api, id, d.owners, () => detail(root, api, id)) : "",
+    e.type === "Person" || e.type === "Business" ? accountsBlock(api, e, d.accounts, () => detail(root, api, id)) : "",
     commentsPanel(api, "entity", id));
+}
+
+const STATUS_TEXT = { confirmed: "confirmed", self_reported: "self-reported", unverified: "unverified" };
+
+// On a Social entity: who owns the account, each with how well that is known; add or remove owners.
+function ownersBlock(api, id, owners, refresh) {
+  const box = h("div", { class: "fieldblock" }, h("h2", {}, `Owners (${owners.length})`));
+  box.append(owners.length ? h("ul", { class: "runs" }, owners.map((o) => {
+    const rm = h("button", { class: "link", type: "button" }, "remove");
+    rm.addEventListener("click", async () => { await api.del(`/api/social/${id}/owners/${o.id}`); refresh(); });
+    return h("li", {}, h("a", { href: "#entities/" + o.id }, o.name), ` (${o.type}, ${STATUS_TEXT[o.status]}) `, o.basis ? h("span", { class: "small" }, o.basis + " ") : "", rm);
+  })) : h("p", { class: "small" }, "No owner recorded yet."));
+  const pick = ownerPicker(api, null), status = h("select", { "aria-label": "How well is the owner known" }, Object.entries(STATUS_TEXT).reverse().map(([v, t]) => h("option", { value: v }, t)));
+  const basis = h("input", { size: 36, placeholder: "what shows it (optional)", "aria-label": "Basis" }), add = h("button", { class: "secondary", type: "button" }, "Add owner"), msg = h("p", { class: "msg", role: "status" });
+  add.addEventListener("click", async () => {
+    try { const o = pick.get(); if (!o) throw new Error("search and choose an owner first"); await api.post(`/api/social/${id}/owners`, { owner_id: o.id, status: status.value, basis: basis.value }); refresh(); }
+    catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
+  });
+  box.append(pick.el, h("div", {}, status, " ", basis, " ", add), msg);
+  return box;
+}
+
+// On a person or business: their social accounts, and a form to add one already tied to them.
+function accountsBlock(api, e, accounts, refresh) {
+  const box = h("div", { class: "fieldblock" }, h("h2", {}, `Social accounts (${accounts.length})`));
+  if (accounts.length) box.append(h("ul", { class: "runs" }, accounts.map((a) => h("li", {}, h("a", { href: "#entities/" + a.id }, a.name), ` (${STATUS_TEXT[a.status]}) `,
+    a.url ? h("a", { href: a.url, target: "_blank", rel: "noopener noreferrer" }, "profile") : "", a.basis ? h("span", { class: "small" }, " " + a.basis) : ""))));
+  box.append(h("details", {}, h("summary", {}, "Add a social handle for " + e.name), socialForm(api, { id: e.id, name: e.name }, refresh)));
+  return box;
 }
