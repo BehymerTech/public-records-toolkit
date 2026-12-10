@@ -248,3 +248,5 @@ svg.linechart { width:100%; height:auto; max-width:1100px; } .linechart .v-grid 
 .filters > div { min-width:0; max-width:100%; } .filters input, .filters select { max-width:100%; box-sizing:border-box; }
 @media (max-width:700px) { .filters > div { flex:1 1 100%; } .filters input[type=search], .filters input[type=text] { width:100%; } }
 .callout, .tagcallouts { overflow-wrap:anywhere; }
+
+.plat { display:inline-flex; align-items:center; justify-content:center; border-radius:6px; vertical-align:middle; flex:none; margin-right:6px; outline:1px solid var(--line); }

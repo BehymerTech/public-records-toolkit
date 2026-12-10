@@ -49,4 +49,36 @@ export function icon(name, size = 18) {
 }
 
 // The icon for an entity of a given type (Person, Business, Address, Social).
-export const typeIcon = (type, size) => icon({ Person: "person", Business: "building", Address: "house", Social: "social" }[type] || "doc", size);
+export const typeIcon = (type, size, name) => type === "Social" && platformOf(name) ? platformBadge(platformOf(name), size + 4) : icon({ Person: "person", Business: "building", Address: "house", Social: "social" }[type] || "doc", size);
+
+// Platform marks for Social entities: a brand-coloured tile with a simplified glyph (not the official artwork), so accounts are told apart at a glance.
+// Colours live in chartcolors.css (.plat-<slug>); the platform name is also written out beside every badge.
+const PLAT = {
+  Facebook: ['<path d="M14 21v-8h2.5l.5-3H14V8.5c0-.9.4-1.5 1.6-1.5H17V4.3C16.6 4.2 15.8 4 15 4c-2.2 0-3.5 1.3-3.5 3.600V10H9v3h2.500v8z" fill="currentColor" stroke="none"/>'],
+  Instagram: ['<rect x="4" y="4" width="16" height="16" rx="5"/>', '<circle cx="12" cy="12" r="3.6"/>', '<path d="M17 7h.01" stroke-width="2.6"/>'],
+  X: ['<path d="M5 5l14 14M19 5L5 19" stroke-width="2.2"/>'],
+  TikTok: ['<path d="M14 4v10.500a3.5 3.5 0 1 1-3.5-3.500M14 4c.4 2.4 2 4 4.5 4.2"/>'],
+  YouTube: ['<path d="M3 8a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z"/>', '<path d="M10 9v6l5-3z" fill="currentColor"/>'],
+  LinkedIn: ['<path d="M6 10v8M6 6.500v.01M10.5 18v-8M10.5 13a3 3 0 0 1 6 0v5"/>'],
+  Threads: ['<path d="M16.5 8.500C15.5 6 12 5.5 10 7s-3 4.5-1 7 6 3 7.5.5c1-2-.5-3.5-3-3.500s-3 1.5-2.5 2.5 2 1 3 0"/>'],
+  Bluesky: ['<path d="M12 11C10.5 8 7.5 5.5 5 5.500c-1 3 .5 7 3.5 7.5-2 .5-3 2.5-1 4 2.5 1.5 4-1 4.5-2.5.5 1.5 2 4 4.5 2.5 2-1.5 1-3.5-1-4 3-.5 4.5-4.5 3.5-7.5-2.5 0-5.5 2.5-7 5.500z" fill="currentColor" stroke="none"/>'],
+  GitHub: ['<path d="M9 19c-4 1.5-4-2-6-2.500m12 5v-3.500c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.200s-1-.3-3.5 1.300a12 12 0 0 0-6.2 0C6.4 2.8 5.4 3.1 5.4 3.100a4.2 4.2 0 0 0-.1 3.200A4.6 4.6 0 0 0 4 9.500c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>'],
+  Telegram: ['<path d="M21 4 3 11l5 2 2 6 3-4 5 4z"/>'],
+};
+const MONO = { Mastodon: "M", Reddit: "r", Snapchat: "s", Other: "@" };
+const slug = (p) => String(p || "other").toLowerCase().replace(/[^a-z0-9]+/g, "") || "other";
+
+export function platformOf(name) { const m = /\(([^()]+)\)\s*$/.exec(name || ""); return m ? m[1] : ""; }
+
+export function platformBadge(platform, size = 22) {
+  const wrap = document.createElement("span");
+  wrap.className = `plat plat-${PLAT[platform] || MONO[platform] ? slug(platform) : "other"}`;
+  wrap.title = platform || "Social account";
+  wrap.style.width = wrap.style.height = size + "px";
+  const svg = document.createElementNS(NS, "svg");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: Math.round(size * 0.72), height: Math.round(size * 0.72), fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", focusable: "false" })) svg.setAttribute(k, v);
+  if (PLAT[platform]) svg.innerHTML = PLAT[platform].join("");
+  else { const t = document.createElementNS(NS, "text"); t.setAttribute("x", 12); t.setAttribute("y", 17); t.setAttribute("text-anchor", "middle"); t.setAttribute("font-size", 16); t.setAttribute("font-weight", 700); t.setAttribute("fill", "currentColor"); t.setAttribute("stroke", "none"); t.textContent = MONO[platform] || "@"; svg.append(t); }
+  wrap.append(svg);
+  return wrap;
+}
