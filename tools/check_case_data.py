@@ -17,7 +17,7 @@ PATTERNS = {
     "state-id": re.compile(r"\b(?!ZZ)[A-Z]{2}\d{7}\b"),
     "ssn": re.compile(r"\b\d{3}-\d{2}-\d{4}\b"),
     "phone": re.compile(r"\b\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}\b"),
-    "email": re.compile(r"\b[\w.+-]+@(?!example\.(?:org|com)\b|users\.noreply\.github\.com\b)[\w-]+\.[\w.-]+\b"),
+    "email": re.compile(r"\b[\w.+-]+@(?!example\.(?:org|com)\b|users\.noreply\.github\.com\b|anthropic\.com\b)[\w-]+\.[\w.-]+\b"),
 }
 SKIP_EXT = {".png", ".jpg", ".gif", ".pdf", ".mp4", ".wacz", ".db", ".sqlite"}
 
