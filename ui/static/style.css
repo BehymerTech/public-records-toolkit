@@ -102,3 +102,9 @@ input.pick, .mergepanel input[type=radio] { width:16px; height:16px; accent-colo
 details summary { cursor:pointer; margin:14px 0 6px; color:var(--muted); }
 [hidden] { display:none !important; }
 .selbar button.primary, .mergepanel button.primary { margin-top:0; }
+
+/* search results */
+.hit { padding:12px 16px; margin-bottom:10px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); }
+.hitmeta { margin-bottom:4px; }
+.snip { overflow-wrap:anywhere; }
+mark { background:var(--btn-bg); color:var(--btn-fg); border-radius:3px; padding:0 2px; }
