@@ -1,5 +1,5 @@
 """API for the People page: search entities (people, businesses, addresses) and open one with its facts, grouped by field."""
-from datastore import merge, store
+from datastore import merge, query, store, tags
 from . import _db
 
 TYPES = ("Person", "Business", "Address", "Social")
@@ -28,8 +28,20 @@ def register(routes, ctx):
             elif flag == "no_id":
                 where.append("e.type='Person' AND NOT EXISTS (SELECT 1 FROM facts f WHERE f.entity_id=e.id AND f.field='state_id')")
             if q.get("q"):
-                where.append("(e.name LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM entity_aliases a WHERE a.entity_id=e.id AND a.alias LIKE ? ESCAPE '\\') OR EXISTS (SELECT 1 FROM facts f WHERE f.entity_id=e.id AND f.field IN ('alias','state_id') AND f.value LIKE ? ESCAPE '\\'))")
-                args += [_db.like(q["q"])] * 3
+                try:
+                    qsql, qargs = query.compile(q["q"])
+                except query.QueryError as e:
+                    return 400, {"error": f"query: {e.msg}", "pos": e.pos}
+                if qsql:
+                    where.append(qsql); args += qargs
+            sel = [t for t in (q.get("tags") or "").split(",") if t][:12]       # tag filter chips: all of them (tag_mode=any: at least one)
+            if sel:
+                marks = ",".join("?" * len(sel))
+                if q.get("tag_mode") == "any":
+                    where.append(f"EXISTS (SELECT 1 FROM entity_tags t WHERE t.entity_id=e.id AND t.source!='suppressed' AND t.tag_id IN ({marks}))")
+                else:
+                    where.append(f"(SELECT COUNT(DISTINCT t.tag_id) FROM entity_tags t WHERE t.entity_id=e.id AND t.source!='suppressed' AND t.tag_id IN ({marks}))={len(set(sel))}")
+                args += sel if q.get("tag_mode") == "any" else sorted(set(sel))
             w = "WHERE " + " AND ".join(where) if where else ""
             total = con.execute(f"SELECT COUNT(*) FROM entities e {w}", args).fetchone()[0]
             limit, offset = _db.intval(q.get("limit"), 50, 1, 200), _db.intval(q.get("offset"), 0, 0, 10**9)
@@ -43,6 +55,9 @@ def register(routes, ctx):
                            CASE WHEN e.type='Person' AND e.name_key!='' THEN (SELECT COUNT(*) FROM entities x WHERE x.type='Person' AND x.name_key=e.name_key) ELSE 1 END AS same_name,
                            EXISTS (SELECT 1 FROM facts f WHERE f.entity_id=e.id AND f.field='bucket') AS ambiguous
                     FROM entities e {w} {order} LIMIT ? OFFSET ?""", args + [limit, offset])]
+            tg = tags.of_entities(con, [r["id"] for r in rows])
+            for r in rows:
+                r["tags"] = tg[r["id"]]
             return 200, {"datastore": True, "rows": rows, "total": total, "limit": limit, "offset": offset}
         finally:
             con.close()
@@ -81,7 +96,7 @@ def register(routes, ctx):
                           (SELECT value FROM facts WHERE entity_id=s.id AND field='profile_url' LIMIT 1) AS url
                    FROM links l JOIN entities s ON s.id=l.a_entity_id WHERE l.b_entity_id=? AND l.kind='account of' ORDER BY s.name""", (e["id"],))]
             return 200, {"entity": dict(e), "aliases": aliases, "facts": groups, "incoming": incoming, "actions": actions, "board_notes": notes,
-                         "owners": owners, "accounts": accounts}
+                         "owners": owners, "accounts": accounts, "tags": tags.of_entities(con, [e["id"]])[e["id"]]}
         finally:
             con.close()
 

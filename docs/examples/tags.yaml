@@ -1,0 +1,28 @@
+# Copy to <case>/config/tags.yaml. Rule tags are recomputed after every connector run and when you press "refresh tags" on the Entities page.
+# A person can add a tag by hand or remove a rule tag from one entity; the rules never undo either.
+# Colors are theme names (accent, good, warn, bad, info), never raw colors. Clauses: fact, type, link, tag, has. Combine with any / all / none.
+tags:
+  - id: revoked
+    label: License revoked
+    important: true          # shown as a callout on the entity page
+    color: bad
+    any:
+      - fact:
+          field: [issue, detail, disposition]
+          matches: '\brevo(ked|cation|ke)\b'
+          not_matches: '\b(no|not|none|never|without|may|intent|intends|proposed|seeks?)\b[^.;]{0,25}\brevo'
+  - id: court-record
+    label: Court record
+    color: warn
+    any:
+      - fact: {field: court_case}
+  - id: has-social
+    label: Social accounts
+    any:
+      - has: social
+  - id: person-no-id
+    label: Person without an official ID
+    any:
+      - type: Person
+    none:
+      - fact: {field: state_id}
