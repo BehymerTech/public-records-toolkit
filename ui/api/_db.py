@@ -1,0 +1,30 @@
+"""Shared datastore access for API modules (leading underscore: not loaded as an API)."""
+import sqlite3
+
+def path(ctx):
+    return ctx.case_dir / "datastore" / "case.db"
+
+def ro(ctx):
+    """Read-only connection, or None if the case has no datastore yet."""
+    p = path(ctx)
+    if not p.exists():
+        return None
+    con = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+    con.row_factory = sqlite3.Row
+    return con
+
+def rw(ctx):
+    con = sqlite3.connect(path(ctx))
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA foreign_keys=ON")
+    return con
+
+def like(term):
+    """Escape a user search term for LIKE ... ESCAPE '\\'."""
+    return "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+def intval(s, default, lo, hi):
+    try:
+        return max(lo, min(hi, int(s)))
+    except (TypeError, ValueError):
+        return default

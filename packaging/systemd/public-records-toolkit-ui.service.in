@@ -1,0 +1,31 @@
+[Unit]
+Description=Public Records Toolkit web UI
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@REPO@
+# PRT_CASE, PRT_HOST (default ::, all addresses), PRT_PORT (default 8770), PRT_ALLOWED_HOSTS
+EnvironmentFile=-/etc/default/public-records-toolkit-ui
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ExecStart=@PYTHON@ -m ui.server
+Restart=on-failure
+RestartSec=3
+
+# Sandboxing: read-only system and home, writable only in the case workspace
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=@CASE@
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

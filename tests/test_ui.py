@@ -9,7 +9,7 @@ class UITests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = Path(tempfile.mkdtemp())
-        cls.srv = server.make_server(cls.tmp, port=0)
+        cls.srv = server.make_server(cls.tmp, host="127.0.0.1", port=0)
         cls.port = cls.srv.server_address[1]
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
     @classmethod
