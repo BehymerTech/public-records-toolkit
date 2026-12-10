@@ -119,6 +119,9 @@ def add_fact(con, entity_id, field, value="", note="", date=None, evidence="", u
              related=None, record_ref="", match_basis="", loaded_from=""):
     if field == "alias" and value and con.execute("SELECT type FROM entities WHERE id=?", (entity_id,)).fetchone()[0] == "Person":
         value = normalize_name(str(value))[0] or value        # aliases of people are names: same display rules
+    if con.execute("SELECT 1 FROM fact_tombstones WHERE entity_id=? AND field=? AND value=? AND date=? AND related=? AND record_ref=? AND loaded_from=? AND note=?",
+                   (entity_id, field, norm(str(value)) if value is not None else "", date or "", related or "", record_ref, loaded_from, note)).fetchone():
+        return                                     # the user corrected or deleted this exact fact by hand; loading the source again must not bring it back
     cur = con.execute("""INSERT OR IGNORE INTO facts(id,entity_id,field,value,note,date,source_evidence,source_url,tier,
                    related_entity_id,record_ref,match_basis,loaded_from) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (new_id(), entity_id, field, norm(str(value)) if value is not None else "", note, date or None,

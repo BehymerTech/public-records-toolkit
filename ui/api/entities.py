@@ -60,7 +60,7 @@ def register(routes, ctx):
             groups = {}
             for f, n in con.execute("SELECT field, COUNT(*) FROM facts WHERE entity_id=? GROUP BY field ORDER BY field", (e["id"],)):
                 rows = [dict(r) for r in con.execute(
-                    """SELECT f.value, f.note, f.date, f.source_evidence, f.tier, f.record_ref, f.match_basis, f.loaded_from, r.name AS related_name, f.related_entity_id
+                    """SELECT f.id, f.value, f.note, f.date, f.source_evidence, f.tier, f.record_ref, f.match_basis, f.loaded_from, r.name AS related_name, f.related_entity_id
                        FROM facts f LEFT JOIN entities r ON r.id=f.related_entity_id WHERE f.entity_id=? AND f.field=?
                        ORDER BY (f.date IS NULL), f.date DESC, f.value LIMIT ?""", (e["id"], f, per_field))]
                 groups[f] = {"count": n, "shown": len(rows), "rows": rows}
