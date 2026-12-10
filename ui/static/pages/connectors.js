@@ -36,7 +36,8 @@ export async function render(root, api, arg = "") {
     const nameInput = h("input", { id: "cfg-name", value: state.name, placeholder: "e.g. board-2025", autocomplete: "off" });
     const fields = (c.inputs || []).map((i) => {
       const type = i.type === "integer" ? "number" : "text";             // dates are text so a relative date such as {today-30d} can be typed
-      const input = h("input", { id: "in-" + i.name, type, value: state.values[i.name] ?? "", autocomplete: "off", placeholder: i.type === "date" ? "YYYY-MM-DD or {today-30d}" : "" });
+      const input = i.type === "text" ? h("textarea", { id: "in-" + i.name, rows: 6, autocomplete: "off", spellcheck: "false" }, state.values[i.name] ?? "")
+        : h("input", { id: "in-" + i.name, type, value: state.values[i.name] ?? "", autocomplete: "off", placeholder: i.type === "date" ? "YYYY-MM-DD or {today-30d}" : "" });
       input.addEventListener("input", () => (state.values[i.name] = input.value));
       return [h("label", { for: "in-" + i.name, class: i.required ? "req" : "" }, i.name), input, i.note ? h("div", { class: "small" }, i.note) : ""];
     });

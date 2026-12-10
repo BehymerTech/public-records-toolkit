@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""CourtListener search connector. stdin: {"query", "mode"?, "fixture"?}; stdout: connector JSON.
+"""CourtListener search connector. stdin: {"query"? | "queries"?, "mode"?, "fixture"?}; stdout: connector JSON.
+`queries` is several searches in one run, one per line (or separated by semicolons); a line may start with its own mode, for example
+`opinions: "Roe v. Example"`. All of them are saved as ONE evidence item with a section and a results file per search.
 Same endpoint, query and summary as the toolkit's earlier osint provider (REST v4 search, first page, at most 50 hits), so a rerun
 of an old search returns the same records. Saves the hits as evidence (results.json plus a table); records no facts, because a
 name hit is not an identification. Standard library only."""
-import datetime as dt, json, os, sys, time, urllib.parse, urllib.request
+import datetime as dt, json, os, re, sys, time, urllib.parse, urllib.request
 
 SEARCH = "https://www.courtlistener.com/api/rest/v4/search/"
 SITE = "https://www.courtlistener.com"
@@ -61,16 +63,50 @@ def build(body, query, mode, fetched):
                          "originals": [{"filename": f"results-{slug}.json", "text": json.dumps(saved, indent=2, sort_keys=True)}]},
             "facts": []}
 
+MAX_QUERIES = 20
+
+def parse_queries(a, default_mode):
+    """[(mode, query)] from `query` and/or `queries`; each line may begin with `mode:`."""
+    raw = [a.get("query") or ""] + [x for x in re.split(r"[\n;]", a.get("queries") or "")]
+    out = []
+    for line in raw:
+        line = line.strip()
+        if not line:
+            continue
+        m = re.match(r"^(dockets|opinions|oral|people)\s*:\s*(.+)$", line, re.I)
+        mode, q = (m.group(1).lower(), m.group(2).strip()) if m else (default_mode, line)
+        if (mode, q) not in out:
+            out.append((mode, q))
+    return out
+
 def main():
     a = json.load(sys.stdin)
-    query = (a.get("query") or "").strip()
     mode = (a.get("mode") or "dockets").lower()
-    if not query:
-        raise SystemExit("a query is required")
     if mode not in TYPES:
         raise SystemExit(f"unknown mode {mode!r} (use {', '.join(TYPES)})")
-    body = json.load(open(a["fixture"])) if a.get("fixture") else search(query, mode)
-    print(json.dumps(build(body, query, mode, dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"))))
+    todo = parse_queries(a, mode)
+    if not todo:
+        raise SystemExit("a query is required (query, or queries with one search per line)")
+    if len(todo) > MAX_QUERIES:
+        raise SystemExit(f"at most {MAX_QUERIES} searches in one run (got {len(todo)})")
+    fetched = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    docs = [build(json.load(open(a["fixture"])) if a.get("fixture") else search(q, m), q, m, fetched) for m, q in todo]
+    if len(docs) == 1:
+        print(json.dumps(docs[0])); return
+    ev = docs[0]["evidence"]
+    lines = [f"# CourtListener: {len(docs)} searches", "", f"Source: {SITE} (public court records). Collected {fetched[:10]}.", "",
+             "Name hits only: confirm a second identifier (case number, address, counsel) before attributing any of these to a person.", ""]
+    used, originals = set(), []
+    for d in docs:
+        body = d["evidence"]["content_md"].split("\n")
+        lines += ["## " + body[0].lstrip("# ").strip(), ""] + [x for x in body[1:] if x.startswith("Source:") or x.startswith("|")] + [""]
+        for o in d["evidence"]["originals"]:
+            name = o["filename"]
+            while name in used:
+                name = name.replace(".json", "-2.json")
+            used.add(name); originals.append({**o, "filename": name})
+    print(json.dumps({"evidence": {"title": f"CourtListener: {len(docs)} searches", "type": "records-api", "tier": "T1", "source_location": ev["source_location"],
+                                   "collected": fetched[:10], "content_md": "\n".join(lines) + "\n", "originals": originals}, "facts": []}))
 
 if __name__ == "__main__":
     main()

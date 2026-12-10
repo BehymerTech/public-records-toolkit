@@ -33,6 +33,20 @@ class RecordConnectors(unittest.TestCase):
         self.assertNotIn("opinions", r0["raw_json"]); self.assertEqual(r0["raw_json"]["total_count"], 2)
         self.assertEqual(saved["results"][1]["summary"], "Bankr. Example | docket 20-12345 | filed 2020-05-06 | terminated 2021-01-02")
 
+    def test_courtlistener_several_searches_make_one_evidence_item_with_a_section_and_file_each(self):
+        qs = '"Jane Roe"\nopinions: "Example Holdings"; Roe J\n"Jane Roe"'               # a repeated line is searched once; a line may carry its own mode
+        out = runner.run(CL, self.case, {"queries": qs, "fixture": str(CL / "fixtures" / "search.json")})
+        self.assertEqual(ingest.verify_manifest(out["folder"]), [])
+        files = sorted(p.name for p in Path(out["folder"], "originals").glob("results-*.json"))
+        self.assertEqual(len(files), 3)
+        modes = sorted(json.loads(Path(out["folder"], "originals", f).read_text())["mode"] for f in files)
+        self.assertEqual(modes, ["dockets", "dockets", "opinions"])
+        md = Path(out["folder"], "content.md").read_text()
+        self.assertEqual(md.count("\n## "), 3)
+        self.assertIn("3 searches", md)
+        with self.assertRaises(Exception):
+            runner.run(CL, self.case, {"queries": "\n".join(f"q{i}" for i in range(21)), "fixture": str(CL / "fixtures" / "search.json")})
+
     def test_courtlistener_refuses_unknown_mode_and_empty_query(self):
         for bad in ({"query": "x", "mode": "nope"}, {"query": " "}):
             with self.assertRaises(Exception):

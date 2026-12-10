@@ -5,7 +5,8 @@ tier: T1
 sensitivity: normal
 fetch: python3 fetch.py
 inputs:
-  - {name: query, type: string, required: true, note: 'CourtListener query syntax, e.g. "Jane Roe" (quotes for an exact name), caseName:(acme), docketNumber:"1:21-cv-00123"'}
+  - {name: query, type: string, required: false, note: 'CourtListener query syntax, e.g. "Jane Roe" (quotes for an exact name), caseName:(acme), docketNumber:"1:21-cv-00123"'}
+  - {name: queries, type: text, required: false, note: "several searches in one run, one per line (or separated by semicolons); a line may start with its own mode, for example opinions: \"Roe v. Example\". Saved as one evidence item with a section per search. Up to 20."}
   - {name: mode, type: string, required: false, note: "dockets (default; RECAP federal filings) | opinions | oral | people"}
   - {name: fixture, type: path, required: false, note: "offline JSON; used by tests"}
 secrets:
