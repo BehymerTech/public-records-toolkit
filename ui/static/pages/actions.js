@@ -59,6 +59,32 @@ export async function render(root, api, arg = "") {
     if (redraw) body.replaceChildren(...(d.rows.length ? d.rows.map(row) : [h("tr", {}, h("td", { colspan: 8, class: "empty" }, "No actions match these filters."))]));
   }
   await load();
+  root.append(mailPanel(api, load));
+}
+
+// Import an email thread export that sits inside the case folder (a folder of .eml files, or one .mbox) into action histories.
+function mailPanel(api, reload) {
+  const path = h("input", { id: "m-path", size: 34, placeholder: "mail/request-1  (inside the case folder)", autocomplete: "off" });
+  const ref = h("input", { id: "m-ref", size: 10, placeholder: "ref (optional)", autocomplete: "off" });
+  const me = h("input", { id: "m-me", size: 28, placeholder: "your address(es), comma-separated", autocomplete: "off", value: localStorage.getItem("prt-me") || "" });
+  const out = h("div", { class: "msg", role: "status" }), list = h("ul", { class: "runs" });
+  const go = (dry) => async () => {
+    out.className = "msg"; out.textContent = ""; list.replaceChildren();
+    try {
+      const r = await api.post("/api/threads/import", { path: path.value, action_ref: ref.value, me: me.value, dry_run: dry });
+      localStorage.setItem("prt-me", me.value);
+      out.className = "msg ok";
+      out.textContent = `${dry ? "Would add" : "Added"} ${r.events.length} events; ${r.skipped} already there; ${r.unmatched.length} matched no request.`;
+      list.append(...r.events.map((e) => h("li", {}, `${e.date} ${e.kind} on ${e.action}: ${e.subject}`)), ...r.unmatched.map((u) => h("li", { class: "guess" }, `no request: ${u.date} ${u.from}: ${u.subject}`)));
+      if (!dry) reload();
+    } catch (e) { out.className = "msg err"; out.textContent = e.message; }
+  };
+  const preview = h("button", { class: "secondary" }, "Preview"), imp = h("button", { class: "primary" }, "Import");
+  preview.addEventListener("click", go(true)); imp.addEventListener("click", go(false));
+  return h("details", { class: "gap" }, h("summary", {}, "Import an email thread into request histories"),
+    h("p", { class: "small" }, "Export the messages from your mail program as .eml files (or one .mbox) into the case folder. Each message becomes an event on the request it belongs to: matched by its thread or portal reference, by replying to a message already placed, or by the ref you give. Event kinds are suggestions from the wording; fix them on the request. Nothing is sent."),
+    h("div", {}, h("label", { for: "m-path" }, "Folder or file"), path, " ", h("label", { for: "m-ref" }, "Request ref"), ref), h("div", {}, h("label", { for: "m-me" }, "Your address"), me),
+    h("div", {}, preview, " ", imp), out, list);
 }
 
 const BASES = ["", "statutory", "agency-stated", "requested", "own"];

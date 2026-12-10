@@ -652,3 +652,23 @@ class HelpIndex(unittest.TestCase):
             for href in re.findall(r"\]\(([^)\s#]+\.md)(?:#[^)]*)?\)", text):
                 target = posixpath.normpath(posixpath.join(posixpath.dirname(p["path"]), href))
                 self.assertIn(target, listed | {"docs/help/_template.md"}, f"{p['path']} links to {href}, which is not a help page")
+
+
+class MailImportApi(Base):
+    def post(self, path, body):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        c.request("POST", path, json.dumps(body), {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json"})
+        r = c.getresponse(); d = json.loads(r.read() or b"{}"); c.close()
+        return r.status, d
+
+    def test_import_only_inside_the_case_and_by_ref(self):
+        mail = self.case / "mail"; mail.mkdir(exist_ok=True)
+        (mail / "a.eml").write_text("Message-ID: <z1@example.org>\nDate: Mon, 01 Dec 2025 10:00:00 +0000\nFrom: Records <r@example.org>\nTo: me@example.org\nSubject: Received\n\nWe have received your request.\n")
+        ref = self.get("/api/actions")[1]["rows"][0]["ref"]
+        s, d = self.post("/api/threads/import", {"path": "mail", "action_ref": ref, "dry_run": True})
+        self.assertEqual((s, [e["kind"] for e in d["events"]]), (200, ["acknowledged"]))
+        self.assertEqual(self.post("/api/threads/import", {"path": "../../etc"})[0], 400)
+        self.assertEqual(self.post("/api/threads/import", {"path": "/etc"})[0], 400)
+        self.assertEqual(self.post("/api/threads/import", {"path": "mail/none"})[0], 404)
+        self.assertEqual(self.post("/api/threads/import", {"path": "mail", "action_ref": "nope"})[0], 400)
+        self.assertEqual(self.post("/api/threads/import", {"path": ""})[0], 400)
