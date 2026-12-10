@@ -69,7 +69,7 @@ class Pipeline(unittest.TestCase):
             runner.validate(spec, {"evidence": {"title": "t", "originals": [{"filename": "a.txt", "copy_from": str(outside)}]}}, self.case)
 
     def test_ocr_decision_per_page(self):
-        spec = importlib.util.spec_from_file_location("pdf_ocr_fetch", CONN / "us" / "pdf-ocr" / "fetch.py")
+        spec = importlib.util.spec_from_file_location("pdf_ocr_fetch", CONN / "tools" / "pdf-ocr" / "fetch.py")
         m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
         m.page_count = lambda p: 3
         m.layer_text = lambda p, n: ["A page with plenty of real text on it.", "", "  "][n - 1]

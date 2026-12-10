@@ -1,6 +1,6 @@
-id: us-pdf-ocr
+id: tool-pdf-ocr
 kind: transform                # a pipeline step: turns a file into text; records nothing by itself
-jurisdiction: US
+jurisdiction: any
 title: Extract text from a PDF or image (text layer first, OCR for pages that need it)
 tier: T3
 sensitivity: normal

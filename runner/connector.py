@@ -13,8 +13,8 @@ def load(connector_dir):
         raise ValueError(f"{d}: connector.yaml missing {missing}")
     if spec["sensitivity"] not in SENSITIVITY:
         raise ValueError(f"{d}: sensitivity must be one of {sorted(SENSITIVITY)}")
-    if spec.get("kind", "source") not in ("source", "transform"):
-        raise ValueError(f"{d}: kind must be source (default) or transform")
+    if spec.get("kind", "source") not in ("source", "transform", "job"):
+        raise ValueError(f"{d}: kind must be source (default), transform or job")
     spec["_dir"] = d
     spec["_allowed_facts"] = {(f["entity_type"], f["field"]) for f in (spec["emits"].get("facts") or [])}
     return spec

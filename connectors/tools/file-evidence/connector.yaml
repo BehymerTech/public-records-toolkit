@@ -1,5 +1,5 @@
-id: us-file-evidence
-jurisdiction: US
+id: tool-file-evidence
+jurisdiction: any
 title: Register a dropped file as evidence (original kept byte for byte, with its extracted text)
 tier: T3
 sensitivity: normal

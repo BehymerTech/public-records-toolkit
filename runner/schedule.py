@@ -72,6 +72,22 @@ def check_schedule(spec, schedule):
         if RANK[schedule] > RANK[polling(spec)["minimum"]]:
             raise config.ConfigError(f"{spec['id']} should not be asked more often than {polling(spec)['minimum']} (its source asks for that)")
 
+def check_at(schedule, at):
+    """A time of day ("02:00", local time) is allowed only for daily runs."""
+    if schedule != "daily":
+        raise config.ConfigError("a time of day can only be set for daily runs")
+    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", at):
+        raise config.ConfigError("the time of day looks like 02:00 (24-hour, this computer's local time)")
+
+def next_slot(after, at):
+    """The first HH:MM (local time) strictly after `after`, as a UTC time."""
+    local = after.astimezone()
+    h, m = int(at[:2]), int(at[3:])
+    cand = local.replace(hour=h, minute=m, second=0, microsecond=0)
+    if cand <= local:
+        cand += datetime.timedelta(days=1)
+    return cand.astimezone(datetime.timezone.utc)
+
 def history(case_dir):
     p = Path(case_dir) / "runs" / "runs.jsonl"
     rows = {}
@@ -91,7 +107,7 @@ def status_of(cfg, spec, runs, now=None):
     mine = [j for j in runs if j.get("config") == cfg["name"] and j.get("status") in ("done", "error")]
     last = mine[-1] if mine else None
     ok = [j for j in mine if j["status"] == "done"]
-    out = {"name": cfg["name"], "connector": cfg["connector"], "schedule": schedule, "last_run": last and (last.get("finished") or last.get("started")),
+    out = {"name": cfg["name"], "connector": cfg["connector"], "schedule": schedule, "at": cfg.get("at") or "", "last_run": last and (last.get("finished") or last.get("started")),
            "last_status": last and last["status"], "last_error": last and last.get("error"), "last_ok": ok and (ok[-1].get("finished") or ok[-1].get("started")) or None,
            "next_due": None, "due": False, "blocked": None}
     if schedule == "manual":
@@ -106,7 +122,11 @@ def status_of(cfg, spec, runs, now=None):
         return out
     interval = INTERVALS[schedule]
     base = parse_time(out["last_ok"]) if out["last_ok"] else None
-    due_at = (base + interval) if base else now
+    at = cfg.get("at") or ""
+    if at and schedule == "daily" and base:                            # nightly at a set time: the next slot after the last good run
+        due_at = next_slot(base, at)
+    else:
+        due_at = (base + interval) if base else now
     fails = 0
     for j in reversed(mine):                                        # consecutive failures since the last success
         if j["status"] == "done":

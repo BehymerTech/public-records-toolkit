@@ -75,13 +75,18 @@ def register(routes, ctx):
                 records.append(f"{len(emits['facts'])} kinds of facts")
             if emits.get("board_notes"):
                 records.append("board notes: " + ", ".join(n["kind"] for n in emits["board_notes"]))
+            steps = [{"type": "source", "label": src or "source", "sub": "public source"},
+                     {"type": "connector", "label": (spec or {}).get("title", cfg["connector"])[:70], "sub": cfg["connector"] + (" (missing)" if spec is None else "")},
+                     {"type": "evidence", "label": "Evidence", "sub": "originals, hashes, text"},
+                     {"type": "records", "label": "Records", "sub": "; ".join(records) or "evidence only"},
+                     {"type": "tags", "label": "Tags", "sub": "rules re-applied"}]
+            if (spec or {}).get("kind") == "job":
+                keep = (cfg.get("inputs") or {}).get("keep", "3")
+                steps = [{"type": "records", "label": "This case", "sub": (cfg.get("inputs") or {}).get("include", "database, config, photos")},
+                         steps[1], {"type": "backups", "label": "Backups", "sub": f"newest {keep} kept in {(cfg.get('inputs') or {}).get('dest', 'backups')}"}]
             out.append({"id": cfg["name"], "kind": "connector", "title": cfg["name"], "schedule": st.get("schedule", "manual"), "last_run": st.get("last_run"), "last_status": st.get("last_status"),
                         "last_error": st.get("last_error"), "next_due": st.get("next_due"), "blocked": st.get("blocked"),
-                        "steps": [{"type": "source", "label": src or "source", "sub": "public source"},
-                                  {"type": "connector", "label": (spec or {}).get("title", cfg["connector"])[:70], "sub": cfg["connector"] + (" (missing)" if spec is None else "")},
-                                  {"type": "evidence", "label": "Evidence", "sub": "originals, hashes, text"},
-                                  {"type": "records", "label": "Records", "sub": "; ".join(records) or "evidence only"},
-                                  {"type": "tags", "label": "Tags", "sub": "rules re-applied"}]})
+                        "at": st.get("at", ""), "steps": steps})
         counts = pipeline.counts(ctx.case_dir) if (pipeline.box(ctx.case_dir)).exists() else {}
         for p in pipeline.load_all(ctx.case_dir):
             ev = [e for e in pipeline.events(ctx.case_dir, 400) if e.get("pipeline") == p["name"] and e.get("stage") == "*" and e.get("status") in ("done", "failed")]

@@ -22,7 +22,7 @@ def register(routes, ctx):
 
     def put_config(ctx, m, body, q=None):
         try:
-            return 200, config.save(ctx.case_dir, specs(), m.group(1), (body or {}).get("connector", ""), (body or {}).get("inputs", {}), (body or {}).get("schedule", "manual"))
+            return 200, config.save(ctx.case_dir, specs(), m.group(1), (body or {}).get("connector", ""), (body or {}).get("inputs", {}), (body or {}).get("schedule", "manual"), (body or {}).get("at", ""))
         except config.ConfigError as e:
             return 400, {"error": str(e)}
 

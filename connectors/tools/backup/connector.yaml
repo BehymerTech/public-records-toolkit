@@ -1,0 +1,17 @@
+id: tool-backup
+kind: job                      # a maintenance task on the case itself; records no evidence
+jurisdiction: any
+title: Back up the case (database, settings and photos) and keep the newest copies
+tier: T3
+sensitivity: normal
+fetch: python3 fetch.py
+timeout: 3600
+inputs:
+  - {name: keep, type: integer, required: false, note: "how many backups to keep, newest first (default 3); older ones are deleted after a good backup"}
+  - {name: include, type: string, required: false, note: "what to copy, comma separated: database, config, photos (default), plus optional evidence, dropbox (large: copies every file)"}
+  - {name: dest, type: string, required: false, note: "where backups go: a folder name inside the case (default backups) or a full path, for example on another disk"}
+emits:
+  files: [backup-YYYYMMDD-HHMMSS/]
+polling: {recommended: daily, minimum: daily}
+rate_limit: none (local)
+terms_note: "Copies this case's own files. The database is copied with SQLite's online backup, so it is consistent even while the web server is running, and the copy is checked before older backups are removed. Only folders this connector made (named backup-YYYYMMDD-HHMMSS) are ever deleted. A backup that lives on the same disk protects against mistakes, not against a failed disk: point dest at another drive for that."

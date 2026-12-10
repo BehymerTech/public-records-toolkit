@@ -64,18 +64,21 @@ def validate_inputs(spec, inputs):
 def config_dir(case_dir):
     return Path(case_dir) / "config" / "connectors"
 
-def save(case_dir, specs, name, connector_id, inputs, schedule="manual"):
+def save(case_dir, specs, name, connector_id, inputs, schedule="manual", at=""):
     if not NAME.match(name or ""):
         raise ConfigError("name must be lowercase letters, digits, - or _ (max 61 chars)")
     if connector_id not in specs:
         raise ConfigError(f"unknown connector {connector_id!r}")
     from . import schedule as sched
     sched.check_schedule(specs[connector_id], schedule)
+    at = str(at or "").strip()
+    if at:
+        sched.check_at(schedule, at)
     clean = validate_inputs(specs[connector_id], inputs)
     d = config_dir(case_dir)
     d.mkdir(parents=True, exist_ok=True)
-    (d / f"{name}.yaml").write_text(yaml.safe_dump({"connector": connector_id, "schedule": schedule, "inputs": clean}, sort_keys=False))
-    return {"name": name, "connector": connector_id, "schedule": schedule, "inputs": clean}
+    (d / f"{name}.yaml").write_text(yaml.safe_dump({"connector": connector_id, "schedule": schedule, **({"at": at} if at else {}), "inputs": clean}, sort_keys=False))
+    return {"name": name, "connector": connector_id, "schedule": schedule, "at": at, "inputs": clean}
 
 def load(case_dir, name):
     if not NAME.match(name or ""):
@@ -84,7 +87,7 @@ def load(case_dir, name):
     if not p.exists():
         raise FileNotFoundError(name)
     d = yaml.safe_load(p.read_text()) or {}
-    return {"name": name, "connector": d.get("connector", ""), "schedule": d.get("schedule", "manual"), "inputs": d.get("inputs") or {}}
+    return {"name": name, "connector": d.get("connector", ""), "schedule": d.get("schedule", "manual"), "at": str(d.get("at") or ""), "inputs": d.get("inputs") or {}}
 
 def list_configs(case_dir):
     d = config_dir(case_dir)
