@@ -107,7 +107,11 @@ def register(routes, ctx):
         ext = p.suffix.lower()
         ctype = "text/plain; charset=utf-8" if ext in AS_TEXT else (mimetypes.guess_type(p.name)[0] or "application/octet-stream")
         disp = "inline" if (ext in INLINE or ext in AS_TEXT) else "attachment"
-        return 200, Raw(p.read_bytes(), ctype, {"Content-Disposition": f'{disp}; filename="{p.name}"', "Content-Security-Policy": "sandbox"})
+        data = p.read_bytes()
+        hdr = {"Content-Disposition": f'{disp}; filename="{p.name}"', "Content-Security-Policy": "sandbox"}
+        if (q or {}).get("preview") == "1" and ext == ".pdf" and data[:5] == b"%PDF-":
+            hdr = {"Content-Disposition": f'inline; filename="{p.name}"', "X-Content-Type-Options": "nosniff"}      # the browser's PDF viewer will not start in a sandboxed response; only real PDFs get this
+        return 200, Raw(data, ctype, hdr)
 
     routes.add("GET", r"/api/evidence", listing)
     routes.add("GET", r"/api/evidence/(EV-\d{4})", detail)
