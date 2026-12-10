@@ -1,0 +1,13 @@
+[
+ {"id": "workflow-first-case", "title": "Start a case and collect your first records", "path": "docs/help/workflow-first-case.md", "group": "Workflows", "summary": "From an empty folder to evidence, people and facts."},
+ {"id": "workflow-monitor", "title": "Watch a public body on a schedule", "path": "docs/help/workflow-monitor.md", "group": "Workflows", "summary": "Meeting schedules and agendas, daily or weekly."},
+ {"id": "workflow-people", "title": "Keep people straight", "path": "docs/help/workflow-people.md", "group": "Workflows", "summary": "Same-name people, joins, aliases, birth dates."},
+ {"id": "workflow-findings", "title": "From evidence to findings to claims", "path": "docs/help/workflow-findings.md", "group": "Workflows", "summary": "State what you know, and what it rests on."},
+ {"id": "workflow-requests", "title": "Run a records request", "path": "docs/help/workflow-requests.md", "group": "Workflows", "summary": "Track requests, replies and follow-ups."},
+ {"id": "workflow-connections", "title": "Map who is connected to whom", "path": "docs/help/workflow-connections.md", "group": "Workflows", "summary": "Weighted links with a stated basis."},
+ {"id": "adding-help", "title": "Writing a help page or workflow", "path": "docs/help/README.md", "group": "Reference", "summary": "How these pages work and how to add one."},
+ {"id": "connector-contract", "title": "Connector contract", "path": "docs/contracts/connector.md", "group": "Reference", "summary": "What a connector reads and returns."},
+ {"id": "coverage", "title": "Coverage: what exists, what is open", "path": "docs/coverage.md", "group": "Reference", "summary": "Platforms and states open to contributors."},
+ {"id": "contributing", "title": "Contributing", "path": "CONTRIBUTING.md", "group": "Reference", "summary": "Rules, tests, adding a connector."},
+ {"id": "charter", "title": "Charter", "path": "CHARTER.md", "group": "Reference", "summary": "Scope, non-goals and guardrails."}
+]

@@ -21,3 +21,6 @@ A new theme is one block in `ui/static/themes.css` plus an entry in `themes.json
 6. Run `python3 -m unittest discover -s tests` and open the pull request. CI runs the same tests and the README and case-data checks.
 
 Install the safety hooks once per clone: `git config core.hooksPath .githooks`.
+
+## Help pages and workflows
+The app's Help page renders Markdown from `docs/help/` (and the README, CONTRIBUTING, CHARTER and `docs/`). A new workflow is one file plus one line in `docs/help/index.json`; see `docs/help/README.md`. A feature that changes how someone works should update the matching workflow page in the same commit.

@@ -169,3 +169,18 @@ tr.selrow { background:var(--surface-2); }
 
 main.wide { max-width:min(2000px, 97vw); }
 svg.cm .elabel { font-size:14px; }
+
+/* Help */
+.helpwrap { display: grid; grid-template-columns: 16rem minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.helpnav { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow: auto; }
+.helpnav h3 { margin: .8rem 0 .3rem; font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.helpnav a[aria-current="page"] { font-weight: 700; }
+.helpnav a.muted { opacity: .6; }
+.markdown { max-width: 62rem; line-height: 1.55; }
+.markdown h1 { margin-top: 0; } .markdown h2 { margin-top: 1.6rem; } .markdown h3 { margin-top: 1.2rem; }
+.markdown pre { overflow: auto; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); }
+.markdown code { font-size: .92em; }
+.markdown img { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+.markdown blockquote { margin: .8rem 0; padding: .1rem 1rem; border-left: 3px solid var(--line); color: var(--muted); }
+.markdown details.diagram { margin: .8rem 0; }
+@media (max-width: 800px) { .helpwrap { grid-template-columns: 1fr; } .helpnav { position: static; max-height: none; } }

@@ -611,3 +611,44 @@ class CommentsApi(Base):
         self.assertEqual(self.call("POST", "/api/comments", {"target_type": "evidence", "target_id": "EV-0001", "body": "x" * 9000})[0], 400)
         self.assertEqual(self.get("/api/comments?type=bad&id=1")[0], 400)
         self.assertEqual(self.call("PUT", f"/api/comments/{uuid.uuid4()}", {"body": "a"})[0], 404)
+
+
+class HelpApi(Base):
+    def test_readme_is_first_and_served_raw(self):
+        pages = self.get("/api/help")[1]
+        self.assertEqual(pages[0]["id"], "readme")
+        s, d = self.get("/api/help/readme")
+        self.assertEqual(s, 200)
+        self.assertTrue(d["markdown"].startswith("# Public Records Toolkit"))
+        self.assertTrue(all(p["available"] for p in pages), [p["id"] for p in pages if not p["available"]])
+
+    def test_only_listed_pages_and_screenshots_are_served(self):
+        self.assertEqual(self.get("/api/help/nope")[0], 404)
+        self.assertEqual(self.get("/api/help/..%2f..%2fetc%2fpasswd")[0], 404)
+        self.assertEqual(self.get("/api/help/LICENSE")[0], 404)
+        self.assertEqual(self.get("/api/help-image/not-there.png")[0], 404)
+        self.assertEqual(self.get("/api/help-image/..%2fREADME.png")[0], 404)
+
+
+class HelpIndex(unittest.TestCase):
+    def test_index_matches_files(self):
+        idx = json.loads((ROOT / "docs" / "help" / "index.json").read_text())
+        ids = [p["id"] for p in idx]
+        self.assertEqual(len(ids), len(set(ids)))
+        for p in idx:
+            self.assertTrue((ROOT / p["path"]).is_file(), p["path"])
+            self.assertTrue(p["title"] and p["group"], p["id"])
+        listed = {p["path"] for p in idx}
+        for f in (ROOT / "docs" / "help").glob("*.md"):
+            if not f.name.startswith("_"):
+                self.assertIn(f"docs/help/{f.name}", listed, f"{f.name} is not in docs/help/index.json")
+
+    def test_help_pages_link_only_to_listed_pages(self):
+        idx = json.loads((ROOT / "docs" / "help" / "index.json").read_text())
+        listed = {p["path"] for p in idx} | {"README.md"}
+        import re, posixpath
+        for p in idx:
+            text = (ROOT / p["path"]).read_text()
+            for href in re.findall(r"\]\(([^)\s#]+\.md)(?:#[^)]*)?\)", text):
+                target = posixpath.normpath(posixpath.join(posixpath.dirname(p["path"]), href))
+                self.assertIn(target, listed | {"docs/help/_template.md"}, f"{p['path']} links to {href}, which is not a help page")
