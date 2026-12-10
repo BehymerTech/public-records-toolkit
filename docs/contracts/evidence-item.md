@@ -1,5 +1,5 @@
 # Contract: evidence item (v1, frozen from first real-case practice)
-One folder per item: `evidence/items/EV-NNNN-slug/`. ID `EV-NNNN` is permanent and never reused.
+One folder per item: `evidence/items/EV-NNNN-slug/` (workspaces that keep them under `investigation/evidence/items/` are also supported; see `datastore/layout.py`). ID `EV-NNNN` is permanent and never reused.
 
 | File | Required | Purpose |
 |---|---|---|

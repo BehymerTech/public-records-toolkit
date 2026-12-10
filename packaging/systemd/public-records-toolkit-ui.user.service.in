@@ -1,0 +1,18 @@
+[Unit]
+Description=Public Records Toolkit web UI (user service)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@REPO@
+# PRT_CASE, PRT_HOST (default ::, all addresses), PRT_PORT (default 8770), PRT_ALLOWED_HOSTS
+EnvironmentFile=-%h/.config/public-records-toolkit/ui.env
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ExecStart=@PYTHON@ -m ui.server
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

@@ -9,7 +9,7 @@ usage: python3 -m runner.run CONNECTOR_DIR --case CASE_DIR --input key=value [--
 """
 import argparse, csv, datetime, hashlib, json, re, shlex, subprocess, sys
 from pathlib import Path
-from datastore import ingest, store
+from datastore import ingest, layout, store
 from . import connector
 
 SAFE_NAME = re.compile(r"^[\w][\w.\- ]{0,120}$")
@@ -18,6 +18,7 @@ class ConnectorError(Exception):
     pass
 
 def next_ev_id(items_dir):
+    """Next free EV number: one past the highest existing EV folder (never reuses an ID)."""
     nums = [int(m.group(1)) for p in items_dir.glob("EV-*") if (m := re.match(r"EV-(\d{4})", p.name))]
     return f"EV-{(max(nums) + 1 if nums else 1):04d}"
 
@@ -48,7 +49,7 @@ def validate(spec, doc):
 
 def write_evidence(case_dir, spec, doc, inputs):
     ev = doc["evidence"]
-    items = Path(case_dir) / "evidence" / "items"
+    items = layout.evidence_items_dir(case_dir)
     items.mkdir(parents=True, exist_ok=True)
     ev_id = next_ev_id(items)
     d = items / f"{ev_id}-{slugify(ev['title'])}"
@@ -91,7 +92,7 @@ def run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None, 
     validate(spec, doc)
     ev_id, folder = write_evidence(case_dir, spec, doc, inputs)
     con = store.connect(db_path or Path(case_dir) / "datastore" / "case.db")
-    ingest.ingest_evidence(con, case_dir)
+    ingest.ingest_evidence(con, case_dir, only={ev_id})
     loaded_from = f"connector:{spec['id']}"
     n = 0
     for f in doc.get("facts") or []:
