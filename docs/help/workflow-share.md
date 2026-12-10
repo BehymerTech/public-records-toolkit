@@ -1,0 +1,14 @@
+# Share findings with someone
+
+**Goal:** give an editor, lawyer or colleague the facts and the documents behind them, in a form they can check. **You need:** people, facts and evidence in the case.
+
+## Steps
+1. Open a person and choose **Share**, or open **Share** and search for people to add.
+2. Tick the facts to include (the box in the header ticks them all). Each fact carries its evidence id.
+3. Decide whether the original documents the facts cite should come along. Birth dates are left out unless you tick the box; leave them out unless the recipient needs them to tell two people apart.
+4. **Build preview** and read it as the recipient would.
+5. Send it yourself: **Download bundle** and attach the zip, **Copy summary**, **Open in my email app** (the summary only; attach the zip by hand), or **Share from this device** on a phone or tablet.
+
+## Check your work
+- The bundle holds `SUMMARY.md`, `MANIFEST.csv` (a SHA-256 for every file) and `originals/EV-NNNN/`. The recipient can re-hash the files to confirm nothing changed.
+- Confirm the recipient should have this and that the sources allow redistribution. The toolkit sends nothing and cannot take it back.

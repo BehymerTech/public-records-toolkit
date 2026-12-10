@@ -111,7 +111,7 @@ async function detail(root, api, id, all = false) {
   const d = await api.get(`/api/people/${id}` + (all ? "?limit=5000" : ""));
   const e = d.entity;
   root.replaceChildren(h("a", { class: "back", href: "#people" }, "← People"), h("h2", {}, e.name, " ", h("span", { class: "badge pending" }, e.type)),
-    h("p", { class: "small" }, h("a", { href: "#timeline/" + id }, "Plot on timeline"), " · ", h("a", { href: "#connections/@" + id }, "Show connections")),
+    h("p", { class: "small" }, h("a", { href: "#timeline/" + id }, "Plot on timeline"), " · ", h("a", { href: "#connections/@" + id }, "Show connections"), " · ", h("a", { href: "#share/" + id }, "Share")),
     e.description ? h("p", { class: "small" }, e.description) : "",
     d.aliases.length ? h("p", { class: "small" }, "Also known as: ", d.aliases.map((a, i) => h("span", { title: (a.source === "merge" ? "from a joined duplicate" : "added by hand") + (a.created ? ", " + a.created : "") }, (i ? "; " : "") + a.alias))) : "",
     h("dl", { class: "kv" }, h("dt", {}, "Sources"), h("dd", {}, evLinks(e.source_evidence)), h("dt", {}, "Last updated"), h("dd", {}, e.updated || "")));

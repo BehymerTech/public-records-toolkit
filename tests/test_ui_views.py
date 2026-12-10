@@ -672,3 +672,58 @@ class MailImportApi(Base):
         self.assertEqual(self.post("/api/threads/import", {"path": "mail/none"})[0], 404)
         self.assertEqual(self.post("/api/threads/import", {"path": "mail", "action_ref": "nope"})[0], 400)
         self.assertEqual(self.post("/api/threads/import", {"path": ""})[0], 400)
+
+
+class ShareApi(Base):
+    def post_raw(self, path, body):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        c.request("POST", path, json.dumps(body), {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json"})
+        r = c.getresponse(); data = r.read(); c.close()
+        return r.status, data, r.getheader("Content-Type")
+
+    def person_with_facts(self):
+        for r in self.get("/api/people?limit=50")[1]["rows"]:
+            d = self.get("/api/share/facts/" + r["id"])[1]
+            if len(d["facts"]) >= 2 and any("EV-" in (f["source_evidence"] or "") for f in d["facts"]):
+                return r["id"], d
+        self.fail("no sample person with cited facts")
+
+    def test_preview_and_bundle_contain_only_what_was_chosen(self):
+        import io, zipfile
+        pid, d = self.person_with_facts()
+        cited = next(f for f in d["facts"] if "EV-" in (f["source_evidence"] or ""))
+        body = {"entity_ids": [pid], "fact_ids": [cited["id"]], "include_originals": True}
+        s, raw, _ = self.post_raw("/api/share/preview", body)
+        p = json.loads(raw)
+        self.assertEqual((s, p["people"], p["facts"]), (200, 1, 1))
+        self.assertIn(cited["value"], p["markdown"])
+        others = [f["value"] for f in d["facts"] if f["id"] != cited["id"] and f["value"] != cited["value"] and len(f["value"]) > 5]
+        for v in others:
+            self.assertNotIn(v, p["markdown"])                                          # facts not ticked stay out
+        s, raw, ctype = self.post_raw("/api/share/bundle", body)
+        self.assertEqual((s, ctype), (200, "application/zip"))
+        z = zipfile.ZipFile(io.BytesIO(raw))
+        self.assertIn("SUMMARY.md", z.namelist()); self.assertIn("MANIFEST.csv", z.namelist())
+        self.assertTrue(all(n.startswith("originals/EV-") or n in ("SUMMARY.md", "MANIFEST.csv") for n in z.namelist()))
+
+    def test_birth_dates_excluded_unless_asked_and_bad_input_refused(self):
+        pid, d = self.person_with_facts()
+        con = sqlite3.connect(self.db)
+        con.execute("INSERT INTO facts(id,entity_id,field,value,loaded_from,record_ref) VALUES ('bd-1',?,'birth_date','1970-01-01','t','bd')", (pid,))
+        con.commit(); con.close()
+        s, raw, _ = self.post_raw("/api/share/preview", {"entity_ids": [pid], "fact_ids": ["bd-1"]})
+        p = json.loads(raw)
+        self.assertNotIn("1970-01-01", p["markdown"]); self.assertEqual(p["skipped_birth"], 1)
+        p = json.loads(self.post_raw("/api/share/preview", {"entity_ids": [pid], "fact_ids": ["bd-1"], "include_birth": True})[1])
+        self.assertIn("1970-01-01", p["markdown"])
+        for bad in ({}, {"entity_ids": ["nope"]}, {"fact_ids": ["nope"]}, {"entity_ids": [pid], "fact_ids": ["x"] * 400}):
+            self.assertEqual(self.post_raw("/api/share/preview", bad)[0], 400, bad)
+        self.assertEqual(self.get("/api/share/facts/" + "0" * 8 + "-0000-0000-0000-" + "0" * 12)[0], 404)
+
+    def test_a_stored_path_outside_the_case_never_enters_a_bundle(self):
+        import io, zipfile
+        pid, d = self.person_with_facts()
+        s, raw, _ = self.post_raw("/api/share/bundle", {"entity_ids": [pid], "ev_ids": ["EV-0001"], "include_originals": True})
+        self.assertEqual(s, 200)
+        names = zipfile.ZipFile(io.BytesIO(raw)).namelist()
+        self.assertFalse(any("hostname" in n for n in names), names)
