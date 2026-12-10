@@ -88,3 +88,44 @@ class RunnerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class DiligentTests(unittest.TestCase):
+    CONN = ROOT / "connectors" / "us" / "diligent-community"
+    FIX = str(CONN / "fixtures" / "feed.json")
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.case = self.tmp / "case"
+        shutil.copytree(SAMPLE, self.case)
+        self.inputs = {"base_url": "https://example.org/diligent", "from": "2025-03-01", "to": "2025-04-30", "fixture": self.FIX}
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+    def notes(self):
+        con = sqlite3.connect(self.case / "datastore" / "case.db")
+        try:
+            return con.execute("SELECT meeting_date, title, body_md, source_evidence FROM board_notes WHERE loaded_from='connector:us-diligent-community' ORDER BY meeting_date").fetchall()
+        finally:
+            con.close()
+    def test_one_note_per_meeting_with_minutes_flag(self):
+        out = runner.run(self.CONN, self.case, self.inputs)
+        self.assertEqual(out["board_notes"], 3)
+        n = self.notes()
+        self.assertEqual([x[0] for x in n], ["2025-03-12", "2025-04-09", "2025-04-16"])
+        self.assertIn("Minutes posted: yes", n[0][2])
+        self.assertIn("Minutes posted: no", n[1][2])
+        self.assertIn("Documents posted: 0", n[1][2])
+        self.assertEqual({x[3] for x in n}, {out["ev_id"]})
+        self.assertEqual(ingest.verify_manifest(out["folder"]), [])
+    def test_rerun_updates_in_place(self):
+        runner.run(self.CONN, self.case, self.inputs)
+        feed = json.load(open(self.FIX))
+        feed["documents"]["103"].append({"Id": 9004, "Name": "Minutes April 16", "TypeName": "Minutes"})
+        alt = self.tmp / "feed2.json"
+        alt.write_text(json.dumps(feed))
+        runner.run(self.CONN, self.case, dict(self.inputs, fixture=str(alt)))
+        n = self.notes()
+        self.assertEqual(len(n), 3)
+        self.assertIn("Minutes posted: yes", n[2][2])
+    def test_undeclared_note_kind_rejected(self):
+        d = make_connector(self.tmp, facts=[], fetch_body='import json\nprint(json.dumps({"evidence": {"title": "x", "originals": [{"filename": "a.txt", "text": "x"}]}, "board_notes": [{"kind": "vote", "meeting_date": "2025-01-01", "record_ref": "r"}]}))')
+        with self.assertRaises(runner.ConnectorError):
+            runner.run(d, self.case, {})
