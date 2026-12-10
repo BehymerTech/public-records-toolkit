@@ -343,6 +343,23 @@ class FindingsClaims(Base):
         row = self.get("/api/findings?q=conflict")[1]["rows"][0]
         self.assertEqual(self.get(f"/api/people/{row['entity_id']}")[1]["entity"]["name"], "Jordan Doe")
 
+    def test_claims_link_to_findings_both_ways(self):
+        fs = self.get("/api/findings")[1]["rows"]
+        a, b = fs[0]["id"], fs[1]["id"]
+        s, made = self.post("/api/claims", {"claim": "Rests on a finding", "finding_ids": [a]})
+        self.assertEqual(s, 200, made)
+        row = next(r for r in self.get("/api/claims")[1]["rows"] if r["id"] == made["id"])
+        self.assertEqual([f["id"] for f in row["findings"]], [a])
+        self.assertIn(made["ref"], next(r for r in self.get("/api/findings")[1]["rows"] if r["id"] == a)["claims"])
+        self.assertEqual(self.put(f"/api/claims/{made['id']}/findings", {"finding_ids": [b, b]})[0], 200)       # replaces; duplicates collapse
+        row = next(r for r in self.get("/api/claims")[1]["rows"] if r["id"] == made["id"])
+        self.assertEqual([f["id"] for f in row["findings"]], [b])
+        self.assertEqual(next(r for r in self.get("/api/findings")[1]["rows"] if r["id"] == a)["claims"], [])
+        self.assertEqual(self.put(f"/api/claims/{made['id']}/findings", {"finding_ids": ["nope"]})[0], 400)    # unknown id is an error
+        self.assertEqual(self.post("/api/claims", {"claim": "x", "finding_ids": ["nope"]})[0], 400)
+        self.assertEqual(self.put("/api/claims/00000000-0000-0000-0000-000000000000/findings", {"finding_ids": []})[0], 404)
+        self.assertEqual(self.put(f"/api/claims/{made['id']}/findings", {"finding_ids": []})[0], 200)
+
     def test_ledger_import_and_claim_rules(self):
         s, d = self.get("/api/claims")
         self.assertEqual({r["ref"]: r["status"] for r in d["rows"] if r["ref"].startswith("L-")}, {"L-001": "supported", "L-002": "draft"})
@@ -578,6 +595,14 @@ class CommentsApi(Base):
         self.assertEqual(self.get(f"/api/comments?type=entity&id={person}")[1][0]["body"], "Checked")
         self.assertEqual(self.call("DELETE", f"/api/comments/{d['id']}")[0], 200)
         self.assertEqual(self.get(f"/api/comments?type=entity&id={person}")[1], [])
+
+    def test_comments_on_board_notes_claims_and_tables(self):
+        note = self.get("/api/board-notes")[1]["rows"][0]["id"]
+        claim = self.get("/api/claims")[1]["rows"][0]["id"]
+        for t, i in (("board_note", note), ("claim", claim)):
+            self.assertEqual(self.call("POST", "/api/comments", {"target_type": t, "target_id": i, "body": "note on " + t})[0], 200)
+            self.assertEqual(self.get(f"/api/comments?type={t}&id={i}")[1][0]["body"], "note on " + t)
+        self.assertEqual(self.call("POST", "/api/comments", {"target_type": "table", "target_id": "no_such_table", "body": "x"})[0], 404)
 
     def test_validation(self):
         self.assertEqual(self.call("POST", "/api/comments", {"target_type": "nonsense", "target_id": "x", "body": "a"})[0], 400)

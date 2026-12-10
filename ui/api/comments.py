@@ -5,7 +5,7 @@ from . import _db
 
 # type -> (table, id column). Evidence is addressed by its EV id.
 TARGETS = {"entity": ("entities", "id"), "action": ("actions", "id"), "finding": ("findings", "id"), "claim": ("claims", "id"),
-           "evidence": ("evidence", "ev_id"), "document": ("documents", "id"), "board_note": ("board_notes", "id"), "link": ("links", "id")}
+           "evidence": ("evidence", "ev_id"), "document": ("documents", "id"), "board_note": ("board_notes", "id"), "link": ("links", "id"), "table": ("data_tables", "name")}
 MAX_BODY = 8000
 
 def register(routes, ctx):

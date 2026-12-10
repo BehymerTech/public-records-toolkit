@@ -30,6 +30,11 @@ def register(routes, ctx):
             rows = [dict(r) for r in con.execute(
                 f"""SELECT f.id,f.entity_id,e.name,f.category,f.status,f.role,f.issue,f.detail,f.notified,f.source_evidence,f.tier,f.updated {frm} {w}
                     {_db.order_by(q, FSORTS, "f.category, e.name COLLATE NOCASE, f.id", "e.name COLLATE NOCASE, f.id")} LIMIT ? OFFSET ?""", args + [limit, offset])]
+            refs = {}
+            for fid, ref in con.execute("SELECT cf.finding_id, c.ref FROM claim_findings cf JOIN claims c ON c.id=cf.claim_id ORDER BY c.ref"):
+                refs.setdefault(fid, []).append(ref)
+            for r in rows:
+                r["claims"] = refs.get(r["id"], [])
             facets = {k: dict(con.execute(f"SELECT {k}, COUNT(*) FROM findings GROUP BY {k} ORDER BY 2 DESC").fetchall()) for k in ("category", "status")}
             return 200, {"datastore": True, "rows": rows, "total": total, "limit": limit, "offset": offset, "facets": facets}
         finally:
@@ -55,6 +60,15 @@ def register(routes, ctx):
             rows = [dict(r) for r in con.execute(
                 f"""SELECT c.id,c.ref,c.claim,c.status,c.confidence,c.tier,c.subject_entity_id,e.name AS subject,c.source_evidence,c.basis,c.result,c.derived_from,c.updated {frm} {w}
                     {_db.order_by(q, CSORTS, "c.updated DESC, c.ref", "c.ref")} LIMIT ? OFFSET ?""", args + [limit, offset])]
+            ids = [r["id"] for r in rows]
+            linked = {}
+            if ids:
+                for cid, fid, name, issue in con.execute(
+                        f"""SELECT cf.claim_id, f.id, COALESCE(e.name,''), f.issue FROM claim_findings cf JOIN findings f ON f.id=cf.finding_id
+                            LEFT JOIN entities e ON e.id=f.entity_id WHERE cf.claim_id IN ({",".join("?" * len(ids))}) ORDER BY f.issue""", ids):
+                    linked.setdefault(cid, []).append({"id": fid, "label": (name + ": " if name else "") + issue})
+            for r in rows:
+                r["findings"] = linked.get(r["id"], [])
             counts = dict(con.execute("SELECT status, COUNT(*) FROM claims GROUP BY status").fetchall())
             return 200, {"datastore": True, "rows": rows, "total": total, "limit": limit, "offset": offset, "counts": counts}
         finally:
@@ -88,8 +102,39 @@ def register(routes, ctx):
             con.execute("""INSERT INTO claims(id,ref,claim,status,confidence,tier,subject_entity_id,source_evidence,basis,result,created,updated,loaded_from)
                            VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'ui')""",
                         (cid, f"C-{n:04d}", text, status, conf, str(b.get("tier", ""))[:4], b.get("subject_entity_id") or None, ev.strip(), basis[:4000], str(b.get("result", ""))[:4000], store.today(), store.today()))
+            try:
+                set_findings(con, cid, b.get("finding_ids"))
+            except ValueError as e:
+                con.rollback()
+                return 400, {"error": str(e)}
             con.commit()
             return 200, {"id": cid, "ref": f"C-{n:04d}"}
+        finally:
+            con.close()
+
+    def set_findings(con, claim_id, finding_ids):
+        """Replace the findings a claim rests on. Unknown ids are an error, never silently dropped."""
+        ids = list(dict.fromkeys(str(i) for i in (finding_ids or [])))
+        if len(ids) > 200:
+            raise ValueError("too many findings")
+        for i in ids:
+            if con.execute("SELECT 1 FROM findings WHERE id=?", (i,)).fetchone() is None:
+                raise ValueError("no such finding: " + i)
+        con.execute("DELETE FROM claim_findings WHERE claim_id=?", (claim_id,))
+        con.executemany("INSERT INTO claim_findings(claim_id, finding_id, created) VALUES (?,?,?)", [(claim_id, i, store.today()) for i in ids])
+
+    def claim_findings(ctx, m, body, q=None):
+        con = store.connect(_db.path(ctx))
+        try:
+            if con.execute("SELECT 1 FROM claims WHERE id=?", (m.group(1),)).fetchone() is None:
+                return 404, {"error": "no such claim"}
+            try:
+                set_findings(con, m.group(1), (body or {}).get("finding_ids"))
+            except ValueError as e:
+                con.rollback()
+                return 400, {"error": str(e)}
+            con.commit()
+            return 200, {"id": m.group(1)}
         finally:
             con.close()
 
@@ -120,3 +165,4 @@ def register(routes, ctx):
     routes.add("GET", r"/api/claims", claims)
     routes.add("POST", r"/api/claims", add_claim)
     routes.add("PUT", r"/api/claims/([0-9a-f-]{36})", edit_claim)
+    routes.add("PUT", r"/api/claims/([0-9a-f-]{36})/findings", claim_findings)
