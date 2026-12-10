@@ -1,4 +1,4 @@
-// People page: search people, businesses and addresses; open one for its facts grouped by field, with sources.
+// Entities page (route #people): search people, businesses and addresses; open one for its facts grouped by field, with sources.
 import { h, qs, evLinks, pager, sortHead, commentsPanel } from "/app.js";
 
 const FLAGS = { "": "Any", state_id: "Has an official ID", no_id: "Person without an ID", ambiguous: "Ambiguous-name bucket", dupes: "Possible duplicates (same name)" };
@@ -19,7 +19,7 @@ export async function render(root, api, arg = "") {
   flag.addEventListener("change", () => { f.flag = flag.value; go(); });
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { f.q = search.value.trim(); go(); }, 250); });
   const hist = h("div");
-  root.append(h("h2", {}, "People"), summary,
+  root.append(h("h2", {}, "Entities"), summary,
     h("div", { class: "filters" }, h("div", {}, h("label", { for: "p-type" }, "Type"), type), h("div", {}, h("label", { for: "p-flag" }, "Show"), flag), h("div", {}, h("label", { for: "p-q" }, "Search"), search)),
     bar, panel,
     h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "" }, { label: "Name", key: "name" }, { label: "Type", key: "type" }, { label: "Official ID", key: "state_id" }, { label: "Born", key: "birth" }, { label: "Facts", key: "facts" }, { label: "Sources", key: "sources" }, { label: "Updated", key: "updated" }], f, load), body)), pg, hist);
@@ -110,7 +110,7 @@ export async function render(root, api, arg = "") {
 async function detail(root, api, id, all = false) {
   const d = await api.get(`/api/people/${id}` + (all ? "?limit=5000" : ""));
   const e = d.entity;
-  root.replaceChildren(h("a", { class: "back", href: "#people" }, "← People"), h("h2", {}, e.name, " ", h("span", { class: "badge pending" }, e.type)),
+  root.replaceChildren(h("a", { class: "back", href: "#people" }, "← Entities"), h("h2", {}, e.name, " ", h("span", { class: "badge pending" }, e.type)),
     h("p", { class: "small" }, h("a", { href: "#timeline/" + id }, "Plot on timeline"), " · ", h("a", { href: "#connections/@" + id }, "Show connections"), " · ", h("a", { href: "#share/" + id }, "Share")),
     e.description ? h("p", { class: "small" }, e.description) : "",
     d.aliases.length ? h("p", { class: "small" }, "Also known as: ", d.aliases.map((a, i) => h("span", { title: (a.source === "merge" ? "from a joined duplicate" : "added by hand") + (a.created ? ", " + a.created : "") }, (i ? "; " : "") + a.alias))) : "",

@@ -12,9 +12,9 @@
  },
  {
   "id": "people",
-  "title": "People",
+  "title": "Entities",
   "module": "/pages/people.js",
-  "description": "People, businesses and addresses with every fact and its source."
+  "description": "People, businesses and addresses (entities) with every fact and its source."
  },
  {
   "id": "evidence",
