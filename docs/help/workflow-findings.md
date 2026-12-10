@@ -1,0 +1,15 @@
+# From evidence to findings to claims
+
+**Goal:** state what you know, and show what each statement rests on. **You need:** evidence items and the people they concern.
+
+## Steps
+1. On **Findings**, record what has been found about whom: category, status, role, the issue, the detail, who has been told, and the evidence ids.
+2. Open the **Claims** tab and add the statement you intend to rely on, in one precise sentence.
+3. Give it a **basis** (how it is known: the document, or the command that was run) and the **evidence** ids. A claim can be marked *supported* only with both; otherwise leave it as a draft.
+4. Under the claim, open **findings** and search and add the findings it rests on. The finding then shows the claims that rest on it.
+5. Set the **confidence** (low, medium, high) honestly. Use *disputed* or *retracted* rather than deleting a claim that turned out wrong.
+6. Use **comments** on a claim for the reasoning, counter-evidence, or who reviewed it.
+
+## Check your work
+- Follow a claim down: claim, finding, evidence item, original file.
+- A claim nobody could check from its basis is a draft, whatever you believe.

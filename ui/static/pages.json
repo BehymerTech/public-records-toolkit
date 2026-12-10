@@ -71,6 +71,12 @@
   "description": "Configure and run data collectors."
  },
  {
+  "id": "help",
+  "title": "Help",
+  "module": "/pages/help.js",
+  "description": "The README, suggested workflows and reference pages, rendered from the Markdown files."
+ },
+ {
   "id": "view",
   "title": "View",
   "module": "/pages/view.js",
