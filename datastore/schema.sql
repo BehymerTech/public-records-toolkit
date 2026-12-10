@@ -266,3 +266,27 @@ CREATE TABLE IF NOT EXISTS entity_groups (
   PRIMARY KEY (entity_id, grp)
 );
 CREATE INDEX IF NOT EXISTS idx_groups_grp ON entity_groups(grp);
+
+-- Hand edits to entities and facts: what changed, so cleanup is traceable. Detail is JSON with before and after.
+CREATE TABLE IF NOT EXISTS entity_edits (
+  id        TEXT PRIMARY KEY,
+  entity_id TEXT NOT NULL,                               -- not a foreign key: the log outlives a deleted entity
+  at        TEXT NOT NULL,
+  action    TEXT NOT NULL,                               -- rename | describe | retype | add_fact | edit_fact | delete_fact | delete_entity | social
+  detail    TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_entity_edits_entity ON entity_edits(entity_id, at);
+
+-- A fact the user corrected or deleted by hand. Loading the same source again would add the original back; this stops it.
+CREATE TABLE IF NOT EXISTS fact_tombstones (
+  entity_id   TEXT NOT NULL,
+  field       TEXT NOT NULL,
+  value       TEXT NOT NULL,
+  date        TEXT NOT NULL DEFAULT '',
+  related     TEXT NOT NULL DEFAULT '',
+  record_ref  TEXT NOT NULL DEFAULT '',
+  loaded_from TEXT NOT NULL DEFAULT '',
+  note        TEXT NOT NULL DEFAULT '',
+  created     TEXT,
+  PRIMARY KEY (entity_id, field, value, date, related, record_ref, loaded_from, note)
+);

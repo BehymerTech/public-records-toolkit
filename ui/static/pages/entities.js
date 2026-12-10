@@ -155,13 +155,14 @@ async function detail(root, api, id, all = false) {
   root.replaceChildren(h("a", { class: "back", href: "#entities" }, "← Entities"), h("h2", {}, e.name, " ", h("span", { class: "badge pending" }, e.type)),
     h("p", { class: "small" }, h("a", { href: "#timeline/" + id }, "Plot on timeline"), " · ", h("a", { href: "#connections/@" + id }, "Show connections"), " · ", h("a", { href: "#share/" + id }, "Share")),
     e.description ? h("p", { class: "small" }, e.description) : "",
+    editPanel(api, e, () => detail(root, api, id, all)),
     d.aliases.length ? h("p", { class: "small" }, "Also known as: ", d.aliases.map((a, i) => h("span", { title: (a.source === "merge" ? "from a joined duplicate" : "added by hand") + (a.created ? ", " + a.created : "") }, (i ? "; " : "") + a.alias))) : "",
     h("dl", { class: "kv" }, h("dt", {}, "Sources"), h("dd", {}, evLinks(e.source_evidence)), h("dt", {}, "Last updated"), h("dd", {}, e.updated || "")));
   for (const [field, g] of Object.entries(d.facts)) {
     const block = h("div", { class: "fieldblock" }, h("h2", {}, `${field} (${g.count})`),
-      h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Value", "Note", "Date", "Evidence", "Tier", "Matched by"].map((c) => h("th", {}, c)))),
+      h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Value", "Note", "Date", "Evidence", "Tier", "Matched by", ""].map((c) => h("th", {}, c)))),
         h("tbody", {}, g.rows.map((r) => h("tr", {}, h("td", { class: "cell-title" }, r.related_entity_id ? h("a", { href: "#entities/" + r.related_entity_id }, r.related_name || r.value) : r.value),
-          h("td", { class: "cell-title" }, r.note), h("td", {}, r.date || ""), h("td", {}, evLinks(r.source_evidence)), h("td", {}, r.tier), h("td", {}, r.match_basis)))))));
+          h("td", { class: "cell-title" }, r.note), h("td", {}, r.date || ""), h("td", {}, evLinks(r.source_evidence)), h("td", {}, r.tier), h("td", {}, r.match_basis), h("td", {}, factButtons(api, e, field, r, () => detail(root, api, id, all)))))))));
     if (g.shown < g.count) {
       const more = h("button", { class: "secondary" }, `Show all ${g.count}`);
       more.addEventListener("click", async () => { root.replaceChildren(); await detail(root, api, id, true); });
@@ -176,7 +177,99 @@ async function detail(root, api, id, all = false) {
     list("Board notes", d.board_notes, (r) => h("li", {}, `${r.meeting_date} ${r.kind}: ${r.title}`)),
     e.type === "Social" ? ownersBlock(api, id, d.owners, () => detail(root, api, id)) : "",
     e.type === "Person" || e.type === "Business" ? accountsBlock(api, e, d.accounts, () => detail(root, api, id)) : "",
+    addFactForm(api, e, () => detail(root, api, id, all)),
+    historyBlock(api, id),
     commentsPanel(api, "entity", id));
+}
+
+// Edit this entity: name, description, type; accounts edit platform and handle; delete (blocked while anything depends on it).
+function editPanel(api, e, refresh) {
+  const msg = h("p", { class: "msg", role: "status" }), say = (t, ok) => { msg.className = "msg " + (ok ? "ok" : "err"); msg.textContent = t; };
+  const desc = h("textarea", { rows: 3, cols: 50, "aria-label": "Description" }, e.description || "");
+  const save = h("button", { class: "primary", type: "button" }, "Save changes"), del = h("button", { class: "secondary", type: "button" }, "Delete…");
+  let fields;
+  if (e.type === "Social") {
+    // platform and handle are read back from the name "@handle (Platform)"
+    const m = /^@(.*) \((.*)\)$/.exec(e.name) || [];
+    const handle = h("input", { size: 24, value: m[1] || "", "aria-label": "Handle" }), plat = h("input", { size: 14, value: m[2] || "", "aria-label": "Platform" });
+    fields = { nodes: [h("label", {}, "Handle ", handle), " ", h("label", {}, "Platform ", plat)] };
+    save.addEventListener("click", async () => {
+      try {
+        const a = await api.put(`/api/entities/${e.id}/account`, { platform: plat.value, handle: handle.value });
+        const b = await api.put(`/api/entities/${e.id}`, { description: desc.value });
+        say(Object.keys(a.changed).length || Object.keys(b.changed).length ? "Saved." : "Nothing changed.", true); refresh();
+      } catch (x) { say(x.message); }
+    });
+  } else {
+    const name = h("input", { size: 40, value: e.name, "aria-label": "Name" });
+    const type = h("select", { "aria-label": "Type" }, ["Person", "Business", "Address"].map((t) => h("option", { value: t, selected: t === e.type }, t)));
+    fields = { nodes: [h("label", {}, "Name ", name), " ", h("label", {}, "Type ", type)] };
+    save.addEventListener("click", async () => {
+      try {
+        const r = await api.put(`/api/entities/${e.id}`, { name: name.value, type: type.value, description: desc.value });
+        say(Object.keys(r.changed).length ? "Saved. The old name is kept as an alias." : "Nothing changed.", true); if (Object.keys(r.changed).length) refresh();
+      } catch (x) { say(x.message); }
+    });
+  }
+  del.addEventListener("click", async () => {
+    try {
+      const { references } = await api.get(`/api/entities/${e.id}/references`);
+      const keys = Object.keys(references);
+      if (keys.length) { say("Cannot delete yet: " + keys.map((k) => `${references[k]} ${k}`).join(", ") + ". Join it into another entity, or remove those first."); return; }
+      if (!confirm(`Delete "${e.name}" and its facts? The facts are kept in the edit log, but the entity cannot be restored from the page.`)) return;
+      await api.del(`/api/entities/${e.id}`);
+      location.hash = "#entities";
+    } catch (x) { say(x.message); }
+  });
+  return h("details", { class: "gap" }, h("summary", {}, "Edit this entity"),
+    h("div", { class: "form" }, h("div", {}, ...fields.nodes), h("div", {}, h("label", {}, "Description ", desc)), h("div", {}, save, " ", del), msg,
+      h("p", { class: "small" }, "Every change is written to the edit log below. A corrected fact stays corrected when its source is loaded again. To combine two entities that are the same, use Join on the Entities list.")));
+}
+
+// Per-fact Edit / Delete. Relationship facts (that link to another entity) are removed here but their target is changed under Connections.
+function factButtons(api, e, field, r, refresh) {
+  const locked = e.type === "Social" && (field === "platform" || field === "handle");
+  if (locked) return h("span", { class: "small" }, "edit via Edit this entity");
+  const edit = h("button", { class: "link", type: "button" }, "edit"), del = h("button", { class: "link", type: "button" }, "delete");
+  edit.addEventListener("click", () => {
+    const cell = edit.closest("tr");
+    const v = h("input", { size: 28, value: r.value, "aria-label": "Value", disabled: !!r.related_entity_id }), n = h("input", { size: 28, value: r.note || "", "aria-label": "Note" }), dt = h("input", { size: 10, value: r.date || "", "aria-label": "Date", placeholder: "YYYY-MM-DD" });
+    const ok = h("button", { class: "primary", type: "button" }, "Save"), no = h("button", { class: "secondary", type: "button" }, "Cancel"), msg = h("span", { class: "msg err", role: "status" });
+    ok.addEventListener("click", async () => { try { await api.put("/api/facts/" + r.id, { value: v.value, note: n.value, date: dt.value }); refresh(); } catch (x) { msg.textContent = x.message; } });
+    no.addEventListener("click", refresh);
+    cell.replaceChildren(h("td", { colspan: 7 }, v, " ", n, " ", dt, " ", ok, " ", no, " ", msg));
+  });
+  del.addEventListener("click", async () => {
+    if (!confirm(`Delete this ${field} fact? It stays in the edit log and will not come back when its source is loaded again.`)) return;
+    try { await api.del("/api/facts/" + r.id); refresh(); } catch (x) { alert(x.message); }
+  });
+  return h("span", {}, edit, " ", del);
+}
+
+// Add a fact by hand (recorded as manual).
+function addFactForm(api, e, refresh) {
+  const field = h("input", { size: 16, placeholder: "field, e.g. role", "aria-label": "Field" }), value = h("input", { size: 30, placeholder: "value", "aria-label": "Value" });
+  const note = h("input", { size: 26, placeholder: "note (optional)", "aria-label": "Note" }), date = h("input", { size: 10, placeholder: "YYYY-MM-DD", "aria-label": "Date" });
+  const go = h("button", { class: "secondary", type: "button" }, "Add fact"), msg = h("p", { class: "msg", role: "status" });
+  go.addEventListener("click", async () => {
+    try { await api.post(`/api/entities/${e.id}/facts`, { field: field.value, value: value.value, note: note.value, date: date.value }); refresh(); }
+    catch (x) { msg.className = "msg err"; msg.textContent = x.message; }
+  });
+  return h("details", { class: "gap" }, h("summary", {}, "Add a fact by hand"), h("div", { class: "form" }, field, " ", value, " ", note, " ", date, " ", go, msg));
+}
+
+// The edit log for this entity, loaded when opened.
+function historyBlock(api, id) {
+  const box = h("details", { class: "gap" }, h("summary", {}, "Edit history")), body = h("div");
+  let loaded = false;
+  box.append(body);
+  box.addEventListener("toggle", async () => {
+    if (!box.open || loaded) return; loaded = true;
+    const rows = await api.get(`/api/entities/${id}/edits`);
+    body.replaceChildren(rows.length ? h("ul", { class: "runs" }, rows.map((r) => h("li", {}, h("span", { class: "small" }, r.at + " "), h("strong", {}, r.action), " ",
+      h("span", { class: "small" }, JSON.stringify(r.detail).slice(0, 300))))) : h("p", { class: "small" }, "No hand edits yet."));
+  });
+  return box;
 }
 
 const STATUS_TEXT = { confirmed: "confirmed", self_reported: "self-reported", unverified: "unverified" };
