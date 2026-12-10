@@ -1,28 +1,13 @@
 // Connections: a weighted connection tracker. Nodes are people and organizations grouped in clusters; lines are connections whose
 // thickness and style show how well each is documented. Click a node to see its connections; open its page in one click.
 import { h, qs, evLinks, sortHead, commentsPanel } from "/app.js";
+import { ICON } from "/icons.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const svg = (tag, attrs = {}, ...kids) => { const el = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); el.append(...kids); return el; };
 const STATUS = { confirmed: { label: "Confirmed", w: 3.6, dash: "", help: "a public record or primary document" }, self_reported: { label: "Self-reported", w: 2.2, dash: "", help: "the subject's own résumé or posts" }, unverified: { label: "Unverified", w: 1.6, dash: "6 5", help: "one secondary source, or only named in the same evidence" } };
 const SW = { confirmed: 3, self_reported: 2, unverified: 1 };
 const KINDS = { relation: "Relationship in a record", link: "Recorded connection", action: "Request or outreach", evidence: "Named in the same evidence" };
-// 24x24 icons, drawn in the node. Chosen from what the node is (people, addresses, courts, accounts) or what its name says.
-const ICON = {
-  person: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5",
-  house: "M3 11.5 12 4l9 7.5M5.5 10v10.5h13V10M10 20.5v-5.5h4v5.5",
-  school: "M2.5 21h19M5 21V10l7-5 7 5v11M10 21v-4.5h4V21M12 5V2h3.5",
-  gov: "M3 21h18M12 3 21 8.5H3zM5.5 11v7.5M10 11v7.5M14 11v7.5M18.5 11v7.5",
-  doc: "M6.5 2.5h8l5 5v14h-13zM14.5 2.5v5h5M9.5 12.5h7M9.5 16.5h7",
-  group: "M8 5.5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM16.5 5.5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM2 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M11.5 15.2c1.3-.5 3-.7 5-.7 3.3 0 5.5 2.2 5.5 5.5",
-  church: "M12 2v6M9.5 4.5h5M5 21v-9l7-4 7 4v9zM10 21v-4a2 2 0 0 1 4 0v4",
-  social: "M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6zM15.8 8.5v4.8a2.6 2.6 0 0 0 5.2 0V12a9 9 0 1 0-3.6 7.2",
-  court: "M12 3v17.5M7.5 21h9M4.5 7h15M4.5 7 2 13a2.6 2.6 0 0 0 5 0zM19.5 7 17 13a2.6 2.6 0 0 0 5 0z",
-  license: "M2.5 5h19v14h-19zM8.5 8.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4zM14.5 10h4.5M14.5 14h4.5",
-  fund: "M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19zM15.2 9a3.2 2.2 0 0 0-3.2-1.6c-1.9 0-3.1 1-3.1 2.2 0 2.9 6.3 1.6 6.3 4.6 0 1.3-1.3 2.3-3.2 2.3a3.3 2.3 0 0 1-3.3-1.7M12 5.5v13",
-  event: "M3 5h18v16H3zM3 10h18M8 2.5v4.5M16 2.5v4.5",
-  building: "M5 21V4h14v17M9 8h2M13 8h2M9 12h2M13 12h2M9 16h2M13 16h2M3 21h18",
-};
 function iconOf(n) {
   const t = (n.map_type || "").toLowerCase(), nm = n.name.toLowerCase();
   if (n.type === "Person") return "person";

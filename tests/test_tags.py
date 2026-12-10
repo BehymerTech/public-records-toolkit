@@ -1,4 +1,4 @@
-import http.client, json, shutil, sys, tempfile, threading, unittest
+import http.client, json, shutil, sqlite3, sys, tempfile, threading, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -149,3 +149,22 @@ class Api(unittest.TestCase):
         self.assertEqual(self.call("DELETE", "/api/tags/watch")[0], 200)
         self.assertEqual(self.call("GET", "/api/query/check?q=a%20and")[1]["ok"], False)
         self.assertIn("role", [f["name"] for f in self.call("GET", "/api/query/vocabulary")[1]["fields"]])
+
+class SchedulerRefresh(unittest.TestCase):
+    def test_tags_follow_an_edited_config_without_a_restart(self):
+        from ui import scheduler
+        tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp)
+        (tmp / "datastore").mkdir(); (tmp / "config").mkdir()
+        con = store.connect(tmp / "datastore" / "case.db"); e = store.add_entity(con, "Person", "Ann Able"); store.add_fact(con, e, "role", "teacher"); con.commit(); con.close()
+        rules = tmp / "config" / "tags.yaml"
+        rules.write_text("tags:\n  - id: teacher\n    label: Teacher\n    any:\n      - fact: {field: role, equals: teacher}\n")
+        seen, logs = {}, []
+        scheduler.refresh_tags_if_changed(tmp, seen, logs.append)
+        scheduler.refresh_tags_if_changed(tmp, seen, logs.append)                          # unchanged file: nothing to do
+        self.assertEqual(len(logs), 1)
+        count = lambda: sqlite3.connect(tmp / "datastore" / "case.db").execute("SELECT COUNT(*) FROM entity_tags").fetchone()[0]
+        self.assertEqual(count(), 1)
+        import os, time
+        rules.write_text("tags: []\n"); os.utime(rules, (time.time() + 5, time.time() + 5))
+        scheduler.refresh_tags_if_changed(tmp, seen, logs.append)
+        self.assertEqual((len(logs), count()), (2, 0))                                      # a tag removed from the file loses its computed holders
