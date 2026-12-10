@@ -113,12 +113,13 @@ class DiligentTests(unittest.TestCase):
         self.assertIn("Minutes posted: yes", n[0][2])
         self.assertIn("Minutes posted: no", n[1][2])
         self.assertIn("Documents posted: 0", n[1][2])
+        self.assertIn("[Agenda]", n[0][2])
         self.assertEqual({x[3] for x in n}, {out["ev_id"]})
         self.assertEqual(ingest.verify_manifest(out["folder"]), [])
     def test_rerun_updates_in_place(self):
         runner.run(self.CONN, self.case, self.inputs)
         feed = json.load(open(self.FIX))
-        feed["documents"]["103"].append({"Id": 9004, "Name": "Minutes April 16", "TypeName": "Minutes"})
+        feed["documents"]["103"]["Documents"].append({"Name": "Minutes April 16", "DocumentType": 2, "Format": "pdf"})
         alt = self.tmp / "feed2.json"
         alt.write_text(json.dumps(feed))
         runner.run(self.CONN, self.case, dict(self.inputs, fixture=str(alt)))
@@ -129,3 +130,28 @@ class DiligentTests(unittest.TestCase):
         d = make_connector(self.tmp, facts=[], fetch_body='import json\nprint(json.dumps({"evidence": {"title": "x", "originals": [{"filename": "a.txt", "text": "x"}]}, "board_notes": [{"kind": "vote", "meeting_date": "2025-01-01", "record_ref": "r"}]}))')
         with self.assertRaises(runner.ConnectorError):
             runner.run(d, self.case, {})
+
+class BoardDocsTests(unittest.TestCase):
+    CONN = ROOT / "connectors" / "us" / "boarddocs"
+    def test_agendas_saved_as_text_and_notes_emitted(self):
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            case = tmp / "case"
+            shutil.copytree(SAMPLE, case)
+            out = runner.run(self.CONN, case, {"site": "https://example.org/boarddocs/Board.nsf", "committee": "T", "from": "2025-03-01",
+                                               "to": "2025-04-30", "fixture": str(self.CONN / "fixtures" / "feed.json")})
+            self.assertEqual(out["board_notes"], 2)
+            folder = Path(out["folder"])
+            self.assertIn("pump-station", (folder / "text" / "agenda-20250312-AAA111.txt").read_text())
+            self.assertTrue((folder / "originals" / "agenda-20250312-AAA111.html").exists())
+            self.assertEqual(ingest.verify_manifest(folder), [])
+            con = sqlite3.connect(case / "datastore" / "case.db")
+            try:
+                rows = con.execute("SELECT meeting_date, record_ref FROM board_notes WHERE loaded_from='connector:us-boarddocs' ORDER BY 1").fetchall()
+                self.assertEqual(rows, [("2025-03-12", "boarddocs:AAA111"), ("2025-04-16", "boarddocs:BBB222")])
+                # agenda text is linked to the evidence item, searchable through the evidence tables
+                self.assertEqual(con.execute("SELECT COUNT(*) FROM evidence_files WHERE ev_id=? AND role='text' AND text_md LIKE '%pump-station%'", (out["ev_id"],)).fetchone()[0], 1)
+            finally:
+                con.close()
+        finally:
+            shutil.rmtree(tmp)

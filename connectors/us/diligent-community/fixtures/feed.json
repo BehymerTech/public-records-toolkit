@@ -1,9 +1,66 @@
-{"base_url": "https://example.org/diligent", "from": "2025-03-01", "to": "2025-04-30",
+{
+ "base_url": "https://example.org/diligent",
+ "from": "2025-03-01",
+ "to": "2025-04-30",
  "meetings": [
-  {"Id": 101, "MeetingDate": "2025-03-12", "CleanName": "Regular Meeting - Mar 12 2025", "Name": "Regular Meeting - Mar 12 2025", "MeetingTypeName": "Regular Meeting", "MeetingLocation": "Riverbend Town Hall", "MeetingTime": "07:00 PM", "Published": true},
-  {"Id": 102, "MeetingDate": "2025-04-09", "CleanName": "Special Meeting - Apr 09 2025", "Name": "Special Meeting - Apr 09 2025", "MeetingTypeName": "Special Meeting", "MeetingLocation": "Riverbend Town Hall", "MeetingTime": "06:00 PM", "Published": false},
-  {"Id": 103, "MeetingDate": "2025-04-16", "CleanName": "Regular Meeting - Apr 16 2025", "Name": "Regular Meeting - Apr 16 2025", "MeetingTypeName": "Regular Meeting", "MeetingLocation": "Riverbend Town Hall", "MeetingTime": "07:00 PM", "Published": true}],
+  {
+   "Id": 101,
+   "MeetingDate": "2025-03-12",
+   "CleanName": "Regular Meeting - Mar 12 2025",
+   "Name": "Regular Meeting - Mar 12 2025",
+   "MeetingTypeName": "Regular Meeting",
+   "MeetingLocation": "Riverbend Town Hall",
+   "MeetingTime": "07:00 PM",
+   "Published": true
+  },
+  {
+   "Id": 102,
+   "MeetingDate": "2025-04-09",
+   "CleanName": "Special Meeting - Apr 09 2025",
+   "Name": "Special Meeting - Apr 09 2025",
+   "MeetingTypeName": "Special Meeting",
+   "MeetingLocation": "Riverbend Town Hall",
+   "MeetingTime": "06:00 PM",
+   "Published": false
+  },
+  {
+   "Id": 103,
+   "MeetingDate": "2025-04-16",
+   "CleanName": "Regular Meeting - Apr 16 2025",
+   "Name": "Regular Meeting - Apr 16 2025",
+   "MeetingTypeName": "Regular Meeting",
+   "MeetingLocation": "Riverbend Town Hall",
+   "MeetingTime": "07:00 PM",
+   "Published": true
+  }
+ ],
  "documents": {
-  "101": [{"Id": 9001, "Name": "Agenda", "TypeName": "Agenda"}, {"Id": 9002, "Name": "Minutes March 12", "TypeName": "Minutes"}],
-  "102": [],
-  "103": [{"Id": 9003, "Name": "Agenda", "TypeName": "Agenda"}]}}
+  "101": {
+   "Documents": [
+    {
+     "Name": "Regular Meeting - Mar 12 2025",
+     "DocumentType": 1,
+     "Format": "docx",
+     "Html": "<p>Agenda</p>"
+    },
+    {
+     "Name": "Minutes March 12",
+     "DocumentType": 2,
+     "Format": "pdf"
+    }
+   ]
+  },
+  "102": {
+   "Documents": []
+  },
+  "103": {
+   "Documents": [
+    {
+     "Name": "Regular Meeting - Apr 16 2025",
+     "DocumentType": 1,
+     "Format": "docx"
+    }
+   ]
+  }
+ }
+}

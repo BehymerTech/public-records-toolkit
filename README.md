@@ -97,13 +97,30 @@ flowchart TD
 
 | Path | What it is |
 |---|---|
-| `datastore/` | SQLite schema (`schema.sql`), helpers (`store.py`: IDs, identity matching, facts), and `ingest.py` (case folder to database, manifest verification) |
-| `runner/` | `run.py` (the connector runner: gates restricted connectors, validates output, writes evidence folders, loads facts) and `connector.py` (loads and validates `connector.yaml`) |
-| `connectors/` | Jurisdiction connectors, one folder each with a `connector.yaml` and a `fetch` entry point. Shipped: `educator-core` (Ohio licensure profile) and `diligent-community` (public meeting schedule and document list: which meetings exist, what is posted, whether minutes are up), each with a synthetic offline fixture. `_template/` is the starting point |
+| `datastore/` | SQLite schema (`schema.sql`), helpers (`store.py`: IDs, identity matching, facts, board notes), `ingest.py` (case folder to database, manifest verification), and `actions.py` (Markdown tracker import into the actions table, status guessing, manual confirmation) |
+| `runner/` | `run.py` (the connector runner: gates restricted connectors, validates output, writes evidence folders, loads facts and board notes; `--config` runs a saved instance), `connector.py` (loads and validates `connector.yaml`), and `config.py` (discovers connectors, validates inputs, saves and loads instance configs) |
+| `connectors/` | Jurisdiction connectors, one folder each with a `connector.yaml` and a `fetch` entry point. Shipped: `educator-core` (Ohio licensure profile), `diligent-community` (public meeting schedule and document list: which meetings exist, what is posted, whether minutes are up) and `boarddocs` (meeting list plus detailed agenda text saved as searchable evidence; no vote parsing yet), each with a synthetic offline fixture and each checked once against a live public portal. `_template/` is the starting point |
+| `ui/` | The light web UI: `server.py` (stdlib server, host and origin checks), `api/connectors.py` (list connectors, view and save configs), `static/` (shell, `app.js` router, `style.css`, `pages.json`, `pages/connectors.js`) |
 | `docs/` | Contracts: `contracts/evidence-item.md` (folder format) and `contracts/connector.md` (connector YAML, draft) |
 | `examples/` | `sample-case/`: a fully synthetic case (invented names, `ZZ` IDs, `example.org` URLs) used by the tests |
-| `tests/` | `test_datastore.py`: identity matching, idempotence, evidence integrity, plus the two repository guards. `test_runner.py`: both connectors end to end, board-note upserts, dropped identifiers, restricted gating, undeclared facts, unsafe filenames, failed connectors |
+| `tests/` | `test_datastore.py`: identity matching, idempotence, evidence integrity, plus the two repository guards. `test_actions.py`: tracker import and status confirmation. `test_ui.py`: API, validation, host/origin checks, static serving. `test_runner.py`: all three connectors end to end, board-note upserts, dropped identifiers, restricted gating, undeclared facts, unsafe filenames, failed connectors |
 | `tools/` | `check_case_data.py` (blocks real case data) and `check_readme.py` (keeps this README current) |
+
+## Web UI and connector configs
+
+```mermaid
+flowchart LR
+  B[Browser<br/>ui/static: index.html, app.js,<br/>pages/connectors.js] -->|GET /api/connectors| S[ui/server.py<br/>127.0.0.1 only]
+  B -->|PUT /api/configs/name| S
+  S --> A[ui/api/connectors.py]
+  A --> D[runner/config.py<br/>discover, validate, save]
+  D -->|reads| CY[connectors/**/connector.yaml<br/>declares the inputs]
+  D -->|writes| CF[(case/config/connectors/name.yaml)]
+  CF -->|python3 -m runner.run --config name| R[runner/run.py]
+  R --> W[(case evidence and case.db)]
+```
+
+The UI is a tiny stdlib server plus static ES modules: no framework, no build step. A page is one file in `ui/static/pages/` listed in `pages.json`; an API is one module in `ui/api/` with a `register(routes, ctx)` function. The Connectors page lists connectors, builds a form from each connector's declared inputs, and saves the values to `config/connectors/<name>.yaml` in the case workspace (or opens an existing one: `#connectors/<config name>`). Secrets are never stored in configs.
 
 ## How a connector run works
 
@@ -132,6 +149,8 @@ sequenceDiagram
 ```bash
 pip install -r requirements.txt                   # PyYAML, needed for connectors
 python3 -m unittest discover -s tests -v          # run everything
+python3 -m ui.server --case /tmp/case             # web UI at http://127.0.0.1:8770/ (Connectors page)
+python3 -m datastore.actions examples/sample-case/tracker.md --db /tmp/case/datastore/case.db   # import a Markdown tracker
 cp -r examples/sample-case /tmp/case && python3 -m datastore.ingest /tmp/case
 python3 -m runner.run connectors/oh/educator-core --case /tmp/case \
   --input state_id=ZZ0000011 --input fixture=$PWD/connectors/oh/educator-core/fixtures/profile-ZZ0000011.json
@@ -142,6 +161,7 @@ sqlite3 /tmp/sample.db "select name, count(*) from entities group by name"
 ## Guardrails in code
 - `tools/check_case_data.py` runs before every commit and in tests. It blocks state-ID, SSN, phone and non-example email patterns, plus a private blocklist kept outside the repository.
 - `datastore/store.py` never merges same-name people without an ID.
+- `ui/server.py` binds to 127.0.0.1, refuses requests whose Host header is not the address being served (DNS rebinding), refuses cross-origin writes, requires JSON for writes, caps body size, and serves only files under `ui/static/`. The config API validates names and inputs and never stores secrets.
 - `runner/run.py` refuses restricted connectors without `--accept-restricted`, rejects facts a connector did not declare, rejects path-traversal filenames, and writes nothing if a connector fails.
 - Connectors drop SSNs and contact details before output. Birth date is kept as a fact for deconfliction of same-name people; it is never a matching key.
 - `datastore/ingest.py` verifies evidence manifests (`verify_manifest`) so stale hashes are caught.

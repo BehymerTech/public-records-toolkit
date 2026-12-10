@@ -5,6 +5,7 @@ A connector is a subprocess: it receives its inputs as JSON on stdin and prints 
 It never gets a case path and cannot write outside its own process.
 
 usage: python3 -m runner.run CONNECTOR_DIR --case CASE_DIR --input key=value [--input ...] [--accept-restricted]
+       python3 -m runner.run --config NAME --case CASE_DIR        (a config saved by the UI)
 """
 import argparse, csv, datetime, hashlib, json, re, shlex, subprocess, sys
 from pathlib import Path
@@ -113,15 +114,31 @@ def run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None, 
     con.close()
     return {"ev_id": ev_id, "folder": str(folder), "facts": n, "board_notes": notes}
 
+def run_config(case_dir, name, connectors_root, accept_restricted=False):
+    """Run a saved connector instance (see runner/config.py)."""
+    from . import config
+    specs = config.discover(connectors_root)
+    cfg = config.load(case_dir, name)
+    if cfg["connector"] not in specs:
+        raise ConnectorError(f"config {name!r} names unknown connector {cfg['connector']!r}")
+    inputs = config.validate_inputs(specs[cfg["connector"]], cfg["inputs"])
+    return run(specs[cfg["connector"]]["_dir"], case_dir, inputs, accept_restricted)
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("connector_dir"); ap.add_argument("--case", required=True)
+    ap.add_argument("connector_dir", nargs="?", help="connector folder (omit when using --config)")
+    ap.add_argument("--case", required=True)
     ap.add_argument("--input", action="append", default=[], help="key=value")
+    ap.add_argument("--config", help="name of a saved config in <case>/config/connectors/")
+    ap.add_argument("--connectors", default=str(Path(__file__).resolve().parents[1] / "connectors"))
     ap.add_argument("--accept-restricted", action="store_true")
     a = ap.parse_args()
     inputs = dict(i.split("=", 1) for i in a.input)
     try:
-        print(json.dumps(run(a.connector_dir, a.case, inputs, a.accept_restricted)))
+        if a.config:
+            print(json.dumps(run_config(a.case, a.config, a.connectors, a.accept_restricted)))
+        else:
+            print(json.dumps(run(a.connector_dir, a.case, inputs, a.accept_restricted)))
     except ConnectorError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
