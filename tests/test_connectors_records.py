@@ -60,6 +60,16 @@ class RecordConnectors(unittest.TestCase):
             self.assertIn(line, md)
         self.assertTrue(list(Path(out["folder"], "originals").glob("rdap-example-club.org.json")))
 
+    def test_rdap_several_targets_make_one_item_and_a_failure_is_listed_not_fatal(self):
+        fx = str(RD / "fixtures" / "domain.json")
+        out = runner.run(RD, self.case, {"targets": "Example-Club.org\nexample-two.org, example-club.org", "fixture": fx})
+        self.assertEqual(ingest.verify_manifest(out["folder"]), [])
+        md = (Path(out["folder"]) / "content.md").read_text()
+        self.assertIn("2 registration records", md); self.assertEqual(md.count("\n## "), 2)
+        self.assertEqual(sorted(p.name for p in Path(out["folder"], "originals").glob("rdap-*.json")), ["rdap-example-club.org.json", "rdap-example-two.org.json"])
+        with self.assertRaises(Exception):
+            runner.run(RD, self.case, {"targets": "\n".join(f"d{i}.org" for i in range(31)), "fixture": fx})
+
     def test_irs_matches_name_and_care_of_and_records_businesses(self):
         out = runner.run(IRS, self.case, {"state": "zz", "terms": "example club, sample foundation", "fixture": str(IRS / "fixtures" / "eo_zz.csv")})
         self.assertEqual(ingest.verify_manifest(out["folder"]), [])

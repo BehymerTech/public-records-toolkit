@@ -5,7 +5,8 @@ tier: T1
 sensitivity: normal
 fetch: python3 fetch.py
 inputs:
-  - {name: target, type: string, required: true, note: "a domain name (example.org) or an IP address"}
+  - {name: target, type: string, required: false, note: "a domain name (example.org) or an IP address"}
+  - {name: targets, type: text, required: false, note: "several domains or IP addresses in one run, one per line (or separated by commas); saved as one evidence item with a section and a JSON file per target. Up to 30. A target that fails is listed, not fatal."}
   - {name: fixture, type: path, required: false, note: "offline JSON; used by tests"}
 emits:
   evidence: {type: records-api}
