@@ -76,7 +76,7 @@ def tidy(con):
         if len(ids) < 2:
             continue
         zips = {info[i]["zip"] for i in ids if info[i]["zip"]}
-        groups = [ids] if len(zips) <= 1 else [[i for i in ids if info[i]["zip"] == z] for z in sorted(zips)]
+        groups = [ids] if len(zips) <= 1 else [[i for i in ids if info[i]["zip"] == z] for z in sorted(zips)] + [[i for i in ids if not info[i]["zip"]]]     # entries with no ZIP join each other only
         if len(zips) > 1:                                    # same street number under different ZIPs: join only like with like, report the rest
             unsure.append([names[i] for i in ids])
         for g in groups:

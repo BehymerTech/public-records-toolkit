@@ -34,6 +34,8 @@ class Addr(unittest.TestCase):
         self.assertIn("9 Other Ln", left); self.assertIn("7 Test Ave 00002", left)
         self.assertTrue(r["unsure"])
         self.assertEqual(addresses.tidy(con)["joined"], 0)               # idempotent
+        store.add_entity(con, "Address", "7 Test Ave, Springfield"); con.commit()
+        self.assertEqual(addresses.tidy(con)["joined"], 1)               # two with no ZIP join each other; the ZIP ones stay apart
 
 if __name__ == "__main__":
     unittest.main()
