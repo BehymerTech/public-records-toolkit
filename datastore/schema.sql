@@ -139,3 +139,42 @@ CREATE TABLE IF NOT EXISTS action_events (
   created         TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_action_events ON action_events(action_id, event_date);
+
+-- Findings: one row per finding about a person or organization (an issue, its category and status, and where it came from).
+CREATE TABLE IF NOT EXISTS findings (
+  id              TEXT PRIMARY KEY,                         -- uuid4
+  entity_id       TEXT REFERENCES entities(id),
+  category        TEXT NOT NULL DEFAULT '',                 -- e.g. pending, discipline, note
+  status          TEXT NOT NULL DEFAULT '',                 -- e.g. pending, recent, resolved
+  role            TEXT NOT NULL DEFAULT '',
+  issue           TEXT NOT NULL DEFAULT '',
+  detail          TEXT NOT NULL DEFAULT '',
+  notified        TEXT NOT NULL DEFAULT '',                 -- who has been told, free text
+  source_evidence TEXT NOT NULL DEFAULT '',
+  tier            TEXT NOT NULL DEFAULT '',
+  record_ref      TEXT NOT NULL,
+  updated         TEXT,
+  loaded_from     TEXT NOT NULL DEFAULT '',
+  UNIQUE (loaded_from, record_ref)
+);
+CREATE INDEX IF NOT EXISTS idx_findings_entity ON findings(entity_id);
+
+-- Claims: statements the work relies on, with how each is known. A claim cannot be 'supported' without a basis and evidence.
+CREATE TABLE IF NOT EXISTS claims (
+  id                TEXT PRIMARY KEY,                       -- uuid4
+  ref               TEXT NOT NULL,                          -- C-0001 for claims made here; the ledger's claim_id for imported ones
+  claim             TEXT NOT NULL,
+  status            TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','supported','disputed','retracted')),
+  confidence        TEXT NOT NULL DEFAULT 'unrated' CHECK (confidence IN ('unrated','low','medium','high')),
+  tier              TEXT NOT NULL DEFAULT '',
+  subject_entity_id TEXT REFERENCES entities(id),
+  source_evidence   TEXT NOT NULL DEFAULT '',
+  basis             TEXT NOT NULL DEFAULT '',               -- how it is known: the document, the command that was run
+  result            TEXT NOT NULL DEFAULT '',               -- what that produced
+  derived_from      TEXT NOT NULL DEFAULT '',               -- refs of claims this one rests on, '; '-separated
+  created           TEXT,
+  updated           TEXT,
+  loaded_from       TEXT NOT NULL DEFAULT '',
+  UNIQUE (loaded_from, ref)
+);
+CREATE INDEX IF NOT EXISTS idx_claims_status ON claims(status);

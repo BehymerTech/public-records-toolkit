@@ -7,7 +7,7 @@ Case folder layout (see docs/contracts/):
 """
 import csv, hashlib, json, re
 from pathlib import Path
-from . import layout, store
+from . import claims, layout, store
 
 TEXT_EXT = {".txt", ".md", ".csv", ".json", ".html", ".vtt"}
 METADATA = {"source.json", "manifest.csv", "chain-of-custody.md"}
@@ -117,6 +117,11 @@ def ingest_actions(con, case_dir, loaded_from="actions.csv"):
 def build(case_dir, db_path):
     con = store.connect(db_path)
     out = {"evidence": ingest_evidence(con, case_dir), "people": ingest_people(con, case_dir), "actions": ingest_actions(con, case_dir)}
+    case_dir = Path(case_dir)
+    if (case_dir / "findings.csv").exists():
+        out["findings"] = claims.import_findings_csv(con, case_dir / "findings.csv")
+    if (case_dir / "evidence-ledger.jsonl").exists():
+        out["claims"] = claims.import_ledger(con, case_dir / "evidence-ledger.jsonl")
     con.close()
     return out
 

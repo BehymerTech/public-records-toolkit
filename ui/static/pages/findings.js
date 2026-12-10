@@ -1,0 +1,90 @@
+// Findings and claims: what has been found about whom, and the statements the work rests on.
+import { h, qs, evLinks, pager, sortHead } from "/app.js";
+
+const PAGE = 50;
+const STATUS = ["draft", "supported", "disputed", "retracted"], CONF = ["unrated", "low", "medium", "high"];
+
+export async function render(root, api, arg = "") {
+  const tab = arg === "claims" ? "claims" : "findings";
+  root.append(h("h2", {}, "Findings and claims"),
+    h("p", { class: "small" }, h("a", { href: "#findings", "aria-current": tab === "findings" ? "page" : false }, "Findings"), " · ", h("a", { href: "#findings/claims", "aria-current": tab === "claims" ? "page" : false }, "Claims")));
+  return tab === "claims" ? claims(root, api) : findings(root, api);
+}
+
+async function findings(root, api) {
+  const f = { q: "", category: "", status: "", offset: 0, sort: "", dir: "" };
+  const summary = h("p", { class: "small", role: "status" }), body = h("tbody"), pg = h("div", { class: "pager" });
+  const cat = h("select", { id: "f-cat" }, [h("option", { value: "" }, "Any")]), st = h("select", { id: "f-st" }, [h("option", { value: "" }, "Any")]);
+  const search = h("input", { id: "f-q", type: "search", placeholder: "person, issue, detail, role", autocomplete: "off" });
+  let timer, facets = false;
+  const go = () => { f.offset = 0; load(); };
+  cat.addEventListener("change", () => { f.category = cat.value; go(); });
+  st.addEventListener("change", () => { f.status = st.value; go(); });
+  search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { f.q = search.value.trim(); go(); }, 250); });
+  root.append(summary, h("div", { class: "filters" }, h("div", {}, h("label", { for: "f-cat" }, "Category"), cat), h("div", {}, h("label", { for: "f-st" }, "Status"), st), h("div", {}, h("label", { for: "f-q" }, "Search"), search)),
+    h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "Who", key: "name" }, { label: "Category", key: "category" }, { label: "Status", key: "status" }, { label: "Role", key: "role" }, { label: "Issue", key: "issue" }, { label: "Evidence", key: "evidence" }], f, load), body)), pg);
+  async function load() {
+    const d = await api.get("/api/findings" + qs({ ...f, limit: PAGE }));
+    if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 6, class: "empty" }, "No datastore in this case yet."))); return; }
+    if (!facets) {
+      cat.append(...Object.entries(d.facets.category).map(([k, n]) => h("option", { value: k }, `${k || "(none)"} (${n})`)));
+      st.append(...Object.entries(d.facets.status).map(([k, n]) => h("option", { value: k }, `${k || "(none)"} (${n})`)));
+      facets = true;
+    }
+    summary.textContent = `${d.total.toLocaleString()} findings.`;
+    body.replaceChildren(...(d.rows.length ? d.rows.map((r) => {
+      const more = h("details", {}, h("summary", {}, "detail"), h("p", { class: "small" }, r.detail || "(none)"), r.notified ? h("p", { class: "small" }, "Told: " + r.notified) : "");
+      return h("tr", {}, h("td", {}, r.entity_id ? h("a", { href: "#people/" + r.entity_id }, r.name) : ""), h("td", {}, h("span", { class: "badge pending" }, r.category || "")), h("td", {}, r.status),
+        h("td", { class: "cell-title" }, r.role), h("td", { class: "cell-title" }, r.issue, more), h("td", {}, evLinks(r.source_evidence)));
+    }) : [h("tr", {}, h("td", { colspan: 6, class: "empty" }, "No findings match."))]));
+    pager(pg, f, d.total, PAGE, load);
+  }
+  await load();
+}
+
+async function claims(root, api) {
+  const f = { q: "", status: "", confidence: "", offset: 0, sort: "", dir: "" };
+  const summary = h("p", { class: "small", role: "status" }), body = h("tbody"), pg = h("div", { class: "pager" });
+  const opt = (list, any = true) => [any ? h("option", { value: "" }, "Any") : "", ...list.map((v) => h("option", { value: v }, v))];
+  const st = h("select", { id: "c-st" }, opt(STATUS)), cf = h("select", { id: "c-cf" }, opt(CONF));
+  const search = h("input", { id: "c-q", type: "search", placeholder: "claim, basis, ref", autocomplete: "off" });
+  let timer;
+  const go = () => { f.offset = 0; load(); };
+  st.addEventListener("change", () => { f.status = st.value; go(); });
+  cf.addEventListener("change", () => { f.confidence = cf.value; go(); });
+  search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { f.q = search.value.trim(); go(); }, 250); });
+
+  const text = h("textarea", { id: "n-claim", rows: 2, placeholder: "The statement, as precisely as you can state it" });
+  const nst = h("select", { id: "n-st" }, opt(STATUS, false)), ncf = h("select", { id: "n-cf" }, opt(CONF, false));
+  const basis = h("input", { id: "n-basis", size: 50, placeholder: "how it is known: the document, or the command that was run" });
+  const nev = h("input", { id: "n-ev", size: 24, placeholder: "EV-0001; EV-0002" });
+  const msg = h("p", { class: "msg", role: "status" });
+  const add = h("button", { class: "primary" }, "Add claim");
+  add.addEventListener("click", async () => {
+    try { await api.post("/api/claims", { claim: text.value, status: nst.value, confidence: ncf.value, basis: basis.value, source_evidence: nev.value }); text.value = basis.value = nev.value = ""; msg.className = "msg ok"; msg.textContent = "Added."; go(); }
+    catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
+  });
+  root.append(summary,
+    h("div", { class: "filters" }, h("div", {}, h("label", { for: "c-st" }, "Status"), st), h("div", {}, h("label", { for: "c-cf" }, "Confidence"), cf), h("div", {}, h("label", { for: "c-q" }, "Search"), search)),
+    h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "Ref", key: "ref" }, { label: "Claim", key: "claim" }, { label: "Status", key: "status" }, { label: "Confidence", key: "confidence" }, { label: "About", key: "subject" }, { label: "Evidence" }], f, load), body)), pg,
+    h("details", {}, h("summary", {}, "Add a claim"), h("p", { class: "small" }, "A claim can be marked supported only with a basis and the evidence it rests on; otherwise leave it as a draft."),
+      h("div", { class: "form" }, h("label", { for: "n-claim" }, "Claim"), text, h("label", { for: "n-st" }, "Status"), nst, h("label", { for: "n-cf" }, "Confidence"), ncf, h("label", { for: "n-basis" }, "Basis"), basis, h("label", { for: "n-ev" }, "Evidence"), nev), add, msg));
+
+  async function load() {
+    const d = await api.get("/api/claims" + qs({ ...f, limit: PAGE }));
+    if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 6, class: "empty" }, "No datastore in this case yet."))); return; }
+    summary.textContent = `${d.total.toLocaleString()} claims · ` + STATUS.map((s) => `${d.counts[s] || 0} ${s}`).join(" · ");
+    body.replaceChildren(...(d.rows.length ? d.rows.map((r) => {
+      const s = h("select", { "aria-label": "Status of " + r.ref }, STATUS.map((v) => h("option", { value: v, selected: v === r.status }, v)));
+      const c = h("select", { "aria-label": "Confidence of " + r.ref }, CONF.map((v) => h("option", { value: v, selected: v === r.confidence }, v)));
+      const note = h("div", { class: "small" });
+      const save = async (body) => { try { await api.put("/api/claims/" + r.id, body); note.textContent = "saved"; } catch (e) { note.textContent = e.message; note.className = "small warnflag"; load(); } };
+      s.addEventListener("change", () => save({ status: s.value })); c.addEventListener("change", () => save({ confidence: c.value }));
+      return h("tr", {}, h("td", {}, r.ref),
+        h("td", { class: "cell-title" }, r.claim, r.basis ? h("details", {}, h("summary", {}, "basis"), h("p", { class: "small" }, r.basis), r.result ? h("p", { class: "small" }, "Result: " + r.result) : "") : h("div", { class: "guess" }, "no basis recorded")),
+        h("td", {}, s, note), h("td", {}, c), h("td", {}, r.subject_entity_id ? h("a", { href: "#people/" + r.subject_entity_id }, r.subject) : ""), h("td", {}, evLinks(r.source_evidence)));
+    }) : [h("tr", {}, h("td", { colspan: 6, class: "empty" }, "No claims yet. Add one below, or import an evidence ledger."))]));
+    pager(pg, f, d.total, PAGE, load);
+  }
+  await load();
+}

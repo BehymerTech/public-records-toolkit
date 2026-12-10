@@ -23,6 +23,12 @@
   "description": "Evidence items: search, read the text, open the originals, see what cites them."
  },
  {
+  "id": "findings",
+  "title": "Findings",
+  "module": "/pages/findings.js",
+  "description": "Findings about people and organizations, and the claims the work rests on."
+ },
+ {
   "id": "actions",
   "title": "Actions",
   "module": "/pages/actions.js",
