@@ -13,7 +13,50 @@ function marked(snip) {            // the server wraps hits in \x02 ... \x03; bu
 
 const decodeArg = (a) => { try { return decodeURIComponent(a || ""); } catch { return a || ""; } };
 
+const modeTabs = (browsing) => h("p", { class: "modetabs", role: "tablist" }, h("a", { href: "#search", role: "tab", "aria-selected": String(!browsing), "aria-current": browsing ? false : "page" }, "Search text"), " ",
+  h("a", { href: "#search/~files", role: "tab", "aria-selected": String(browsing), "aria-current": browsing ? "page" : false }, "Browse files"));
+const bytes = (n) => (n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : n < 1073741824 ? (n / 1048576).toFixed(1) + " MB" : (n / 1073741824).toFixed(1) + " GB");
+
+// Browse the case's evidence and deliverable folders; open a file, or tick several and download them as a zip.
+async function browse(root, api, rel) {
+  let d;
+  try { d = await api.get("/api/files" + qs({ path: rel })); } catch (e) { root.append(h("p", { class: "msg err" }, e.message)); return; }
+  const picked = new Set();
+  const crumbs = h("p", { class: "small" }, h("a", { href: "#search/~files" }, "case"));
+  let acc = "";
+  for (const part of d.path.split("/").filter(Boolean)) { acc += (acc ? "/" : "") + part; crumbs.append(" / ", h("a", { href: "#search/~files/" + encodeURIComponent(acc).replace(/%2F/g, "/") }, part)); }
+  const zip = h("button", { class: "primary", type: "button", disabled: true }, "Download selected as zip"), msg = h("p", { class: "msg", role: "status" });
+  const upd = () => { zip.disabled = picked.size === 0; zip.textContent = picked.size ? `Download ${picked.size} selected as zip` : "Download selected as zip"; };
+  zip.addEventListener("click", async () => {
+    msg.className = "msg"; msg.textContent = "Preparing…";
+    try {
+      const r = await fetch("/api/files/zip", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paths: [...picked] }) });
+      if (!r.ok) throw new Error((await r.json()).error || r.statusText);
+      const url = URL.createObjectURL(await r.blob());
+      const a = h("a", { href: url, download: (r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1] || "selection.zip" });
+      document.body.append(a); a.click(); a.remove(); URL.revokeObjectURL(url); msg.textContent = "";
+    } catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
+  });
+  const full = (name) => (d.path ? d.path + "/" : "") + name;
+  const rows = d.entries.map((e) => {
+    const p = full(e.name), box = h("input", { type: "checkbox", "aria-label": "Select " + e.name });
+    box.addEventListener("change", () => { if (box.checked) picked.add(p); else picked.delete(p); upd(); });
+    const link = e.dir ? h("a", { href: "#search/~files/" + p.split("/").map(encodeURIComponent).join("/") }, "📁 " + e.name) : h("a", { href: "/api/files/raw" + qs({ path: p }), target: "_blank", rel: "noopener" }, e.name);
+    return h("tr", {}, h("td", {}, box), h("td", { class: "cell-title" }, link), h("td", { class: "num" }, e.dir ? "" : bytes(e.size)), h("td", {}, e.modified));
+  });
+  const all = h("input", { type: "checkbox", "aria-label": "Select all" });
+  all.addEventListener("change", () => { root.querySelectorAll("tbody input[type=checkbox]").forEach((b, i) => { b.checked = all.checked; const p = full(d.entries[i].name); if (all.checked) picked.add(p); else picked.delete(p); }); upd(); });
+  root.append(crumbs, d.parent !== null && d.path ? h("p", {}, h("a", { href: "#search/~files" + (d.parent ? "/" + d.parent.split("/").map(encodeURIComponent).join("/") : "") }, "← up")) : "",
+    h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, all), h("th", {}, "Name"), h("th", {}, "Size"), h("th", {}, "Modified"))), h("tbody", {}, rows.length ? rows : h("tr", {}, h("td", { colspan: 4, class: "empty" }, "Empty.")))) ),
+    d.truncated ? h("p", { class: "small" }, "Only the first 5,000 entries are listed.") : "", zip, msg,
+    h("p", { class: "small" }, "Folders and files come from the case's evidence and deliverables. HTML, scripts and other files a browser could run are always downloaded, never opened in the page."));
+}
+
 export async function render(root, api, arg = "") {
+  if (arg === "~files" || arg.startsWith("~files/")) {
+    root.append(h("h2", {}, "Search"), modeTabs(true));
+    return browse(root, api, arg.slice(7).split("/").map(decodeArg).join("/"));
+  }
   const idx = await api.get("/api/search/indexes");
   const f = { q: arg, index: idx[0]?.id || "", ev: "", offset: 0 };
   const summary = h("p", { class: "small", role: "status" }), list = h("div", { class: "hits" }), pg = h("div", { class: "pager" });
@@ -25,7 +68,7 @@ export async function render(root, api, arg = "") {
   q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { f.q = q.value.trim(); go(); }, 350); });
   ev.addEventListener("change", () => { f.ev = ev.value.trim(); go(); });
   which.addEventListener("change", () => { f.index = which.value; go(); });
-  root.append(h("h2", {}, "Search"),
+  root.append(h("h2", {}, "Search"), modeTabs(false),
     h("div", { class: "filters" }, h("div", {}, h("label", { for: "s-q" }, "Find"), q), h("div", {}, h("label", { for: "s-idx" }, "In"), which), h("div", {}, h("label", { for: "s-ev" }, "Only evidence item"), ev)),
     summary, list, pg);
 

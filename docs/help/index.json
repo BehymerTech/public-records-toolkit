@@ -8,6 +8,7 @@
  {"id": "workflow-share", "title": "Share findings with someone", "path": "docs/help/workflow-share.md", "group": "Workflows", "summary": "Build a bundle with hashes and originals; you send it."},
  {"id": "workflow-social", "title": "Track social media handles", "path": "docs/help/workflow-social.md", "group": "Workflows", "summary": "Record accounts and who runs them."},
  {"id": "workflow-cleanup", "title": "Clean up entity data", "path": "docs/help/workflow-cleanup.md", "group": "Workflows", "summary": "Edit, correct and delete with a trail."},
+ {"id": "sources-and-methods", "title": "Sources and methods", "path": "docs/help/sources-and-methods.md", "group": "Start here", "summary": "How records were gathered, weighed and matched; live counts for this case."},
  {"id": "adding-help", "title": "Writing a help page or workflow", "path": "docs/help/README.md", "group": "Reference", "summary": "How these pages work and how to add one."},
  {"id": "connector-contract", "title": "Connector contract", "path": "docs/contracts/connector.md", "group": "Reference", "summary": "What a connector reads and returns."},
  {"id": "coverage", "title": "Coverage: what exists, what is open", "path": "docs/coverage.md", "group": "Reference", "summary": "Platforms and states open to contributors."},
