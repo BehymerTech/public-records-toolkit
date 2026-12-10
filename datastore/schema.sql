@@ -1,5 +1,5 @@
--- Datastore v2 (built in parallel with the existing CSV/Markdown files; nothing there is modified).
--- Two tables. IDs are random UUIDs so two people with the same name stay separate entities.
+-- Public Records Workbench datastore. Standard library SQLite.
+-- IDs are random UUIDs so two people with the same name stay separate entities.
 
 CREATE TABLE IF NOT EXISTS entities (
   id              TEXT PRIMARY KEY,                       -- uuid4, generated
@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS facts (
   related_entity_id TEXT REFERENCES entities(id),         -- set when the fact is a relationship (entity -> entity)
   record_ref        TEXT NOT NULL DEFAULT '',             -- groups facts that belong to one record (case no., board item, filing)
   match_basis       TEXT NOT NULL DEFAULT '',             -- how the fact was tied to the entity: state_id | name-exact | name-only-new | alias | id
-  loaded_from       TEXT NOT NULL DEFAULT ''              -- legacy file the row came from
+  loaded_from       TEXT NOT NULL DEFAULT ''              -- the connector or import file the row came from
 );
 CREATE INDEX IF NOT EXISTS idx_facts_entity ON facts(entity_id, field);
 CREATE INDEX IF NOT EXISTS idx_facts_field_value ON facts(field, value);

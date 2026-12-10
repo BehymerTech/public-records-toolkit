@@ -1,0 +1,10 @@
+{
+ "ev_id": "EV-0003",
+ "slug": "pump-contract",
+ "type": "document",
+ "source_tier": "T1",
+ "url": "https://example.org/riverbend/contract",
+ "collected": "2025-03-12",
+ "sha256": "094596cf915d85f9d22655eb5fb173f6af0d325fd2a6452412ea5684577d6f67",
+ "overall_status": "verified"
+}

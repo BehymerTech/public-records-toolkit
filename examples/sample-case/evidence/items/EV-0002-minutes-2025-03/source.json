@@ -1,0 +1,10 @@
+{
+ "ev_id": "EV-0002",
+ "slug": "minutes-2025-03",
+ "type": "document",
+ "source_tier": "T1",
+ "url": "https://example.org/riverbend/minutes-2025-03",
+ "collected": "2025-03-12",
+ "sha256": "515113606180dc995bf0a26a803e2c5c9308f19ea806011c621dcf7f79909981",
+ "overall_status": "verified"
+}
