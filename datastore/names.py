@@ -1,7 +1,7 @@
 """Person-name normalization used on every ingest. Standard library only.
 
 Display form is "First [Middle] Last [Suffix]" in sensible capitalization:
-    "DOE-SMITH, JORDAN"  ->  "Jordan Doe-Smith"
+    "DOE-SMITH, JORDAN"           ->  "Jordan Doe-Smith"
     "Adams Jr., Richard"          ->  "Richard Adams Jr."
     "mcdonald, shawn"             ->  "Shawn McDonald"
 A name already written First Last is only re-cased. The key ignores case, accents, punctuation and hyphens, so two spellings
