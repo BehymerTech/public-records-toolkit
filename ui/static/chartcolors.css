@@ -1,0 +1,3 @@
+/* Fixed categorical colours for charts (a member keeps the same colour): light values first, then the dark themes. Literal colours live here and in themes.css, never in style.css. */
+:root { --vz-s0:#8a8f98; --vz-s1:#257de0; --vz-s2:#f47230; --vz-s3:#00b894; --vz-s4:#f2a600; --vz-s5:#ee7fac; --vz-s6:#008a17; --vz-s7:#6a4ce2; --vz-s8:#ec4647; }
+[data-theme="dark"], [data-theme="solarized-dark"], [data-theme="monokai"], [data-theme="neon-night"] { --vz-s1:#338ced; --vz-s2:#e76624; --vz-s3:#00a888; --vz-s4:#d28e05; --vz-s5:#e24d8b; --vz-s6:#0aac23; --vz-s7:#9887ef; --vz-s8:#eb6263; }

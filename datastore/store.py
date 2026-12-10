@@ -61,6 +61,11 @@ def _migrate(con):
                    ("next_step", "TEXT NOT NULL DEFAULT ''"), ("last_contact", "TEXT"), ("closed_date", "TEXT"), ("portal_ref", "TEXT NOT NULL DEFAULT ''")):
         if acols and c not in acols:
             con.execute(f"ALTER TABLE actions ADD COLUMN {c} {ddl}")
+    bcols = {r[1] for r in con.execute("PRAGMA table_info(board_notes)")}
+    for c, ddl in (("board_id", "TEXT REFERENCES entities(id)"), ("event_kind", "TEXT NOT NULL DEFAULT ''")):
+        if bcols and c not in bcols:
+            con.execute(f"ALTER TABLE board_notes ADD COLUMN {c} {ddl}")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_board_notes_board ON board_notes(board_id, kind, meeting_date)")
     lcols = {r[1] for r in con.execute("PRAGMA table_info(links)")}
     if "confidence" in lcols:                      # links first stored a confidence; they now carry a documented status, a basis and source pages
         for c, ddl in (("status", "TEXT NOT NULL DEFAULT 'unverified'"), ("basis", "TEXT NOT NULL DEFAULT ''"), ("urls", "TEXT NOT NULL DEFAULT ''")):
@@ -206,13 +211,16 @@ def named(con, type_, name, description="", evidence=""):
 
 def upsert_board_note(con, loaded_from, record_ref, kind, meeting_date, title="", body_md="", meeting_type="", item_ref="",
                       result="", counts=(None, None, None, None), ballots_json="", evidence="", url="", tier="", entity_id=None,
-                      mover="", seconder=""):
-    """One row per (loaded_from, record_ref); reruns update the row in place."""
+                      mover="", seconder="", board_id=None, event_kind=""):
+    """One row per (loaded_from, record_ref); reruns update the row in place (including the roll call and counts)."""
     con.execute("""INSERT INTO board_notes(id,kind,meeting_date,meeting_type,item_ref,title,body_md,mover,seconder,result,yes_n,no_n,
-                   abstain_n,absent_n,ballots_json,entity_id,source_evidence,source_url,tier,record_ref,updated,loaded_from)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   abstain_n,absent_n,ballots_json,entity_id,source_evidence,source_url,tier,record_ref,updated,loaded_from,board_id,event_kind)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(loaded_from,record_ref) DO UPDATE SET title=excluded.title, body_md=excluded.body_md,
                    result=excluded.result, source_evidence=excluded.source_evidence, source_url=excluded.source_url,
-                   updated=CASE WHEN body_md!=excluded.body_md OR title!=excluded.title THEN excluded.updated ELSE updated END""",
+                   mover=excluded.mover, seconder=excluded.seconder, yes_n=excluded.yes_n, no_n=excluded.no_n, abstain_n=excluded.abstain_n,
+                   absent_n=excluded.absent_n, ballots_json=excluded.ballots_json,
+                   board_id=COALESCE(excluded.board_id, board_id), event_kind=CASE WHEN excluded.event_kind!='' THEN excluded.event_kind ELSE event_kind END,
+                   updated=CASE WHEN body_md!=excluded.body_md OR title!=excluded.title OR ballots_json!=excluded.ballots_json THEN excluded.updated ELSE updated END""",
                 (new_id(), kind, meeting_date, meeting_type, item_ref, title, body_md, mover, seconder, result, *counts,
-                 ballots_json, entity_id, evidence, url, tier, record_ref, today(), loaded_from))
+                 ballots_json, entity_id, evidence, url, tier, record_ref, today(), loaded_from, board_id, event_kind))

@@ -40,7 +40,7 @@ terms_note: "Public record; see the source site's terms."
   ]
 }
 ```
-Optional `board_notes`: `[{"kind": "event", "meeting_date": "YYYY-MM-DD", "record_ref": "stable key", "title": "", "body_md": "", "meeting_type": "", "item_ref": "", "result": ""}]`. Notes are upserted on `(connector, record_ref)`, so re-running a connector updates a meeting's note in place (for example when minutes get posted) instead of duplicating it.
+Optional `board_notes`: `[{"kind": "event", "meeting_date": "YYYY-MM-DD", "record_ref": "stable key", "title": "", "body_md": "", "meeting_type": "", "item_ref": "", "result": ""}]`. A vote may also carry `mover`, `seconder`, `yes_n`, `no_n`, `abstain_n`, `absent_n` and `ballots` (`{"Member Name": "Yes|No|Abstain|Absent"}` for a recorded roll call); an event may carry `event_kind` (the chart's marker group, such as `board` or `supt`). The document may name the board the notes belong to with a top-level `"board": "Example School Board"` or `{"name": ..., "parent": "Example City Schools"}`; the runner creates that board entity (and ties it to its parent) if it is new, which is how one case holds votes from several boards and several sources. Notes are upserted on `(connector, record_ref)`, so re-running a connector updates a meeting's note in place (for example when minutes get posted) instead of duplicating it.
 
 Each original has exactly one of `text` or `content_b64`. Filenames are plain names (no `/`, no `..`). Person facts go through the identity-matching rules; Business and Address facts match on exact name.
 

@@ -222,3 +222,16 @@ button.tag { cursor:pointer; } button.tag[aria-pressed="true"] { box-shadow:inse
 .photostrip img { width:210px; height:210px; object-fit:cover; border:1px solid var(--line); border-radius:8px; background:var(--surface-2); display:block; }
 .photostrip figcaption input { width:100%; box-sizing:border-box; margin-top:4px; }
 .dropzone { margin:8px 0; padding:14px; border:2px dashed var(--line); border-radius:8px; color:var(--muted); } .dropzone.over, .dropzone:focus { border-color:var(--accent); outline:none; }
+
+/* Boards: member colours follow the person (fixed slots, chartcolors.css); the heat map shades the theme accent */
+.dot.vz { background:var(--vz-s0); }
+table.heatmap { border-collapse:separate; border-spacing:2px; } .heatmap th { font-weight:600; text-align:left; white-space:nowrap; padding:4px 8px; }
+.heatmap td.hm { min-width:62px; text-align:center; padding:6px 4px; border-radius:4px; background:var(--surface-2); color:var(--fg); font-weight:650; }
+.heatmap td.hm.go { background:color-mix(in srgb, var(--accent) var(--w), var(--surface)); cursor:pointer; } .heatmap td.hm.thin { opacity:.55; }
+.heatmap td.hm .small { font-weight:400; color:inherit; opacity:.75; } .heatmap td.diag { background:repeating-linear-gradient(45deg, transparent 0 5px, var(--line) 5px 6px); }
+.heatmap td.hm:focus { outline:2px solid var(--accent); }
+svg.linechart { width:100%; height:auto; max-width:1100px; } .linechart .v-grid { stroke:var(--line); } .linechart .v-tick { fill:var(--muted); font-size:11px; }
+.linechart .v-line { stroke-width:2; } .linechart .v-dot { stroke:var(--surface); stroke-width:2; } .linechart .v-band { fill:var(--surface-2); opacity:.7; } .linechart .v-band.alt { opacity:1; }
+.linechart .v-bandlabel { fill:var(--muted); font-size:11px; } .linechart .v-shp { fill:var(--fg); stroke:var(--surface); stroke-width:1.5; }
+.legend { display:flex; flex-wrap:wrap; gap:4px 12px; margin:6px 0; } .legend .chip { display:inline-flex; align-items:center; gap:4px; }
+.drill { margin:12px 0; padding:10px 14px; border:1px solid var(--line); border-radius:8px; background:var(--surface-2); } .v-bal span { display:block; font-size:12px; color:var(--muted); }
