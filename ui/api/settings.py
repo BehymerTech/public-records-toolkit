@@ -15,6 +15,16 @@ def _git(*args):
     except (OSError, subprocess.SubprocessError):
         return ""
 
+def repo_url():
+    """The repository's web address, read from this checkout's git remote (never written into the code, so a fork shows its own)."""
+    u = _git("remote", "get-url", "origin")
+    if u.startswith("git@"):
+        u = "https://" + u[4:].replace(":", "/", 1)
+    elif u.startswith("ssh://git@"):
+        u = "https://" + u[len("ssh://git@"):]
+    u = u[:-4] if u.endswith(".git") else u
+    return u if u.startswith("https://") and "@" not in u else ""
+
 def restart_enabled():
     return os.environ.get("PRT_ALLOW_RESTART", "1") != "0"
 
@@ -22,7 +32,7 @@ def register(routes, ctx):
     def info(ctx, m, body, q=None):
         return 200, {
             "commit": _git("rev-parse", "--short", "HEAD"), "branch": _git("rev-parse", "--abbrev-ref", "HEAD"),
-            "last_commit": _git("log", "-1", "--format=%cs %s")[:120], "python": sys.version.split()[0],
+            "repo_url": repo_url(), "last_commit": _git("log", "-1", "--format=%cs %s")[:120], "python": sys.version.split()[0],
             "case_dir": str(ctx.case_dir), "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ctx.started)),
             "uptime_seconds": int(time.time() - ctx.started), "scheduler": ctx.scheduler,
             "scheduler_minutes": int(os.environ.get("PRT_SCHEDULE_CHECK_MINUTES", "10") or 10),
