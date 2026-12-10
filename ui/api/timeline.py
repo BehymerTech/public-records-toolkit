@@ -1,0 +1,109 @@
+"""API for the Timeline page: dated events for chosen people, from the fields the person selects.
+
+Sources: dated facts (any field), board notes about the person, actions about or to the person, and the events recorded on those
+actions. Dates may be a full day, a month or only a year; month and year dates are placed mid-period and marked approximate.
+"""
+import datetime, re
+from . import _db
+
+MAX_EVENTS = 3000
+MAX_ENTITIES = 20
+PSEUDO = {"_board_notes": "Board notes", "_actions": "Actions", "_action_events": "Action history"}
+DATE = re.compile(r"^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$")
+
+def normalize(d):
+    """(iso_day, approximate) for a date string, or (None, False) when it is not a usable date."""
+    m = DATE.match((d or "").strip()[:10])
+    if not m:
+        return None, False
+    y, mo, dy = int(m.group(1)), m.group(2), m.group(3)
+    try:
+        if dy:
+            return datetime.date(y, int(mo), int(dy)).isoformat(), False
+        if mo:
+            return datetime.date(y, int(mo), 15).isoformat(), True
+        return datetime.date(y, 7, 1).isoformat(), True
+    except ValueError:
+        return None, False
+
+def _ids(q):
+    ids = [i for i in (q.get("entities") or "").split(",") if re.fullmatch(r"[0-9a-f-]{36}", i)]
+    return list(dict.fromkeys(ids))[:MAX_ENTITIES]
+
+def register(routes, ctx):
+    def fields(ctx, m, body, q=None):
+        q = q or {}
+        ids = _ids(q)
+        con = _db.ro(ctx)
+        if con is None:
+            return 200, []
+        if not ids:
+            con.close()
+            return 200, []
+        try:
+            ph = ",".join("?" * len(ids))
+            out = [{"field": f, "label": f, "count": n} for f, n in con.execute(
+                f"SELECT field, COUNT(*) FROM facts WHERE entity_id IN ({ph}) AND date IS NOT NULL AND date!='' GROUP BY field ORDER BY COUNT(*) DESC", ids)]
+            one = lambda sql: con.execute(sql, ids + ids if "OR" in sql else ids).fetchone()[0]
+            counts = {
+                "_board_notes": one(f"SELECT COUNT(*) FROM board_notes WHERE entity_id IN ({ph})"),
+                "_actions": one(f"SELECT COUNT(*) FROM actions WHERE (subject_entity_id IN ({ph}) OR to_entity_id IN ({ph})) AND sent_date IS NOT NULL"),
+                "_action_events": one(f"SELECT COUNT(*) FROM action_events WHERE action_id IN (SELECT id FROM actions WHERE subject_entity_id IN ({ph}) OR to_entity_id IN ({ph}))"),
+            }
+            out += [{"field": k, "label": PSEUDO[k], "count": n} for k, n in counts.items() if n]
+            return 200, out
+        finally:
+            con.close()
+
+    def events(ctx, m, body, q=None):
+        q = q or {}
+        ids = _ids(q)
+        wanted = [f for f in (q.get("fields") or "").split(",") if f]
+        con = _db.ro(ctx)
+        empty = {"events": [], "lanes": [], "truncated": False, "undated": 0}
+        if con is None:
+            return 200, empty
+        if not ids or not wanted:
+            con.close()
+            return 200, empty
+        try:
+            names = {r[0]: r[1] for r in con.execute(f"SELECT id, name FROM entities WHERE id IN ({','.join('?' * len(ids))})", ids)}
+            ids = [i for i in ids if i in names]
+            ph = ",".join("?" * len(ids))
+            evs, undated = [], 0
+
+            def add(lane, date, series, label, note="", evidence="", link=""):
+                nonlocal undated
+                iso, approx = normalize(date)
+                if iso is None:
+                    undated += 1
+                    return
+                evs.append({"lane": lane, "lane_name": names[lane], "date": date, "sort": iso, "approx": approx, "series": series, "label": label, "note": note, "source_evidence": evidence, "link": link})
+
+            facts = [f for f in wanted if not f.startswith("_")]
+            if facts:
+                fp = ",".join("?" * len(facts))
+                for r in con.execute(f"""SELECT entity_id, date, field, value, note, source_evidence, related_entity_id FROM facts
+                                         WHERE entity_id IN ({ph}) AND field IN ({fp}) AND date IS NOT NULL AND date!='' ORDER BY date LIMIT {MAX_EVENTS + 1}""", ids + facts):
+                    add(r[0], r[1], r[2], r[3], r[4], r[5], "#people/" + (r[6] or r[0]))
+            if "_board_notes" in wanted:
+                for r in con.execute(f"SELECT entity_id, meeting_date, kind, title, result, source_evidence, id FROM board_notes WHERE entity_id IN ({ph}) LIMIT {MAX_EVENTS + 1}", ids):
+                    add(r[0], r[1], "Board notes", r[3] or r[2], r[4], r[5], "#board-notes")
+            if "_actions" in wanted or "_action_events" in wanted:
+                acts = con.execute(f"SELECT id, subject_entity_id, to_entity_id, sent_date, title, status, source_evidence FROM actions WHERE subject_entity_id IN ({ph}) OR to_entity_id IN ({ph})", ids + ids).fetchall()
+                for aid, sub, to, sent, title, status, ev in acts:
+                    lane = sub if sub in names else to
+                    if "_actions" in wanted and sent:
+                        add(lane, sent, "Actions", title, status, ev, "#actions/" + aid)
+                    if "_action_events" in wanted:
+                        for e in con.execute("SELECT event_date, kind, summary, source_evidence FROM action_events WHERE action_id=?", (aid,)):
+                            add(lane, e[0], "Action history", f"{e[1]}: {title}", e[2], e[3], "#actions/" + aid)
+            evs.sort(key=lambda e: (e["sort"], e["lane_name"]))
+            truncated = len(evs) > MAX_EVENTS
+            evs = evs[:MAX_EVENTS]
+            return 200, {"events": evs, "lanes": [{"id": i, "name": names[i]} for i in ids], "truncated": truncated, "undated": undated}
+        finally:
+            con.close()
+
+    routes.add("GET", r"/api/timeline/fields", fields)
+    routes.add("GET", r"/api/timeline", events)

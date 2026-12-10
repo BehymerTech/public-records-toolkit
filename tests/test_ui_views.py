@@ -362,3 +362,49 @@ class FindingsClaims(Base):
         s2, d2 = self.post("/api/claims", {"claim": "Another"})
         self.assertNotEqual(d["ref"], d2["ref"])
         self.assertEqual(self.put(f"/api/claims/{uuid.uuid4()}", {"status": "draft"})[0], 404)
+
+class Timeline(Base):
+    def setUp(self):
+        self.poe = self.get("/api/people?q=Poe")[1]["rows"][0]["id"]
+        self.doe = self.get("/api/people?q=Zz0000001")[1]["rows"] or self.get("/api/people?q=ZZ0000001")[1]["rows"]
+        self.doe = self.doe[0]["id"]
+        con = store.connect(self.db)
+        for eid, field, value, date in ((self.poe, "milestone", "Hired", "2020-03-01"), (self.poe, "milestone", "Promoted", "2022"), (self.poe, "milestone", "Typo date", "unda-te-d_"),
+                                        (self.poe, "milestone", "Month only", "2021-06"), (self.doe, "milestone", "Elected", "2019-11-05")):
+            store.add_fact(con, eid, field, value, date=date)
+        con.commit(); con.close()
+
+    def test_fields_offered_for_selected_people(self):
+        f = self.get(f"/api/timeline/fields?entities={self.poe},{self.doe}")[1]
+        self.assertEqual(next(x for x in f if x["field"] == "milestone")["count"], 5)
+        self.assertEqual(self.get("/api/timeline/fields")[1], [])
+        self.assertEqual(self.get("/api/timeline/fields?entities=not-an-id")[1], [])
+
+    def test_events_dates_and_approximation(self):
+        d = self.get(f"/api/timeline?entities={self.poe},{self.doe}&fields=milestone")[1]
+        by = {e["label"]: e for e in d["events"]}
+        self.assertEqual(by["Hired"]["sort"], "2020-03-01"); self.assertFalse(by["Hired"]["approx"])
+        self.assertEqual((by["Promoted"]["sort"], by["Promoted"]["approx"]), ("2022-07-01", True))
+        self.assertEqual((by["Month only"]["sort"], by["Month only"]["approx"]), ("2021-06-15", True))
+        self.assertNotIn("Typo date", by)
+        self.assertEqual(d["undated"], 1)
+        self.assertEqual([e["sort"] for e in d["events"]], sorted(e["sort"] for e in d["events"]))
+        self.assertEqual({l["name"] for l in d["lanes"]}, {"Alex Poe", "Jordan Doe"})
+
+    def test_only_selected_fields_and_people(self):
+        d = self.get(f"/api/timeline?entities={self.doe}&fields=milestone")[1]
+        self.assertEqual([e["label"] for e in d["events"]], ["Elected"])
+        self.assertEqual(self.get(f"/api/timeline?entities={self.doe}")[1]["events"], [])
+        self.assertEqual(self.get(f"/api/timeline?entities={self.doe}&fields=role")[1]["events"], [])      # undated facts are not plotted
+
+    def test_actions_and_their_history_appear(self):
+        con = store.connect(self.db)
+        biz = con.execute("SELECT id FROM entities WHERE name='Riverbend Water Board'").fetchone()[0]
+        con.execute("UPDATE actions SET to_entity_id=? WHERE ref='1' AND to_entity_id IS NULL", (biz,))
+        aid = con.execute("SELECT id FROM actions WHERE to_entity_id=? LIMIT 1", (biz,)).fetchone()[0]
+        con.execute("UPDATE actions SET sent_date='2026-02-01' WHERE id=?", (aid,))
+        con.execute("INSERT INTO action_events(id,action_id,event_date,kind,summary,created) VALUES (?,?,?,?,?,?)", (str(uuid.uuid4()), aid, "2026-02-10", "acknowledged", "auto-reply", "2026-02-10"))
+        con.commit(); con.close()
+        d = self.get(f"/api/timeline?entities={biz}&fields=_actions,_action_events")[1]
+        self.assertEqual({e["series"] for e in d["events"]}, {"Actions", "Action history"})
+        self.assertTrue(all(e["link"].startswith("#actions/") for e in d["events"]))
