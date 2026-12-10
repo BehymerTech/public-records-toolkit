@@ -142,8 +142,8 @@ def _run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None,
         notes += 1
     tag_note = ""
     try:                                                            # new facts may change who carries a tag; a broken tags.yaml must not fail the run
-        from datastore import tags
-        done = tags.apply(con, tags.load_rules(case_dir))
+        from datastore import employment
+        done = employment.refresh_and_tag(con, case_dir)
         tag_note = "; ".join(done["problems"])[:300]
     except Exception as e:
         tag_note = f"tags not updated: {e}"[:300]

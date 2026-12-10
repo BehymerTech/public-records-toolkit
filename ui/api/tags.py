@@ -1,12 +1,12 @@
 """API for tags (quick filters and callouts on entities) and for the entity query language."""
-from datastore import query, store, tags
+from datastore import employment, query, store, tags
 from . import _db
 
 def run_apply(ctx):
     """Sync config/tags.yaml and recompute rule tags. Used by the UI button, after connector runs and by the scheduler."""
     con = store.connect(_db.path(ctx))
     try:
-        out = tags.apply(con, tags.load_rules(ctx.case_dir))
+        out = employment.refresh_and_tag(con, ctx.case_dir)
         con.commit()
         return out
     finally:

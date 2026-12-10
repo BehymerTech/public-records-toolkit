@@ -73,6 +73,11 @@ def _clause(tid, c):
             raise RuleError(f"{tid}: type must be Person, Business, Address or Social")
     elif kind == "link":
         spec = spec if isinstance(spec, dict) else {}
+        if "to" in spec:
+            to = spec["to"] if isinstance(spec["to"], list) else [spec["to"]]
+            spec = {**spec, "to": [str(x).strip() for x in to if str(x).strip()]}
+            if not spec["to"]:
+                raise RuleError(f"{tid}: link to needs an entity name")
         if spec.get("status") not in (None, "confirmed", "self_reported", "unverified"):
             raise RuleError(f"{tid}: link status must be confirmed, self_reported or unverified")
     elif kind == "tag":
@@ -107,6 +112,13 @@ def _ids(con, clause, applied):
             q += " AND kind=?"; a.append(spec["kind"])
         if spec.get("status"):
             q += " AND status=?"; a.append(spec["status"])
+        if spec.get("to"):                                   # only the entities that link TO the named entity (by name, alias or id)
+            from . import employment
+            targets = {t for n in spec["to"] for t in ([n] if con.execute("SELECT 1 FROM entities WHERE id=?", (n,)).fetchone() else [employment.find_org(con, n)]) if t}
+            if not targets:
+                return set()
+            q += f" AND b_entity_id IN ({','.join('?' * len(targets))})"; a += sorted(targets)
+            return {r[0] for r in con.execute(q, a)}
         return {x for r in con.execute(q, a) for x in r}
     if kind == "tag":
         return set(applied.get(spec, ()))
