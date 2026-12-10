@@ -26,3 +26,9 @@ tags:
       - type: Person
     none:
       - fact: {field: state_id}
+  # Employer tags: needs config/employers.yaml (see the README, "Employer tags"). `to` takes an organization name, alias or id.
+  - id: example-staff
+    label: Example-Staff
+    color: info
+    any:
+      - link: {kind: employed by, to: Example City Schools}

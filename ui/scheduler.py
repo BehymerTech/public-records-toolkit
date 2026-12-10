@@ -12,15 +12,16 @@ def refresh_tags_if_changed(case_dir, seen, log=print):
     """Re-apply tag rules when config/tags.yaml has changed since the last check (cheap: it is skipped when the file is untouched).
     Tags are also recomputed after every connector run and by the Refresh tags button; this just makes a saved edit take effect on its own."""
     f = Path(case_dir) / "config" / "tags.yaml"
-    mtime = f.stat().st_mtime if f.exists() else None
+    e = Path(case_dir) / "config" / "employers.yaml"
+    mtime = (f.stat().st_mtime if f.exists() else None, e.stat().st_mtime if e.exists() else None)
     if mtime == seen.get("tags"):
         return
-    from datastore import store, tags
+    from datastore import employment, store, tags
     from runner.run import RUN_LOCK
     with RUN_LOCK:
         con = store.connect(Path(case_dir) / "datastore" / "case.db")
         try:
-            done = tags.apply(con, tags.load_rules(case_dir))
+            done = employment.refresh_and_tag(con, case_dir)
             con.commit()
         finally:
             con.close()
