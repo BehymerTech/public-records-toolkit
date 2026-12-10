@@ -72,3 +72,24 @@ class Backup(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BackupLinks(unittest.TestCase):
+    def test_unchanged_files_are_linked_to_the_previous_backup_and_edits_never_reach_old_backups(self):
+        import os
+        tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp)
+        case = tmp / "case"; shutil.copytree(ROOT / "examples" / "sample-case", case)
+        ingest.build(case, case / "datastore" / "case.db")
+        ev = case / "investigation" / "evidence" / "items" / "EV-9999-test"; (ev / "originals").mkdir(parents=True)
+        (ev / "originals" / "a.txt").write_text("original A"); (ev / "originals" / "b.txt").write_text("original B")
+        first = Path(runner.run_job(BACKUP, case, {"include": "database,evidence"})["path"]); time.sleep(1.05)
+        (ev / "originals" / "b.txt").write_text("edited B!!")                                  # an in-place edit of one live file
+        out = runner.run_job(BACKUP, case, {"include": "database,evidence"}); second = Path(out["path"])
+        rel = Path("evidence/items/EV-9999-test/originals")
+        self.assertEqual((first / rel / "a.txt").stat().st_ino, (second / rel / "a.txt").stat().st_ino)        # unchanged: one copy on disk
+        self.assertNotEqual((first / rel / "b.txt").stat().st_ino, (second / rel / "b.txt").stat().st_ino)
+        self.assertEqual(((first / rel / "b.txt").read_text(), (second / rel / "b.txt").read_text()), ("original B", "edited B!!"))
+        self.assertNotEqual((case / "investigation/evidence/items/EV-9999-test/originals/a.txt").stat().st_ino, (second / rel / "a.txt").stat().st_ino)   # never linked to the live case
+        self.assertGreaterEqual(out["files_linked"], 1)
+        shutil.rmtree(first)                                                                    # pruning the older backup leaves the newer one whole
+        self.assertEqual((second / rel / "a.txt").read_text(), "original A")
