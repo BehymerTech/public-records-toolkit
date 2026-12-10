@@ -182,9 +182,15 @@ def refresh_and_tag(con, case_dir):
     """What every enrichment path calls: derive employment links, then recompute tags (rules may use `link: {to: ...}`). Returns tags.apply's report,
     with the employment report under "employment"."""
     from . import tags
+    from . import addresses
     emp = refresh(con, case_dir)
+    try:
+        addr = addresses.tidy(con)
+    except Exception as e:                                           # a problem here must not stop the tags
+        addr = {"problem": str(e)[:200]}
     done = tags.apply(con, tags.load_rules(case_dir))
     done["employment"] = emp
+    done["addresses"] = addr
     if emp.get("problem"):
         done["problems"] = list(done.get("problems", [])) + ["employers.yaml: " + emp["problem"]]
     return done

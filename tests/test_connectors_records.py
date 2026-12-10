@@ -70,6 +70,16 @@ class RecordConnectors(unittest.TestCase):
         with self.assertRaises(Exception):
             runner.run(RD, self.case, {"targets": "\n".join(f"d{i}.org" for i in range(31)), "fixture": fx})
 
+    def test_census_geocoder_records_standard_form_on_the_address_and_merges_variants(self):
+        GC = ROOT / "connectors" / "us" / "census-geocoder"
+        out = runner.run(GC, self.case, {"addresses": "1 Example Street, Springfield\n1 EXAMPLE ST 00001", "fixture": str(GC / "fixtures" / "match.json")})
+        self.assertEqual(ingest.verify_manifest(out["folder"]), [])
+        self.assertEqual(self.q("SELECT COUNT(*) FROM entities WHERE type='Address' AND name LIKE '1 Example%' OR name LIKE '1 EXAMPLE%'")[0][0], 1)   # one place, written two ways
+        vals = {r[0]: r[1] for r in self.q("SELECT f.field, f.value FROM facts f JOIN entities e ON e.id=f.entity_id WHERE e.type='Address'")}
+        self.assertEqual((vals["county"], vals["census_tract"]), ("Example County", "Census Tract 12"))
+        with self.assertRaises(Exception):
+            runner.run(GC, self.case, {"addresses": "\n".join(f"{i} A St" for i in range(1, 27)), "fixture": str(GC / "fixtures" / "match.json")})
+
     def test_irs_matches_name_and_care_of_and_records_businesses(self):
         out = runner.run(IRS, self.case, {"state": "zz", "terms": "example club, sample foundation", "fixture": str(IRS / "fixtures" / "eo_zz.csv")})
         self.assertEqual(ingest.verify_manifest(out["folder"]), [])

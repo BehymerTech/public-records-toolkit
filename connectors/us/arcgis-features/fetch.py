@@ -98,6 +98,20 @@ def build(c, a, collected):
            "facts": facts}
     return doc
 
+MAX_ADDRESSES = 25
+
+def street_of(line):
+    """The part of a typed address the layer's address field holds: before the first comma, without a trailing ZIP."""
+    return re.sub(r"\s+\d{5}(-\d{4})?$", "", line.split(",")[0].strip())
+
+def one(a, url):
+    if a.get("fixture"):
+        c = json.load(open(a["fixture"]))
+        c["where"] = make_where(a, [f["name"] for f in c.get("fields") or []])
+        c["layer_url"] = url
+        return c
+    return collect(a)
+
 def main():
     a = json.load(sys.stdin)
     url = (a.get("layer_url") or "").strip()
@@ -106,13 +120,25 @@ def main():
     a["layer_url"] = url
     a["out_fields"] = (a.get("out_fields") or "*").strip() or "*"
     a["max_records"] = max(1, min(int(a.get("max_records") or 200), 2000))
-    if a.get("fixture"):
-        c = json.load(open(a["fixture"]))
-        c["where"] = make_where(a, [f["name"] for f in c.get("fields") or []])
-        c["layer_url"] = url
-    else:
-        c = collect(a)
-    print(json.dumps(build(c, a, dt.date.today().isoformat())))
+    today = dt.date.today().isoformat()
+    lines = []
+    for t in (a.get("addresses") or "").split("\n"):
+        t = street_of(t)
+        if t and t not in lines:
+            lines.append(t)
+    if not lines:
+        print(json.dumps(build(one(a, url), a, today)))
+        return
+    if len(lines) > MAX_ADDRESSES:
+        raise SystemExit(f"at most {MAX_ADDRESSES} addresses in one run (got {len(lines)})")
+    docs = [build(one({**a, "address": t}, url), a, today) for t in lines]
+    md = [f"# ArcGIS layer query: {len(lines)} addresses", "", f"Source: {url} (public GIS service). Collected {today}.", ""]
+    for t, d in zip(lines, docs):
+        body = d["evidence"]["content_md"].split("\n", 2)[2].strip()
+        md += [f"## {t}", "", body, ""]
+    originals = [{"filename": f"features-{n}.json", "text": d["evidence"]["originals"][0]["text"]} for n, d in enumerate(docs, 1)]
+    print(json.dumps({"evidence": {**docs[0]["evidence"], "title": f"ArcGIS query: {len(lines)} addresses", "content_md": "\n".join(md) + "\n", "originals": originals},
+                      "facts": [f for d in docs for f in d["facts"]]}))
 
 if __name__ == "__main__":
     main()

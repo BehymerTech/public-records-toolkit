@@ -24,8 +24,8 @@ def check(con, ids):
         raise MergeError("unknown entity")
     if len(ids) < 2:
         raise MergeError("choose at least two people")
-    if any(r[1] != "Person" for r in rows):
-        raise MergeError("only people can be joined")
+    if len({r[1] for r in rows}) != 1 or rows[0][1] not in ("Person", "Address"):
+        raise MergeError("only people, or addresses with each other, can be joined")
     for r in rows:
         eid = r[0]
         out["people"].append({
