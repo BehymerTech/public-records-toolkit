@@ -65,6 +65,7 @@ export const api = {
   async post(path, body) {
     return parse(await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
   },
+  async del(path) { return parse(await fetch(path, { method: "DELETE" })); },
   async put(path, body) {
     return parse(await fetch(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
   },

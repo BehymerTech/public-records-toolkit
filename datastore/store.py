@@ -22,6 +22,11 @@ def _migrate(con):
             con.execute(f"ALTER TABLE entities ADD COLUMN {c} TEXT NOT NULL DEFAULT ''")
     con.execute("CREATE INDEX IF NOT EXISTS idx_entities_key ON entities(type, name_key)")
     # full-text index over stored evidence text (external content: it adds an index, not a copy of the text)
+    acols = {r[1] for r in con.execute("PRAGMA table_info(actions)")}
+    for c, ddl in (("due_date", "TEXT"), ("due_basis", "TEXT NOT NULL DEFAULT ''"), ("jurisdiction", "TEXT NOT NULL DEFAULT ''"),
+                   ("next_step", "TEXT NOT NULL DEFAULT ''"), ("last_contact", "TEXT"), ("closed_date", "TEXT"), ("portal_ref", "TEXT NOT NULL DEFAULT ''")):
+        if acols and c not in acols:
+            con.execute(f"ALTER TABLE actions ADD COLUMN {c} {ddl}")
     fresh_fts = con.execute("SELECT 1 FROM sqlite_master WHERE name='evidence_fts'").fetchone() is None
     con.execute("CREATE VIRTUAL TABLE IF NOT EXISTS evidence_fts USING fts5(text_md, content='evidence_files', tokenize='unicode61 remove_diacritics 2')")
     con.commit()

@@ -24,6 +24,7 @@ export async function render(root, api) {
         h("div", { class: "tile" }, h("div", { class: "label" }, "Actions"),
           h("div", { class: "stat" }, n(Object.values(d.actions).reduce((a, b) => a + b, 0))),
           h("div", { class: "chips" }, ["new", "pending", "complete"].map((s) => chip(`${n(d.actions[s])} ${s}`, "#actions/" + s))),
+          d.actions_attention ? h("div", { class: "sub" }, h("a", { class: "warnflag", href: "#actions/attention" }, `${n(d.actions_attention)} need attention (overdue, a reply is owed, or no activity)`)) : "",
           d.actions_unconfirmed ? h("div", { class: "sub warnflag" }, `${n(d.actions_unconfirmed)} statuses are guesses, not yet confirmed`) : ""),
         h("a", { class: "tile", href: "#board-notes" }, h("div", { class: "label" }, "Board notes"), h("div", { class: "stat" }, n(Object.values(d.board_notes).reduce((a, b) => a + b, 0))),
           h("div", { class: "sub" }, `${n(d.board_notes.vote)} votes · ${n(d.board_notes.event)} events · ${n(d.board_notes.note)} notes`), h("div", { class: "sub" }, d.latest_meeting ? `latest meeting ${d.latest_meeting}` : "")),

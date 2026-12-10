@@ -47,6 +47,13 @@ CREATE TABLE IF NOT EXISTS actions (
   status_text       TEXT NOT NULL DEFAULT '',               -- the original status wording
   status_basis      TEXT NOT NULL DEFAULT 'heuristic',      -- heuristic | manual (set manual once a person confirms)
   thread_ref        TEXT NOT NULL DEFAULT '',               -- Gmail thread / portal reference
+  due_date          TEXT,                                   -- when a response is due or expected (see due_basis)
+  due_basis         TEXT NOT NULL DEFAULT '',               -- statutory | agency-stated | requested | own
+  jurisdiction      TEXT NOT NULL DEFAULT '',               -- e.g. OH, MI: which public-records law applies
+  next_step         TEXT NOT NULL DEFAULT '',               -- what happens next, in a few words
+  last_contact      TEXT,                                   -- date of the last message either way
+  closed_date       TEXT,
+  portal_ref        TEXT NOT NULL DEFAULT '',               -- agency portal reference number (GovQA, NextRequest, ...)
   source_evidence   TEXT NOT NULL DEFAULT '',               -- EV IDs of responses or related records
   updated           TEXT,
   loaded_from       TEXT NOT NULL DEFAULT '',
@@ -119,3 +126,16 @@ CREATE TABLE IF NOT EXISTS merges (
   snapshot    TEXT NOT NULL,                                -- JSON: the lost entity row, moved fact/action/note ids, dropped duplicate fact rows
   undone_at   TEXT
 );
+
+-- What happened on an action, in order: sent, acknowledged, extension notice, fee estimate, release, denial, follow-up...
+CREATE TABLE IF NOT EXISTS action_events (
+  id              TEXT PRIMARY KEY,                         -- uuid4
+  action_id       TEXT NOT NULL REFERENCES actions(id),
+  event_date      TEXT NOT NULL,
+  kind            TEXT NOT NULL,                            -- see datastore/lifecycle.py EVENT_KINDS
+  summary         TEXT NOT NULL DEFAULT '',
+  source_evidence TEXT NOT NULL DEFAULT '',                 -- EV ids of the letter, release or screenshot
+  message_ref     TEXT NOT NULL DEFAULT '',                 -- email message or portal entry
+  created         TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_action_events ON action_events(action_id, event_date);
