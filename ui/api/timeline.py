@@ -8,7 +8,7 @@ from . import _db
 
 MAX_EVENTS = 3000
 MAX_ENTITIES = 20
-PSEUDO = {"_board_notes": "Board notes", "_actions": "Actions", "_action_events": "Action history"}
+PSEUDO = {"_referenced": "Other entities that reference this one", "_board_notes": "Board notes", "_actions": "Actions", "_action_events": "Action history"}
 DATE = re.compile(r"^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$")
 
 def normalize(d):
@@ -30,6 +30,33 @@ def _ids(q):
     ids = [i for i in (q.get("entities") or "").split(",") if re.fullmatch(r"[0-9a-f-]{36}", i)]
     return list(dict.fromkeys(ids))[:MAX_ENTITIES]
 
+US_DATE = re.compile(r"(\d{1,2})/(\d{1,2})/(\d{4})(?:\s*\(([^)]*)\))?")
+TEXT_DATES = {"filed_or_agent_effective": "filing effective", "irs_ruling_year": "IRS ruling year"}      # facts whose date sits in the value, not the date column
+
+def dates_in(field, value):
+    """[(date, what)] found in the value of a field known to carry dates in its text."""
+    kind = TEXT_DATES.get(field)
+    if not kind:
+        return []
+    out = [(f"{y}-{int(mo):02d}-{int(d):02d}", {"inc.": "incorporated"}.get((tag or "").strip(), kind)) for mo, d, y, tag in US_DATE.findall(str(value))]
+    if not out and re.fullmatch(r"\d{4}", str(value).strip()):
+        out = [(str(value).strip(), kind)]
+    return out
+
+def referenced(con, ids):
+    """Events from entities that point at the chosen ones (a business whose filing gives this address, for instance):
+    [(lane_id, date, field, text, note, evidence, entity_id, entity_name)]. Their own dated facts, plus dates held in the text of known fields."""
+    ph = ",".join("?" * len(ids))
+    out, seen = [], set()
+    for lane, ref in con.execute(f"SELECT DISTINCT related_entity_id, entity_id FROM facts WHERE related_entity_id IN ({ph}) AND entity_id NOT IN ({ph})", ids + ids):
+        name = (con.execute("SELECT name FROM entities WHERE id=?", (ref,)).fetchone() or ("",))[0]
+        for field, value, date, note, ev in con.execute("SELECT field, value, date, note, source_evidence FROM facts WHERE entity_id=?", (ref,)):
+            found = [(date, field, f"{field}: {value}")] if date else [(d, what, f"{what}: {d}") for d, what in dates_in(field, value)]
+            for d, fld, text in found:
+                if (lane, ref, d, fld) not in seen:
+                    seen.add((lane, ref, d, fld)); out.append((lane, d, fld, text, note or "", ev or "", ref, name))
+    return out
+
 def register(routes, ctx):
     def fields(ctx, m, body, q=None):
         q = q or {}
@@ -46,6 +73,7 @@ def register(routes, ctx):
                 f"SELECT field, COUNT(*) FROM facts WHERE entity_id IN ({ph}) AND date IS NOT NULL AND date!='' GROUP BY field ORDER BY COUNT(*) DESC", ids)]
             one = lambda sql: con.execute(sql, ids + ids if "OR" in sql else ids).fetchone()[0]
             counts = {
+                "_referenced": len(referenced(con, ids)),
                 "_board_notes": one(f"SELECT COUNT(*) FROM board_notes WHERE entity_id IN ({ph})"),
                 "_actions": one(f"SELECT COUNT(*) FROM actions WHERE (subject_entity_id IN ({ph}) OR to_entity_id IN ({ph})) AND sent_date IS NOT NULL"),
                 "_action_events": one(f"SELECT COUNT(*) FROM action_events WHERE action_id IN (SELECT id FROM actions WHERE subject_entity_id IN ({ph}) OR to_entity_id IN ({ph}))"),
@@ -86,6 +114,9 @@ def register(routes, ctx):
                 for r in con.execute(f"""SELECT entity_id, date, field, value, note, source_evidence, related_entity_id FROM facts
                                          WHERE entity_id IN ({ph}) AND field IN ({fp}) AND date IS NOT NULL AND date!='' ORDER BY date LIMIT {MAX_EVENTS + 1}""", ids + facts):
                     add(r[0], r[1], r[2], r[3], r[4], r[5], "#entities/" + (r[6] or r[0]))
+            if "_referenced" in wanted:
+                for lane, d, fld, text, note, ev, ref, name in referenced(con, ids):
+                    add(lane, d, "Referenced entities", f"{name}: {text}", note, ev, "#entities/" + ref)
             if "_board_notes" in wanted:
                 for r in con.execute(f"SELECT entity_id, meeting_date, kind, title, result, source_evidence, id FROM board_notes WHERE entity_id IN ({ph}) LIMIT {MAX_EVENTS + 1}", ids):
                     add(r[0], r[1], "Board notes", r[3] or r[2], r[4], r[5], "#board-notes")
