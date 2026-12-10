@@ -1,0 +1,70 @@
+// Evidence page: search items (optionally inside file text), open one for its summary, files and citations.
+import { h, qs, evLinks, pager } from "/app.js";
+
+const PAGE = 50;
+const size = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : b > 1024 ? Math.round(b / 1024) + " KB" : b + " B");
+
+export async function render(root, api, arg = "") {
+  if (/^EV-\d{4}$/.test(arg)) return detail(root, api, arg);
+  const f = { q: "", tier: arg.startsWith("tier:") ? arg.slice(5) : "", text: "", offset: 0 };
+  const summary = h("p", { class: "small", role: "status" }), body = h("tbody"), pg = h("div", { class: "pager" });
+  let timer;
+  const tier = h("select", { id: "e-tier", "aria-label": "Tier" }, [h("option", { value: "" }, "Any")]);
+  const search = h("input", { id: "e-q", type: "search", placeholder: "EV id, title, source, summary", autocomplete: "off" });
+  const inText = h("input", { id: "e-text", type: "checkbox" });
+  const go = () => { f.offset = 0; load(); };
+  tier.addEventListener("change", () => { f.tier = tier.value; go(); });
+  inText.addEventListener("change", () => { f.text = inText.checked ? "1" : ""; go(); });
+  search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { f.q = search.value.trim(); go(); }, 250); });
+  root.append(h("h2", {}, "Evidence"), summary,
+    h("div", { class: "filters" }, h("div", {}, h("label", { for: "e-tier" }, "Tier"), tier), h("div", {}, h("label", { for: "e-q" }, "Search"), search),
+      h("label", { class: "check", for: "e-text" }, inText, "also search inside file text")),
+    h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["ID", "Title", "Type", "Tier", "Collected", "Files"].map((c) => h("th", {}, c)))), body)), pg);
+  let tiersDone = false;
+
+  async function load() {
+    const d = await api.get("/api/evidence" + qs({ ...f, limit: PAGE }));
+    if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 6, class: "empty" }, "No datastore in this case yet."))); return; }
+    if (!tiersDone) { tier.append(...Object.keys(d.tiers).map((t) => h("option", { value: t, selected: t === f.tier }, `${t} (${d.tiers[t]})`))); tiersDone = true; }
+    summary.textContent = `${d.total.toLocaleString()} match.`;
+    body.replaceChildren(...(d.rows.length ? d.rows.map((r) => h("tr", {}, h("td", {}, h("a", { href: "#evidence/" + r.ev_id }, r.ev_id)), h("td", { class: "cell-title" }, r.title),
+      h("td", {}, r.type), h("td", {}, r.tier), h("td", {}, r.collected), h("td", { class: "num" }, r.file_count))) : [h("tr", {}, h("td", { colspan: 6, class: "empty" }, "No evidence matches."))]));
+    pager(pg, f, d.total, PAGE, load);
+  }
+  await load();
+}
+
+async function detail(root, api, id) {
+  const d = await api.get("/api/evidence/" + id);
+  const e = d.evidence, c = d.cited_by;
+  const preview = h("pre", { hidden: true });
+  const previewTitle = h("div", { class: "small" });
+  const src = /^https?:\/\//.test(e.source_location) ? h("a", { href: e.source_location, target: "_blank", rel: "noopener noreferrer" }, e.source_location) : e.source_location;
+  root.replaceChildren(h("a", { class: "back", href: "#evidence" }, "← Evidence"), h("h2", {}, e.title.startsWith(e.ev_id) ? e.title : `${e.ev_id}: ${e.title}`),
+    h("dl", { class: "kv" }, h("dt", {}, "Tier"), h("dd", {}, e.tier || "unrated"), h("dt", {}, "Type"), h("dd", {}, e.type), h("dt", {}, "Collected"), h("dd", {}, e.collected),
+      h("dt", {}, "Source"), h("dd", {}, src), h("dt", {}, "Status"), h("dd", {}, e.status), h("dt", {}, "Original SHA-256"), h("dd", {}, e.original_sha256 || "not recorded"),
+      h("dt", {}, "Folder"), h("dd", {}, e.folder)),
+    h("h2", {}, "Summary"), h("pre", {}, e.content_md || "(no content.md)"),
+    h("h2", { class: "gap" }, `Files (${d.files.length})`),
+    h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["File", "Role", "Size", "SHA-256", ""].map((x) => h("th", {}, x)))), h("tbody", {}, d.files.map((fl) => {
+      const acts = h("td", {});
+      if (fl.has_text) {
+        const b = h("button", { class: "link" }, "text");
+        b.addEventListener("click", async () => {
+          const t = await api.get(`/api/evidence/${id}/files/${fl.id}/text`);
+          previewTitle.textContent = fl.path + (t.truncated ? ` (first ${Math.round(t.text.length / 1024)} KB of ${t.chars.toLocaleString()} characters)` : "");
+          preview.textContent = t.text; preview.hidden = false; preview.scrollIntoView({ block: "nearest" });
+        });
+        acts.append(b, " ");
+      }
+      acts.append(h("a", { href: `/api/evidence/${id}/files/${fl.id}/raw`, target: "_blank", rel: "noopener" }, "open"));
+      return h("tr", {}, h("td", { class: "cell-title" }, fl.path.split("/").slice(-2).join("/")), h("td", {}, fl.role), h("td", { class: "num" }, size(fl.size_bytes)), h("td", { class: "small" }, (fl.sha256 || "").slice(0, 12)), acts);
+    })))),
+    previewTitle, preview);
+  const list = (title, rows, row) => rows.length ? [h("h2", { class: "gap" }, title), h("ul", { class: "runs" }, rows.map(row))] : [];
+  root.append(h("h2", { class: "gap" }, "Cited by"),
+    h("p", { class: "small" }, `${c.fact_count} fact${c.fact_count === 1 ? "" : "s"} cite this item.`),
+    ...list("People and organizations", c.entities, (r) => h("li", {}, h("a", { href: "#people/" + r.id }, r.name), ` (${r.type})`)),
+    ...list("Actions", c.actions, (r) => h("li", {}, h("a", { href: "#actions" }, r.ref), `: ${r.title} `, h("span", { class: "badge " + r.status }, r.status))),
+    ...list("Board notes", c.board_notes, (r) => h("li", {}, `${r.meeting_date} ${r.kind}: ${r.title}`)));
+}

@@ -65,3 +65,26 @@ button.secondary:disabled { opacity:.5; cursor:default; }
 .runs { list-style:none; padding:0; margin:10px 0 0; font-size:13px; }
 .runs li { padding:4px 0; border-bottom:1px solid var(--line); }
 .empty { color:var(--muted); padding:20px; text-align:center; }
+
+/* dashboard, cards, detail pages */
+.tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:14px; margin-bottom:28px; }
+.tile { display:block; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); padding:16px 18px; color:var(--fg); text-decoration:none; }
+a.tile:hover, a.tile:focus-visible { border-color:var(--accent); box-shadow:var(--glow), var(--shadow); }
+.tile .label { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.05em; }
+.tile .stat { font-size:30px; font-weight:700; line-height:1.15; font-variant-numeric:tabular-nums; text-shadow:var(--glow); }
+.tile .sub { color:var(--muted); font-size:13px; margin-top:2px; }
+.chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.chip { display:inline-block; padding:1px 9px; border-radius:999px; border:1px solid var(--line); background:var(--surface-2); color:var(--fg); font-size:12px; text-decoration:none; }
+a.chip:hover { border-color:var(--accent); }
+.cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:14px; }
+.card.view { display:block; color:var(--fg); text-decoration:none; }
+a.card.view:hover, a.card.view:focus-visible { border-color:var(--accent); box-shadow:var(--glow), var(--shadow); }
+.card.view h3 { margin:0 0 4px; font-size:15px; }
+.dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--muted); margin-right:6px; }
+.dot.up { background:var(--ok); } .dot.down { background:var(--err); }
+.back { display:inline-block; margin-bottom:12px; }
+.kv { display:grid; grid-template-columns:max-content 1fr; gap:4px 16px; margin:8px 0 16px; }
+.kv dt { color:var(--muted); } .kv dd { margin:0; overflow-wrap:anywhere; }
+.fieldblock { margin-top:18px; }
+.frame { width:100%; height:calc(100vh - 150px); min-height:480px; border:1px solid var(--line); border-radius:var(--radius); background:var(--surface); }
+.warnflag { color:var(--warn); font-weight:650; }
