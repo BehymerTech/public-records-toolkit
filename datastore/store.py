@@ -27,6 +27,14 @@ def _migrate(con):
                    ("next_step", "TEXT NOT NULL DEFAULT ''"), ("last_contact", "TEXT"), ("closed_date", "TEXT"), ("portal_ref", "TEXT NOT NULL DEFAULT ''")):
         if acols and c not in acols:
             con.execute(f"ALTER TABLE actions ADD COLUMN {c} {ddl}")
+    lcols = {r[1] for r in con.execute("PRAGMA table_info(links)")}
+    if "confidence" in lcols:                      # links first stored a confidence; they now carry a documented status, a basis and source pages
+        for c, ddl in (("status", "TEXT NOT NULL DEFAULT 'unverified'"), ("basis", "TEXT NOT NULL DEFAULT ''"), ("urls", "TEXT NOT NULL DEFAULT ''")):
+            if c not in lcols:
+                con.execute(f"ALTER TABLE links ADD COLUMN {c} {ddl}")
+        con.execute("UPDATE links SET status=CASE confidence WHEN 'high' THEN 'confirmed' WHEN 'medium' THEN 'self_reported' ELSE 'unverified' END")
+        con.execute("UPDATE links SET basis=note WHERE basis='' AND note!=''")
+        con.execute("ALTER TABLE links DROP COLUMN confidence")
     fresh_fts = con.execute("SELECT 1 FROM sqlite_master WHERE name='evidence_fts'").fetchone() is None
     con.execute("CREATE VIRTUAL TABLE IF NOT EXISTS evidence_fts USING fts5(text_md, content='evidence_files', tokenize='unicode61 remove_diacritics 2')")
     # aliases made by an earlier version of join were stored as facts; they now live in entity_aliases

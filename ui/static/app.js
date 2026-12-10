@@ -128,7 +128,7 @@ async function main() {
     root.replaceChildren(h("p", { class: "small" }, "Loading…"));
     try {
       const mod = await import(page.module);
-      root.replaceChildren();
+      root.replaceChildren(); root.className = "";
       await mod.render(root, api, arg ? decodeURIComponent(arg) : "");
     } catch (e) {
       root.replaceChildren(h("p", { class: "msg err" }, "Could not load this page: " + e.message));
