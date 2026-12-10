@@ -100,7 +100,7 @@ flowchart TD
 | `datastore/` | SQLite schema (`schema.sql`), helpers (`store.py`: IDs, identity matching, facts, board notes), `ingest.py` (case folder to database, manifest verification), `layout.py` (where evidence lives: `evidence/items` or the older `investigation/evidence/items`), and `actions.py` (Markdown tracker import into the actions table, status guessing, manual confirmation) |
 | `runner/` | `run.py` (the connector runner: gates restricted connectors, validates output, writes evidence folders, loads facts and board notes; `--config` runs a saved instance), `connector.py` (loads and validates `connector.yaml`), and `config.py` (discovers connectors, validates inputs, saves and loads instance configs) |
 | `connectors/` | Jurisdiction connectors, one folder each with a `connector.yaml` and a `fetch` entry point. Shipped: `educator-core` (Ohio licensure profile), `diligent-community` (public meeting schedule and document list: which meetings exist, what is posted, whether minutes are up) and `boarddocs` (meeting list plus detailed agenda text saved as searchable evidence; no vote parsing yet), each with a synthetic offline fixture and each checked once against a live public portal. `_template/` is the starting point |
-| `ui/` | The light web UI: `server.py` (stdlib server, all addresses, host and origin checks), `jobs.py` (background connector runs), `api/connectors.py` (list connectors, view and save configs), `api/runs.py` (Run button), `api/actions.py` (list, confirm statuses), `api/board_notes.py` (votes, events, notes), `api/_db.py` (shared datastore access), `static/` (shell `index.html`, `app.js` router, `theme.js` picker, `theme-init.js` no-flash loader, `themes.css` palettes, `themes.json`, `style.css` layout, `pages.json`, `pages/connectors.js`, `pages/actions.js`, `pages/board-notes.js`) |
+| `ui/` | The light web UI: `server.py` (stdlib server, all addresses, host and origin checks), `jobs.py` (background connector runs), `api/connectors.py` (list connectors, view and save configs), `api/runs.py` (Run button), `api/actions.py` (list, confirm statuses), `api/board_notes.py` (votes, events, notes), `api/dashboard.py` (totals), `api/people.py` (entities and their facts), `api/evidence.py` (items, text, originals), `api/views.py` (the configured dashboards), `responses.py` (non-JSON replies), `api/_db.py` (shared datastore access), `static/` (shell `index.html`, `app.js` router, `theme.js` picker, `theme-init.js` no-flash loader, `themes.css` palettes, `themes.json`, `style.css` layout, `pages.json`, `pages/dashboard.js`, `pages/people.js`, `pages/evidence.js`, `pages/view.js` (embedded dashboards), `pages/connectors.js`, `pages/actions.js`, `pages/board-notes.js`) |
 | `packaging/` | `systemd/`: the system unit template `public-records-toolkit-ui.service.in`, the per-user template `public-records-toolkit-ui.user.service.in`, and `install.sh` |
 | `docs/` | `screenshots/` (UI images for this README) and contracts: `contracts/evidence-item.md` (folder format) and `contracts/connector.md` (connector YAML, draft) |
 | `examples/` | `sample-case/`: a fully synthetic case (invented names, `ZZ` IDs, `example.org` URLs) used by the tests |
@@ -111,11 +111,18 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-  B["Browser (any device on the network)<br/>ui/static: app.js router, pages:<br/>Connectors, Actions, Board notes"] -->|JSON over HTTP| S["ui/server.py<br/>all addresses, port 8770"]
+  B["Browser (any device on the network)<br/>ui/static: app.js router, pages:<br/>Dashboard, People, Evidence, Actions,<br/>Board notes, Connectors, embedded views"] -->|JSON over HTTP| S["ui/server.py<br/>all addresses, port 8770"]
   S --> AC[ui/api/connectors.py]
   S --> AR[ui/api/runs.py]
   S --> AA[ui/api/actions.py]
   S --> AN[ui/api/board_notes.py]
+  S --> AD["ui/api/dashboard.py, people.py, evidence.py"]
+  S --> AV[ui/api/views.py]
+  AD --> DB
+  AD -->|originals, inside the case folder only| EV
+  AV -->|reads| VY[("case/config/views.yaml")]
+  B -.->|iframe or new tab| X["other dashboards<br/>(Staff Explorer, Datasette, Grafana...)"]
+  VY -.lists.-> X
   AC --> CFG["runner/config.py<br/>discover, validate, save"]
   CFG -->|reads| CY[connectors/**/connector.yaml]
   CFG -->|writes| CF[("case/config/connectors/name.yaml")]
@@ -130,9 +137,23 @@ flowchart LR
 ```
 
 **Pages**
+- **Dashboard**: totals across the datastore (people by type, official-ID coverage, ambiguous-name buckets, facts, actions by status and how many statuses are still guesses, board notes, evidence by tier), each linking to its page, plus a card for every page and every configured view. Cards for other dashboards show whether the address answers.
+- **People**: people, businesses and addresses; search by name, alias or official ID; filter to people with an ID, without one, or in an ambiguous-name bucket. Opening one shows every fact grouped by field with date, source evidence, tier and how it was matched, what refers to it, and its actions and board notes. Evidence IDs everywhere link to the Evidence page.
+- **Evidence**: search items by ID, title, source or summary, optionally inside file text; open one for its summary, files with hashes, a text preview, the original (captured web pages are shown as plain text in a sandbox, never run) and what cites it. Files outside the case folder are refused.
 - **Connectors**: pick a connector, fill its declared inputs, and save them as `config/connectors/<name>.yaml` in the case workspace (or reopen one: `#connectors/<config name>`). For a saved config the **Run now** button starts a background run, polls until it finishes, and shows the evidence ID and counts plus recent runs. Restricted connectors need a ticked acceptance box, and the server enforces it too. Secrets are never stored in configs. Runs are serialized (evidence IDs are allocated one at a time); a second run of the same config is refused while one is queued or running.
 - **Actions**: records requests, outreach, drafts and follow-ups, filtered by status, kind or text. Statuses are guesses from the tracker wording and are labeled as such until you change one in the row, which marks it confirmed and keeps it across re-imports.
 - **Board notes**: votes, recorded events and analyst notes. Filter by kind, date range or text, page through, and open a row for its text, mover, seconder and roll call.
+
+**Other dashboards.** List them in `config/views.yaml` in the case workspace and they appear on the Dashboard:
+```yaml
+views:
+  - id: staff-explorer
+    title: Staff Explorer
+    description: Search and chart the case files
+    type: embed                    # embed = shown inside this UI; link = opens in a new tab
+    url: "http://{host}:8765/"     # {host} becomes the name or address you used to reach this UI
+```
+Only `http` and `https` addresses are accepted. Some tools refuse to be embedded; use `type: link` for those. A ready-made dashboard service such as Datasette can be listed the same way, and the toolkit does not depend on it.
 
 The UI is a stdlib server plus plain ES modules: no framework, no build step. A page is one file in `ui/static/pages/` listed in `pages.json`; an API is one module in `ui/api/` with `register(routes, ctx)`.
 

@@ -1,17 +1,43 @@
 [
-  {
-    "id": "connectors",
-    "title": "Connectors",
-    "module": "/pages/connectors.js"
-  },
-  {
-    "id": "actions",
-    "title": "Actions",
-    "module": "/pages/actions.js"
-  },
-  {
-    "id": "board-notes",
-    "title": "Board notes",
-    "module": "/pages/board-notes.js"
-  }
+ {
+  "id": "dashboard",
+  "title": "Dashboard",
+  "module": "/pages/dashboard.js"
+ },
+ {
+  "id": "people",
+  "title": "People",
+  "module": "/pages/people.js",
+  "description": "People, businesses and addresses with every fact and its source."
+ },
+ {
+  "id": "evidence",
+  "title": "Evidence",
+  "module": "/pages/evidence.js",
+  "description": "Evidence items: search, read the text, open the originals, see what cites them."
+ },
+ {
+  "id": "actions",
+  "title": "Actions",
+  "module": "/pages/actions.js",
+  "description": "Records requests, outreach, drafts and follow-ups; confirm statuses."
+ },
+ {
+  "id": "board-notes",
+  "title": "Board notes",
+  "module": "/pages/board-notes.js",
+  "description": "Votes, meeting events and notes with roll calls."
+ },
+ {
+  "id": "connectors",
+  "title": "Connectors",
+  "module": "/pages/connectors.js",
+  "description": "Configure and run data collectors."
+ },
+ {
+  "id": "view",
+  "title": "View",
+  "module": "/pages/view.js",
+  "nav": false
+ }
 ]

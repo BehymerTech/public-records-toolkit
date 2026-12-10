@@ -11,6 +11,19 @@ export function h(tag, attrs = {}, ...kids) {
   return el;
 }
 
+// Turn EV-NNNN mentions in text into links to the Evidence page. Returns an array of nodes/strings for h().
+export function evLinks(text) {
+  return String(text ?? "").split(/(EV-\d{4})/).map((part) => /^EV-\d{4}$/.test(part) ? h("a", { href: "#evidence/" + part }, part) : part);
+}
+
+export function pager(host, state, total, size, reload) {
+  const prev = h("button", { class: "secondary", disabled: state.offset === 0 }, "Previous");
+  const next = h("button", { class: "secondary", disabled: state.offset + size >= total }, "Next");
+  prev.addEventListener("click", () => { state.offset = Math.max(0, state.offset - size); reload(); });
+  next.addEventListener("click", () => { state.offset += size; reload(); });
+  host.replaceChildren(prev, next, total ? `${state.offset + 1}-${Math.min(state.offset + size, total)} of ${total}` : "");
+}
+
 export function qs(params) {
   const u = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v !== "" && v != null) u.set(k, v);
@@ -43,7 +56,7 @@ async function main() {
   async function show() {
     const [id, arg] = (location.hash.slice(1) || pages[0].id).split("/");
     const page = pages.find((p) => p.id === id) || pages[0];
-    nav.replaceChildren(...pages.map((p) => h("a", { href: "#" + p.id, "aria-current": p.id === page.id ? "page" : false }, p.title)));
+    nav.replaceChildren(...pages.filter((p) => p.nav !== false).map((p) => h("a", { href: "#" + p.id, "aria-current": p.id === page.id ? "page" : false }, p.title)));
     root.replaceChildren(h("p", { class: "small" }, "Loading…"));
     try {
       const mod = await import(page.module);

@@ -1,0 +1,136 @@
+import http.client, json, shutil, sqlite3, sys, tempfile, threading, unittest, uuid
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from datastore import actions, ingest, store
+from ui import server
+
+class Base(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        cls.case = cls.tmp / "case"
+        shutil.copytree(ROOT / "examples" / "sample-case", cls.case)
+        # a captured web page (must never be served as HTML) and an outside-the-case path in the database
+        page = cls.case / "evidence" / "items" / "EV-0001-board-roster" / "originals" / "page.html"
+        page.write_text("<script>alert(1)</script><p>captured</p>")
+        cls.db = cls.case / "datastore" / "case.db"
+        ingest.build(cls.case, cls.db)
+        con = store.connect(cls.db)
+        actions.import_tracker(con, cls.case / "tracker.md", "tracker.md")
+        store.upsert_board_note(con, "t", "vote:1", "vote", "2025-03-12", "Repair", "Motion", "", "4A", "Passed", (3, 2, 0, 0), "", "EV-0002", "", "T1")
+        cls.evil = str(uuid.uuid4())
+        con.execute("INSERT INTO evidence_files(id,ev_id,path,role,ext,size_bytes,sha256) VALUES (?,?,?,?,?,?,?)",
+                    (cls.evil, "EV-0001", "../../../../etc/hostname", "original", "", 1, ""))
+        con.commit(); con.close()
+        (cls.case / "config").mkdir()
+        (cls.case / "config" / "views.yaml").write_text("""views:
+  - {id: explorer, title: Explorer, description: d, type: embed, url: "http://{host}:8765/"}
+  - {id: docs, title: Docs, type: link, url: "https://example.org/"}
+  - {id: bad-scheme, title: X, type: embed, url: "javascript:alert(1)"}
+  - {id: "Bad Id", title: X, type: embed, url: "http://x/"}
+  - {id: bad-type, title: X, type: iframe, url: "http://x/"}
+""")
+        cls.srv = server.make_server(cls.case, host="127.0.0.1", port=0)
+        cls.port = cls.srv.server_address[1]
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown(); cls.srv.server_close(); shutil.rmtree(cls.tmp)
+    def raw(self, path):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        c.request("GET", path, headers={"Host": f"127.0.0.1:{self.port}"})
+        r = c.getresponse(); body = r.read(); h = dict(r.getheaders()); c.close()
+        return r.status, h, body
+    def get(self, path):
+        s, h, b = self.raw(path)
+        return s, json.loads(b)
+    def q(self, sql, *a):
+        con = sqlite3.connect(self.db)
+        try: return con.execute(sql, a).fetchall()
+        finally: con.close()
+
+class Dashboard(Base):
+    def test_counts_match_the_database(self):
+        s, d = self.get("/api/dashboard")
+        self.assertEqual(s, 200)
+        self.assertEqual(d["entities"], dict(self.q("SELECT type, COUNT(*) FROM entities GROUP BY type")))
+        self.assertEqual(d["facts"], self.q("SELECT COUNT(*) FROM facts")[0][0])
+        self.assertEqual(d["evidence"], 3)
+        self.assertEqual(d["evidence_by_tier"], {"T1": 2, "T2": 1})
+        self.assertEqual(d["board_notes"], {"vote": 1})
+        self.assertEqual(d["actions_unconfirmed"], self.q("SELECT COUNT(*) FROM actions WHERE status_basis='heuristic'")[0][0])
+
+class People(Base):
+    def test_search_filters_and_detail(self):
+        s, d = self.get("/api/people?q=Doe")
+        self.assertEqual((s, d["total"]), (200, 2))                       # same name, two separate people
+        self.assertEqual({r["state_id"] for r in d["rows"]}, {"ZZ0000001", "ZZ0000002"})
+        self.assertEqual(self.get("/api/people?q=ZZ0000003")[1]["total"], 1)          # search by state ID
+        self.assertEqual(self.get("/api/people?type=Business")[1]["total"], 3)
+        self.assertEqual(self.get("/api/people?flag=state_id")[1]["total"], 4)
+        self.assertEqual(self.get("/api/people?flag=no_id")[1]["total"], 0)   # every sample person ended up with an ID (name-only rows attach to them)
+        self.assertEqual(self.get("/api/people?q=%25")[1]["total"], 0)
+        poe = next(r for r in self.get("/api/people?q=Poe")[1]["rows"])
+        det = self.get(f"/api/people/{poe['id']}")[1]
+        self.assertEqual(det["facts"]["state_id"]["rows"][0]["value"], "ZZ0000009")
+        self.assertIn("role", det["facts"])
+        self.assertEqual(self.get("/api/people/00000000-0000-0000-0000-000000000000")[0], 404)
+
+    def test_business_detail_lists_its_actions(self):
+        b = self.get("/api/people?q=Riverbend")[1]["rows"][0]
+        det = self.get(f"/api/people/{b['id']}")[1]
+        self.assertTrue(det["actions"])
+
+class Evidence(Base):
+    def test_list_search_tiers(self):
+        s, d = self.get("/api/evidence")
+        self.assertEqual((d["total"], d["tiers"]), (3, {"T1": 2, "T2": 1}))
+        self.assertEqual(d["rows"][0]["ev_id"], "EV-0003")                 # newest first
+        self.assertEqual([r["ev_id"] for r in self.get("/api/evidence?q=pump")[1]["rows"]], ["EV-0003", "EV-0002"])
+        self.assertEqual([r["ev_id"] for r in self.get("/api/evidence?q=contract")[1]["rows"]], ["EV-0003"])
+        self.assertEqual(self.get("/api/evidence?tier=T2")[1]["total"], 1)
+        self.assertEqual(self.get("/api/evidence?q=Yes%203")[1]["total"], 0)              # only in file text
+        self.assertEqual([r["ev_id"] for r in self.get("/api/evidence?q=Yes%203&text=1")[1]["rows"]], ["EV-0002"])
+
+    def test_detail_files_and_citations(self):
+        s, d = self.get("/api/evidence/EV-0002")
+        self.assertEqual(s, 200)
+        self.assertEqual({f["role"] for f in d["files"]}, {"content", "metadata", "original", "text"})
+        self.assertTrue(any(a["ref"] == "1" for a in d["cited_by"]["actions"]))
+        self.assertEqual(len(d["cited_by"]["board_notes"]), 1)
+        self.assertEqual(self.get("/api/evidence/EV-9999")[0], 404)
+        self.assertEqual(self.raw("/api/evidence/EV-12")[0], 404)
+
+    def test_text_and_raw(self):
+        d = self.get("/api/evidence/EV-0002")[1]
+        txt = next(f for f in d["files"] if f["role"] == "text")
+        s, t = self.get(f"/api/evidence/EV-0002/files/{txt['id']}/text")
+        self.assertIn("Yes 3", t["text"])
+        s, h, b = self.raw(f"/api/evidence/EV-0002/files/{txt['id']}/raw")
+        self.assertEqual((s, b.strip()[:7]), (200, b"Minutes"))
+
+    def test_html_is_served_as_text_with_sandbox_and_traversal_is_refused(self):
+        page = next(f for f in self.get("/api/evidence/EV-0001")[1]["files"] if f["path"].endswith("page.html"))
+        s, h, b = self.raw(f"/api/evidence/EV-0001/files/{page['id']}/raw")
+        self.assertEqual(s, 200)
+        self.assertTrue(h["Content-Type"].startswith("text/plain"))
+        self.assertEqual(h["Content-Security-Policy"], "sandbox")
+        self.assertEqual(h["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(self.raw(f"/api/evidence/EV-0001/files/{self.evil}/raw")[0], 404)   # path escapes the case folder
+        self.assertEqual(self.raw(f"/api/evidence/EV-0002/files/{self.evil}/raw")[0], 404)   # wrong evidence item
+
+class Views(Base):
+    def test_only_valid_views_are_listed(self):
+        s, v = self.get("/api/views")
+        self.assertEqual([x["id"] for x in v], ["explorer", "docs"])
+        self.assertEqual(v[0]["url"], "http://{host}:8765/")
+
+    def test_index_allows_framing_and_nothing_else_external(self):
+        s, h, b = self.raw("/")
+        self.assertIn("frame-src http: https:", h["Content-Security-Policy"])
+        self.assertIn("connect-src 'self' http: https:", h["Content-Security-Policy"])      # the Dashboard probes whether other views answer
+        self.assertIn("default-src 'self'", h["Content-Security-Policy"])
+
+if __name__ == "__main__":
+    unittest.main()

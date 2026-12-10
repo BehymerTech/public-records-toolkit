@@ -1,5 +1,5 @@
 // Board notes page: votes, recorded events and analyst notes. Filter, page, and open a row for its text and roll call.
-import { h, qs } from "/app.js";
+import { h, qs, evLinks } from "/app.js";
 
 export async function render(root, api) {
   const f = { kind: "", from: "", to: "", q: "", offset: 0 };
@@ -38,7 +38,7 @@ export async function render(root, api) {
     const tr = h("tr", {},
       h("td", {}, n.meeting_date), h("td", {}, h("span", { class: "badge " + n.kind }, n.kind)), h("td", {}, n.item_ref || ""),
       h("td", { class: "cell-title" }, h("button", { class: "link", "aria-expanded": false }, n.title || "(untitled)")),
-      h("td", {}, n.result || ""), h("td", { class: "num" }, counts(n)), h("td", {}, n.source_evidence || ""));
+      h("td", {}, n.result || ""), h("td", { class: "num" }, counts(n)), h("td", {}, evLinks(n.source_evidence)));
     const btn = tr.querySelector("button");
     let open = null;
     btn.addEventListener("click", async () => {

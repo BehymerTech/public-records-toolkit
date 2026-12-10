@@ -1,0 +1,112 @@
+"""API for the Evidence page: list and search evidence items, open one with its files and what cites it, preview text, serve originals."""
+import mimetypes
+from ui.responses import Raw
+from . import _db
+
+def tier_of(col):
+    """Normalize the free-text tier column to T1..T4 or 'untiered'."""
+    return f"CASE WHEN {col} GLOB 'T[0-9]*' THEN substr({col},1,2) ELSE 'untiered' END"
+
+MAX_RAW = 50 * 1024 * 1024
+MAX_TEXT = 200 * 1024
+# Captured pages can contain scripts; never let the browser run them from this origin.
+AS_TEXT = {".html", ".htm", ".svg", ".xml", ".js", ".mjs", ".css", ".xhtml"}
+INLINE = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".txt", ".md", ".csv", ".json", ".mp4", ".mp3", ".wav", ".vtt"}
+
+def register(routes, ctx):
+    def listing(ctx, m, body, q=None):
+        q = q or {}
+        con = _db.ro(ctx)
+        if con is None:
+            return 200, {"datastore": False, "rows": [], "total": 0, "tiers": {}}
+        try:
+            where, args = [], []
+            if q.get("tier"):
+                where.append(f"({tier_of('e.tier')})=?"); args.append(q["tier"])
+            if q.get("q"):
+                like = _db.like(q["q"])
+                parts = ["e.ev_id LIKE ? ESCAPE '\\'", "e.title LIKE ? ESCAPE '\\'", "e.slug LIKE ? ESCAPE '\\'", "e.source_location LIKE ? ESCAPE '\\'", "e.content_md LIKE ? ESCAPE '\\'"]
+                args += [like] * 5
+                if q.get("text") == "1":
+                    parts.append("EXISTS (SELECT 1 FROM evidence_files t WHERE t.ev_id=e.ev_id AND t.text_md LIKE ? ESCAPE '\\')")
+                    args.append(like)
+                where.append("(" + " OR ".join(parts) + ")")
+            w = "WHERE " + " AND ".join(where) if where else ""
+            total = con.execute(f"SELECT COUNT(*) FROM evidence e {w}", args).fetchone()[0]
+            limit, offset = _db.intval(q.get("limit"), 50, 1, 200), _db.intval(q.get("offset"), 0, 0, 10**9)
+            rows = [dict(r) for r in con.execute(
+                f"""SELECT e.ev_id, e.title, e.type, ({tier_of('e.tier')}) AS tier, e.tier AS tier_text, e.collected, e.source_location, e.status,
+                           (SELECT COUNT(*) FROM evidence_files f WHERE f.ev_id=e.ev_id) AS file_count
+                    FROM evidence e {w} ORDER BY e.ev_id DESC LIMIT ? OFFSET ?""", args + [limit, offset])]
+            tiers = {k: v for k, v in con.execute(f"SELECT {tier_of('tier')} t, COUNT(*) FROM evidence GROUP BY t ORDER BY t")}
+            return 200, {"datastore": True, "rows": rows, "total": total, "limit": limit, "offset": offset, "tiers": tiers}
+        finally:
+            con.close()
+
+    def cited(con, ev_id):
+        pat = f"%{ev_id}%"
+        def hits(sql, *a):
+            return [dict(r) for r in con.execute(sql, a)]
+        return {
+            "entities": hits("SELECT id, type, name FROM entities WHERE source_evidence LIKE ? ORDER BY name LIMIT 30", pat),
+            "fact_count": con.execute("SELECT COUNT(*) FROM facts WHERE source_evidence LIKE ?", (pat,)).fetchone()[0],
+            "actions": hits("SELECT id, ref, title, status FROM actions WHERE source_evidence LIKE ? ORDER BY ref LIMIT 30", pat),
+            "board_notes": hits("SELECT id, kind, meeting_date, title FROM board_notes WHERE source_evidence LIKE ? ORDER BY meeting_date DESC LIMIT 30", pat),
+        }
+
+    def detail(ctx, m, body, q=None):
+        con = _db.ro(ctx)
+        if con is None:
+            return 404, {"error": "no datastore"}
+        try:
+            e = con.execute("SELECT * FROM evidence WHERE ev_id=?", (m.group(1),)).fetchone()
+            if e is None:
+                return 404, {"error": "no such evidence item"}
+            files = [dict(r) for r in con.execute(
+                "SELECT id, path, role, ext, size_bytes, sha256, text_of, (text_md IS NOT NULL) AS has_text FROM evidence_files WHERE ev_id=? ORDER BY role, path", (e["ev_id"],))]
+            d = dict(e)
+            return 200, {"evidence": d, "files": files, "cited_by": cited(con, e["ev_id"])}
+        finally:
+            con.close()
+
+    def file_row(con, ev, fid):
+        return con.execute("SELECT * FROM evidence_files WHERE id=? AND ev_id=?", (fid, ev)).fetchone()
+
+    def text(ctx, m, body, q=None):
+        con = _db.ro(ctx)
+        if con is None:
+            return 404, {"error": "no datastore"}
+        try:
+            r = file_row(con, m.group(1), m.group(2))
+            if r is None or r["text_md"] is None:
+                return 404, {"error": "no stored text for this file"}
+            t = r["text_md"]
+            return 200, {"path": r["path"], "text": t[:MAX_TEXT], "truncated": len(t) > MAX_TEXT, "chars": len(t)}
+        finally:
+            con.close()
+
+    def raw(ctx, m, body, q=None):
+        con = _db.ro(ctx)
+        if con is None:
+            return 404, {"error": "no datastore"}
+        try:
+            r = file_row(con, m.group(1), m.group(2))
+        finally:
+            con.close()
+        if r is None:
+            return 404, {"error": "no such file"}
+        root = ctx.case_dir.resolve()
+        p = (ctx.case_dir / r["path"]).resolve()
+        if root not in p.parents or not p.is_file():          # the database path must stay inside the case folder
+            return 404, {"error": "file not available"}
+        if p.stat().st_size > MAX_RAW:
+            return 413, {"error": f"file is {p.stat().st_size // 1048576} MB; open it from the case folder instead"}
+        ext = p.suffix.lower()
+        ctype = "text/plain; charset=utf-8" if ext in AS_TEXT else (mimetypes.guess_type(p.name)[0] or "application/octet-stream")
+        disp = "inline" if (ext in INLINE or ext in AS_TEXT) else "attachment"
+        return 200, Raw(p.read_bytes(), ctype, {"Content-Disposition": f'{disp}; filename="{p.name}"', "Content-Security-Policy": "sandbox"})
+
+    routes.add("GET", r"/api/evidence", listing)
+    routes.add("GET", r"/api/evidence/(EV-\d{4})", detail)
+    routes.add("GET", r"/api/evidence/(EV-\d{4})/files/([0-9a-f-]{36})/text", text)
+    routes.add("GET", r"/api/evidence/(EV-\d{4})/files/([0-9a-f-]{36})/raw", raw)

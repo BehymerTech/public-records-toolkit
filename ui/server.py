@@ -16,6 +16,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from .responses import Raw
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 STATIC = HERE / "static"
@@ -76,15 +78,18 @@ def make_handler(ctx, routes):
         server_version = "prt-ui"
         def log_message(self, *a):
             pass
-        def _send(self, code, data, ctype="application/json"):
+        def _send(self, code, data, ctype="application/json", headers=None):
             body = data if isinstance(data, bytes) else json.dumps(data).encode()
             self.send_response(code)
+            for k, v in (headers or {}).items():
+                self.send_header(k, v)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cache-Control", "no-store")
             if ctype.startswith("text/html"):
-                self.send_header("Content-Security-Policy", "default-src 'self'")
+                # our own scripts and styles only; embedded views (iframes) may be any http(s) page listed in config/views.yaml
+                self.send_header("Content-Security-Policy", "default-src 'self'; frame-src http: https:; connect-src 'self' http: https:")
             self.end_headers()
             self.wfile.write(body)
         def _host_ok(self):
@@ -118,6 +123,8 @@ def make_handler(ctx, routes):
                     code, obj = fn(ctx, mt, body, query)
                 except Exception as e:  # keep the server up; report the error text only
                     return self._send(500, {"error": f"{type(e).__name__}: {e}"})
+                if isinstance(obj, Raw):
+                    return self._send(code, obj.data, obj.ctype, obj.headers)
                 return self._send(code, obj)
             if method != "GET":
                 return self._send(405, {"error": "method not allowed"})

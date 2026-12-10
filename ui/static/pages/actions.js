@@ -1,16 +1,16 @@
 // Actions page: records requests, outreach, drafts and follow-ups. Statuses are guesses until a person confirms them.
-import { h, qs } from "/app.js";
+import { h, qs, evLinks } from "/app.js";
 
 const STATUSES = ["new", "pending", "complete"];
 const KINDS = { records_request: "Records request", outreach: "Outreach", draft: "Draft", follow_up: "Follow-up" };
 
-export async function render(root, api) {
-  const f = { status: "", kind: "", q: "" };
+export async function render(root, api, arg = "") {
+  const f = { status: STATUSES.includes(arg) ? arg : "", kind: "", q: "" };
   const summary = h("p", { class: "small", role: "status" });
   const body = h("tbody");
   let timer;
 
-  const status = h("select", { id: "f-status", "aria-label": "Status" }, [h("option", { value: "" }, "Any"), ...STATUSES.map((s) => h("option", { value: s }, s))]);
+  const status = h("select", { id: "f-status", "aria-label": "Status" }, [h("option", { value: "" }, "Any"), ...STATUSES.map((s) => h("option", { value: s, selected: s === f.status }, s))]);
   const kind = h("select", { id: "f-kind", "aria-label": "Kind" }, [h("option", { value: "" }, "Any"), ...Object.entries(KINDS).map(([k, v]) => h("option", { value: k }, v))]);
   const search = h("input", { id: "f-q", type: "search", placeholder: "title, ref, recipient", autocomplete: "off" });
   status.addEventListener("change", () => { f.status = status.value; load(); });
@@ -42,7 +42,7 @@ export async function render(root, api) {
       h("td", { class: "cell-title" }, a.title, a.status_text ? h("div", { class: "small" }, a.status_text) : ""),
       h("td", {}, a.to_name || ""), h("td", {}, a.sent_date || ""),
       h("td", {}, h("span", { class: "badge " + a.status }, a.status), " ", sel, note),
-      h("td", {}, a.source_evidence || ""));
+      h("td", {}, evLinks(a.source_evidence)));
   }
 
   async function load(redraw = true) {
