@@ -1,5 +1,6 @@
 // Evidence page: search items (optionally inside file text), open one for its summary, files and citations.
 import { h, qs, evLinks, pager, sortHead, commentsPanel } from "/app.js";
+import { preview as filePreview, canPreview } from "/preview.js";
 
 const PAGE = 50;
 const size = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : b > 1024 ? Math.round(b / 1024) + " KB" : b + " B");
@@ -38,7 +39,7 @@ async function detail(root, api, id) {
   const d = await api.get("/api/evidence/" + id);
   const e = d.evidence, c = d.cited_by;
   const preview = h("pre", { hidden: true });
-  const previewTitle = h("div", { class: "small" });
+  const previewTitle = h("div", { class: "small" }), viewer = h("div", {});
   const src = /^https?:\/\//.test(e.source_location) ? h("a", { href: e.source_location, target: "_blank", rel: "noopener noreferrer" }, e.source_location) : e.source_location;
   root.replaceChildren(h("a", { class: "back", href: "#evidence" }, "← Evidence"), h("h2", {}, e.title.startsWith(e.ev_id) ? e.title : `${e.ev_id}: ${e.title}`),
     h("dl", { class: "kv" }, h("dt", {}, "Tier"), h("dd", {}, e.tier || "unrated"), h("dt", {}, "Type"), h("dd", {}, e.type), h("dt", {}, "Collected"), h("dd", {}, e.collected),
@@ -53,14 +54,19 @@ async function detail(root, api, id) {
         b.addEventListener("click", async () => {
           const t = await api.get(`/api/evidence/${id}/files/${fl.id}/text`);
           previewTitle.textContent = fl.path + (t.truncated ? ` (first ${Math.round(t.text.length / 1024)} KB of ${t.chars.toLocaleString()} characters)` : "");
-          preview.textContent = t.text; preview.hidden = false; preview.scrollIntoView({ block: "nearest" });
+          viewer.replaceChildren(); preview.textContent = t.text; preview.hidden = false; preview.scrollIntoView({ block: "nearest" });
         });
         acts.append(b, " ");
+      }
+      if (canPreview(fl.path)) {
+        const pv = h("button", { class: "link" }, "preview");
+        pv.addEventListener("click", () => { previewTitle.textContent = fl.path; viewer.replaceChildren(filePreview(`/api/evidence/${id}/files/${fl.id}/raw`, fl.path)); preview.hidden = true; viewer.scrollIntoView({ block: "nearest" }); });
+        acts.append(pv, " ");
       }
       acts.append(h("a", { href: `/api/evidence/${id}/files/${fl.id}/raw`, target: "_blank", rel: "noopener" }, "open"));
       return h("tr", {}, h("td", { class: "cell-title" }, fl.path.split("/").slice(-2).join("/")), h("td", {}, fl.role), h("td", { class: "num" }, size(fl.size_bytes)), h("td", { class: "small" }, (fl.sha256 || "").slice(0, 12)), acts);
     })))),
-    previewTitle, preview);
+    previewTitle, viewer, preview);
   const list = (title, rows, row) => rows.length ? [h("h2", { class: "gap" }, title), h("ul", { class: "runs" }, rows.map(row))] : [];
   root.append(h("h2", { class: "gap" }, "Cited by"),
     h("p", { class: "small" }, `${c.fact_count} fact${c.fact_count === 1 ? "" : "s"} cite this item.`),

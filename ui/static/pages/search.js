@@ -1,5 +1,6 @@
 // Search page: full-text search with highlighted snippets over every configured index.
 import { h, qs, pager } from "/app.js";
+import { preview as filePreview, canPreview } from "/preview.js";
 
 const PAGE = 25;
 
@@ -38,15 +39,18 @@ async function browse(root, api, rel) {
     } catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
   });
   const full = (name) => (d.path ? d.path + "/" : "") + name;
+  const viewer = h("div", { class: "viewer" });
   const rows = d.entries.map((e) => {
     const p = full(e.name), box = h("input", { type: "checkbox", "aria-label": "Select " + e.name });
     box.addEventListener("change", () => { if (box.checked) picked.add(p); else picked.delete(p); upd(); });
     const link = e.dir ? h("a", { href: "#search/~files/" + p.split("/").map(encodeURIComponent).join("/") }, "📁 " + e.name) : h("a", { href: "/api/files/raw" + qs({ path: p }), target: "_blank", rel: "noopener" }, e.name);
-    return h("tr", {}, h("td", {}, box), h("td", { class: "cell-title" }, link), h("td", { class: "num" }, e.dir ? "" : bytes(e.size)), h("td", {}, e.modified));
+    const pv = !e.dir && canPreview(e.name) ? h("button", { class: "link", "aria-label": "Preview " + e.name }, "preview") : "";
+    if (pv) pv.addEventListener("click", () => { viewer.replaceChildren(h("div", { class: "small" }, p), filePreview("/api/files/raw" + qs({ path: p }), e.name)); viewer.scrollIntoView({ block: "nearest" }); });
+    return h("tr", {}, h("td", {}, box), h("td", { class: "cell-title" }, link, " ", pv), h("td", { class: "num" }, e.dir ? "" : bytes(e.size)), h("td", {}, e.modified));
   });
   const all = h("input", { type: "checkbox", "aria-label": "Select all" });
   all.addEventListener("change", () => { root.querySelectorAll("tbody input[type=checkbox]").forEach((b, i) => { b.checked = all.checked; const p = full(d.entries[i].name); if (all.checked) picked.add(p); else picked.delete(p); }); upd(); });
-  root.append(crumbs, d.parent !== null && d.path ? h("p", {}, h("a", { href: "#search/~files" + (d.parent ? "/" + d.parent.split("/").map(encodeURIComponent).join("/") : "") }, "← up")) : "",
+  root.append(viewer, crumbs, d.parent !== null && d.path ? h("p", {}, h("a", { href: "#search/~files" + (d.parent ? "/" + d.parent.split("/").map(encodeURIComponent).join("/") : "") }, "← up")) : "",
     h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, all), h("th", {}, "Name"), h("th", {}, "Size"), h("th", {}, "Modified"))), h("tbody", {}, rows.length ? rows : h("tr", {}, h("td", { colspan: 4, class: "empty" }, "Empty.")))) ),
     d.truncated ? h("p", { class: "small" }, "Only the first 5,000 entries are listed.") : "", zip, msg,
     h("p", { class: "small" }, "Folders and files come from the case's evidence and deliverables. HTML, scripts and other files a browser could run are always downloaded, never opened in the page."));

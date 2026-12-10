@@ -79,9 +79,12 @@ def register(routes, ctx):
         ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
         inline = p.suffix.lower() in INLINE and (q or {}).get("download") != "1"
         name = p.name.replace('"', "")
-        return 200, Raw(p.read_bytes(), ctype if inline else "application/octet-stream",
-                        {"Content-Disposition": f'{"inline" if inline else "attachment"}; filename="{name}"', "X-Content-Type-Options": "nosniff",
-                         "Content-Security-Policy": "default-src 'none'; sandbox", "Cache-Control": "private, max-age=300"})
+        data = p.read_bytes()
+        hdr = {"Content-Disposition": f'{"inline" if inline else "attachment"}; filename="{name}"', "X-Content-Type-Options": "nosniff",
+               "Content-Security-Policy": "default-src 'none'; sandbox", "Cache-Control": "private, max-age=300"}
+        if (q or {}).get("preview") == "1" and p.suffix.lower() == ".pdf" and inline and data[:5] == b"%PDF-":
+            del hdr["Content-Security-Policy"]                      # the browser's PDF viewer will not start in a sandboxed response; only real PDFs get this
+        return 200, Raw(data, ctype if inline else "application/octet-stream", hdr)
 
     def zipped(ctx, m, body, q=None):
         paths = [str(x) for x in ((body or {}).get("paths") or [])][:200]
