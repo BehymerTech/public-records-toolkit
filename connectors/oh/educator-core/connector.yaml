@@ -1,0 +1,21 @@
+id: oh-educator-core
+jurisdiction: US-OH
+title: Ohio educator licensure profile (ODEW CORE public profile)
+tier: T1
+sensitivity: normal
+fetch: python3 fetch.py
+inputs:
+  - {name: state_id, type: string, required: true}
+  - {name: fixture, type: path, required: false, note: "offline JSON in the same shape; used by tests"}
+emits:
+  evidence:
+    type: document
+  facts:
+    - {entity_type: Person, field: birth_date}
+    - {entity_type: Person, field: birth_year}
+    - {entity_type: Person, field: credential}
+    - {entity_type: Person, field: assignment}
+    - {entity_type: Person, field: public_discipline}
+    - {entity_type: Person, field: license_gap}
+rate_limit: 1 req/s
+terms_note: "Public licensure record from the state's public profile page. SSN and contact details are dropped. Birth date is kept for deconfliction of same-name people (never used as an automatic matching key)."

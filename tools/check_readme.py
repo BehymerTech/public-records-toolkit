@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fail if the top-level README has drifted from the repository. Standard library only.
-Checks: every top-level directory, every datastore/tools module and every connector is named in the README,
+Checks: every top-level directory, every datastore/runner/tools module and every connector is named in the README,
 and the README has at least two mermaid diagrams (data flow and data model)."""
 import re, sys
 from pathlib import Path
@@ -11,7 +11,7 @@ missing = []
 for d in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
     if f"`{d.name}/`" not in readme:
         missing.append(f"directory {d.name}/")
-for pattern in ("datastore/*.py", "tools/*.py", "connectors/*/connector.yaml"):
+for pattern in ("datastore/*.py", "runner/*.py", "tools/*.py", "connectors/**/connector.yaml"):
     for p in sorted(root.glob(pattern)):
         if p.name == "__init__.py":
             continue

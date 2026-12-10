@@ -1,22 +1,46 @@
-# Contract: connector (draft v0)
-A connector is a folder `connectors/<jurisdiction>/<name>/` with `connector.yaml` and one entry point.
+# Contract: connector (v0.1)
+A connector is a folder `connectors/<jurisdiction>/<name>/` with `connector.yaml` and an entry point. Requires PyYAML in the runner only.
 
 ```yaml
 id: oh-educator-core
 jurisdiction: US-OH
-title: Ohio educator licensure lookup
+title: Ohio educator licensure profile
 tier: T1                    # source tier of what it fetches
-sensitivity: normal         # normal | restricted (opt-in, legal notice shown)
-inputs:                     # what the caller supplies
-  - {name: name_or_id, type: string}
-fetch: python fetch.py      # prints one JSON document to stdout
+sensitivity: normal         # normal | restricted (needs --accept-restricted; shows terms_note)
+fetch: python3 fetch.py     # run with the connector folder as cwd
+inputs:
+  - {name: state_id, type: string, required: true}
 emits:
-  evidence:                 # becomes an EV item (originals + text + source.json)
-    type: document
-  facts:                    # rows for the datastore
-    - {entity_type: Person, field: license_status}
-    - {entity_type: Person, field: state_id, identifies: true}
+  evidence: {type: document}
+  facts:                    # the ONLY (entity_type, field) pairs the connector may emit
+    - {entity_type: Person, field: credential}
 rate_limit: 1 req/s
-terms_note: "Public record; see state site terms."
+terms_note: "Public record; see the source site's terms."
 ```
-The runner, not the connector, writes evidence folders and datastore rows, so provenance and hashing are uniform. Connectors never write outside their output directory.
+
+## Runtime
+- The runner passes inputs as one JSON object on **stdin** and reads one JSON document from **stdout**. Non-zero exit, invalid JSON or failed validation means nothing is written.
+- The connector never receives the case path. The **runner** assigns the next `EV-NNNN`, writes the evidence folder, hashes every file, writes `manifest.csv`, and loads facts, so provenance is uniform.
+
+## Output document
+```json
+{
+  "evidence": {
+    "title": "...", "type": "document", "tier": "T1", "source_location": "https://...", "collected": "YYYY-MM-DD",
+    "content_md": "# markdown summary",
+    "originals": [{"filename": "profile.json", "text": "..."}],
+    "text": [{"filename": "profile.txt", "text": "..."}]
+  },
+  "facts": [
+    {"entity_type": "Person", "name": "Last, First", "state_id": "optional", "field": "credential",
+     "value": "...", "note": "...", "date": "YYYY-MM-DD", "record_ref": "optional grouping key"}
+  ]
+}
+```
+Each original has exactly one of `text` or `content_b64`. Filenames are plain names (no `/`, no `..`). Person facts go through the identity-matching rules; Business and Address facts match on exact name.
+
+## Rules for connector authors
+- Fetch public records only. Drop SSNs and contact details. Keep birth date (or year) when the source publishes it: it is stored as a `birth_date` / `birth_year` fact to deconflict same-name people, and is never an automatic matching key.
+- Space requests (`rate_limit`) and identify the client honestly.
+- Mark anything sensitive as `restricted` and explain the legal-use limits in `terms_note`.
+- Ship a synthetic offline fixture; tests must not touch the network.

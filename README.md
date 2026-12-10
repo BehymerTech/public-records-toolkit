@@ -15,9 +15,9 @@ flowchart LR
     S4[Records-request replies]
   end
   subgraph Connectors["connectors/"]
-    C1[Connector: fetch]
+    C1[Connector subprocess:<br/>JSON in, JSON out]
   end
-  RUN[Runner<br/>hashes, writes evidence,<br/>emits facts]
+  RUN["runner/run.py<br/>validates output, assigns EV ID,<br/>hashes and writes evidence,<br/>adds facts with provenance"]
   subgraph Case["Private case workspace (never in this repo)"]
     EV[(evidence/items<br/>EV-NNNN folders)]
     DB[(case.db<br/>SQLite)]
@@ -98,16 +98,43 @@ flowchart TD
 | Path | What it is |
 |---|---|
 | `datastore/` | SQLite schema (`schema.sql`), helpers (`store.py`: IDs, identity matching, facts), and `ingest.py` (case folder to database, manifest verification) |
-| `connectors/` | Jurisdiction connectors, one folder each with a `connector.yaml`; `_template/` is the starting point. None shipped yet |
+| `runner/` | `run.py` (the connector runner: gates restricted connectors, validates output, writes evidence folders, loads facts) and `connector.py` (loads and validates `connector.yaml`) |
+| `connectors/` | Jurisdiction connectors, one folder each with a `connector.yaml` and a `fetch` entry point. Shipped: `educator-core` (Ohio licensure profile, with a synthetic offline fixture). `_template/` is the starting point |
 | `docs/` | Contracts: `contracts/evidence-item.md` (folder format) and `contracts/connector.md` (connector YAML, draft) |
 | `examples/` | `sample-case/`: a fully synthetic case (invented names, `ZZ` IDs, `example.org` URLs) used by the tests |
-| `tests/` | `test_datastore.py`: identity matching, idempotence, evidence integrity, plus the two repository guards |
+| `tests/` | `test_datastore.py`: identity matching, idempotence, evidence integrity, plus the two repository guards. `test_runner.py`: connector end to end, dropped identifiers, restricted gating, undeclared facts, unsafe filenames, failed connectors |
 | `tools/` | `check_case_data.py` (blocks real case data) and `check_readme.py` (keeps this README current) |
+
+## How a connector run works
+
+```mermaid
+sequenceDiagram
+  participant U as Investigator
+  participant R as runner/run.py
+  participant C as Connector (subprocess)
+  participant W as Case workspace
+  U->>R: connector, case folder, inputs
+  R->>R: load connector.yaml, check sensitivity
+  alt restricted and not opted in
+    R-->>U: refuse with legal-use notice
+  end
+  R->>C: inputs as JSON on stdin
+  C->>C: fetch public record, drop SSN and contact details
+  C-->>R: evidence and facts as JSON on stdout
+  R->>R: validate: declared facts only, safe filenames
+  R->>W: write EV folder (originals, content.md, source.json, manifest.csv)
+  R->>W: add entities and facts, citing the new EV ID
+  R-->>U: EV ID and fact count
+```
 
 ## Try it
 
 ```bash
+pip install -r requirements.txt                   # PyYAML, needed for connectors
 python3 -m unittest discover -s tests -v          # run everything
+cp -r examples/sample-case /tmp/case && python3 -m datastore.ingest /tmp/case
+python3 -m runner.run connectors/oh/educator-core --case /tmp/case \
+  --input state_id=ZZ0000011 --input fixture=$PWD/connectors/oh/educator-core/fixtures/profile-ZZ0000011.json
 python3 -m datastore.ingest examples/sample-case --db /tmp/sample.db
 sqlite3 /tmp/sample.db "select name, count(*) from entities group by name"
 ```
@@ -115,6 +142,8 @@ sqlite3 /tmp/sample.db "select name, count(*) from entities group by name"
 ## Guardrails in code
 - `tools/check_case_data.py` runs before every commit and in tests. It blocks state-ID, SSN, phone and non-example email patterns, plus a private blocklist kept outside the repository.
 - `datastore/store.py` never merges same-name people without an ID.
+- `runner/run.py` refuses restricted connectors without `--accept-restricted`, rejects facts a connector did not declare, rejects path-traversal filenames, and writes nothing if a connector fails.
+- Connectors drop SSNs and contact details before output. Birth date is kept as a fact for deconfliction of same-name people; it is never a matching key.
 - `datastore/ingest.py` verifies evidence manifests (`verify_manifest`) so stale hashes are caught.
 
 ## License
