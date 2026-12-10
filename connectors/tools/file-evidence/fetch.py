@@ -31,6 +31,13 @@ def main():
         for i, r in enumerate(pay.get("rows") or []):
             facts.append({"entity_type": "Person", "name": r["name"], "field": "pay_event", "value": r["amounts"],
                           "note": f"{r['detail']} [dropbox: {src.name}, page {r.get('page', 1)}]"[:1500], "date": pay.get("date") or None, "record_ref": f"{sha[:12]}:{r.get('page', 1)}:{i}"})
+    if work and (work / "sos_filings.json").exists():                          # from the optional Secretary of State step
+        sos = json.loads((work / "sos_filings.json").read_text())
+        for r in sos.get("rows") or []:
+            if sos.get("entity_no"):
+                facts.append({"entity_type": "Business", "name": f"Ohio entity {sos['entity_no']}", "match": {"field": "entity_no", "value": sos["entity_no"]},
+                              "field": "sos_filing", "value": r["description"], "date": r["date"], "record_ref": r["doc_id"],
+                              "note": f"Ohio Secretary of State document {r['doc_id']} [dropbox: {src.name}, page {r.get('page', 1)}]"})
     how = ""
     if summary:
         how = f"{summary.get('pages', 0)} page(s): {summary.get('text_pages', 0)} read from the text layer, {summary.get('ocr_pages', 0)} by OCR, {summary.get('unread_pages', 0)} unread; {summary.get('characters', 0):,} characters."
@@ -41,6 +48,9 @@ def main():
         md += ["**Text extraction:** " + how, ""]
     if md0:
         md += ["**Pay records:** " + md0[0], ""]
+    sf = [f for f in facts if f["field"] == "sos_filing"]
+    if sf:
+        md += [f"**Secretary of State filings:** {len(sf)} dated filing(s) were added to the business with entity number {sf[0]['match']['value']}.", ""]
     for w in summary.get("warnings") or []:
         md.append(f"- Warning: {w}")
     md += ["", "OCR text can contain errors. Check the original before quoting it."]
