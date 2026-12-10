@@ -1,0 +1,15 @@
+id: tool-sos-filings
+kind: transform                # a pipeline step: reads the OCR text and writes the dated filings it finds for the evidence step to load
+jurisdiction: OH
+title: Find dated filings in Ohio Secretary of State documents (date, document ID, what was filed)
+tier: T3
+sensitivity: normal
+fetch: python3 fetch.py
+timeout: 300
+inputs:
+  - {name: file, type: path, required: true, note: "the dropped file"}
+  - {name: work_dir, type: path, required: true, note: "the pipeline's working folder; reads text/*.txt, writes sos_filings.json"}
+emits:
+  files: [sos_filings.json]
+rate_limit: none (local processing)
+terms_note: "Runs on this machine only. A line counts as a filing when it has a date, a 12-digit document ID and a filing description, the layout of the state's receipts and filing-history pages. The entity number is read from the text; if more than one number could be it, nothing is attached rather than guessed. OCR errors are possible: the original is always kept."

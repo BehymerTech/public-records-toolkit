@@ -42,7 +42,7 @@ class Pipeline(unittest.TestCase):
         self.assertTrue((self.case / "dropbox" / "processed" / f"{ev}--Budget memo.pdf").exists())
         self.assertEqual(list((self.case / "dropbox" / "inbox").glob("*")), [])
         steps = [(e["stage"], e["status"]) for e in pipeline.events(self.case) if e["file"] == "Budget memo.pdf"]
-        self.assertEqual(steps, [("*", "running"), ("text", "running"), ("text", "done"), ("pay", "running"), ("pay", "done"), ("evidence", "running"), ("evidence", "done"), ("*", "done")])
+        self.assertEqual(steps, [("*", "running"), ("text", "running"), ("text", "done"), ("pay", "running"), ("pay", "done"), ("sos", "running"), ("sos", "done"), ("evidence", "running"), ("evidence", "done"), ("*", "done")])
 
     @unittest.skipUnless(shutil.which("pdftotext"), "poppler is not installed")
     def test_same_content_is_a_duplicate_and_a_broken_file_fails_with_a_reason(self):
@@ -138,11 +138,11 @@ class PipelineApi(unittest.TestCase):
         self.assertEqual(s, 200, st)
         self.assertEqual((st["counts"]["processed"], st["counts"]["inbox"]), (1, 0))
         self.assertEqual([p["name"] for p in st["pipelines"]], ["pdf-dropbox"])
-        self.assertEqual([x["kind"] for x in st["pipelines"][0]["stages"]], ["transform", "transform", "source"])
+        self.assertEqual([x["kind"] for x in st["pipelines"][0]["stages"]], ["transform", "transform", "transform", "source"])
         self.assertTrue(any(e["status"] == "done" and e["stage"] == "*" for e in st["events"]))
         s, flows = self.call("GET", "/api/workflows")
         pipe = next(f for f in flows if f["kind"] == "pipeline")
-        self.assertEqual([x["type"] for x in pipe["steps"]], ["dropbox", "transform", "transform", "connector", "evidence"])
+        self.assertEqual([x["type"] for x in pipe["steps"]], ["dropbox", "transform", "transform", "transform", "connector", "evidence"])
         self.assertEqual(pipe["last_status"], "done")
 
     def test_uploads_of_other_kinds_or_empty_files_are_refused(self):
