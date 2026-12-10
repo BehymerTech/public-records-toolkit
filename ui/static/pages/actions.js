@@ -28,7 +28,7 @@ export async function render(root, api, arg = "") {
       h("div", {}, h("label", { for: "f-q" }, "Search"), search),
       h("label", { class: "check", for: "f-attn" }, attn, "only what needs attention")),
     h("div", { class: "tablewrap" }, h("table", {},
-      sortHead([{ label: "Ref", key: "ref" }, { label: "Kind", key: "kind" }, { label: "Title", key: "title" }, { label: "To", key: "to" }, { label: "Sent", key: "sent" }, { label: "Due", key: "due" }, { label: "Status", key: "status" }, { label: "Evidence", key: "evidence" }], f, () => load()), body)));
+      sortHead([{ label: "Ref", key: "ref" }, { label: "Kind", key: "kind" }, { label: "Title", key: "title" }, { label: "To", key: "to" }, { label: "Sent", key: "sent" }, { label: "Due", key: "due" }, { label: "Status", key: "status" }, { label: "Evidence", key: "evidence" }, { label: "Comments" }], f, () => load()), body)));
 
   function row(a) {
     const sel = h("select", { "aria-label": `Status of ${a.ref}` }, STATUSES.map((s) => h("option", { value: s, selected: s === a.status }, s)));
@@ -48,15 +48,31 @@ export async function render(root, api, arg = "") {
       h("td", {}, a.due_date || ""),
       h("td", {}, h("span", { class: "badge " + a.status }, a.status), " ", sel, note,
         h("div", { class: "small" }, "Phase: " + a.phase), a.attention.map((r) => h("div", { class: "warnflag small" }, r))),
-      h("td", {}, evLinks(a.source_evidence)));
+      h("td", {}, evLinks(a.source_evidence)),
+      h("td", {}, commentBtn(a)));
+  }
+
+  // Comments right in the list: the button opens the same comment box the action's own page has, in a row under the action.
+  let counts = {};
+  function commentBtn(a) {
+    const n = counts[a.id] || 0;
+    const b = h("button", { class: "link", type: "button", "aria-expanded": "false", title: "Show and add comments" }, n ? `Comments (${n})` : "Add comment");
+    b.addEventListener("click", () => {
+      const tr = b.closest("tr"), next = tr.nextElementSibling;
+      if (next && next.classList.contains("commentrow")) { next.remove(); b.setAttribute("aria-expanded", "false"); return; }
+      const row = h("tr", { class: "commentrow" }, h("td", { colspan: 9 }, commentsPanel(api, "action", a.id)));
+      tr.after(row); b.setAttribute("aria-expanded", "true");
+    });
+    return b;
   }
 
   async function load(redraw = true) {
     const d = await api.get("/api/actions" + qs(f));
-    if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 8, class: "empty" }, "No datastore in this case yet. Build one with: python3 -m datastore.ingest <case folder>"))); summary.textContent = ""; return; }
+    if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 9, class: "empty" }, "No datastore in this case yet. Build one with: python3 -m datastore.ingest <case folder>"))); summary.textContent = ""; return; }
     const c = d.counts;
     summary.textContent = `${STATUSES.map((s) => `${c[s] || 0} ${s}`).join(" · ")} (all actions) · ${d.attention_count} need attention. Showing ${d.rows.length}.`;
-    if (redraw) body.replaceChildren(...(d.rows.length ? d.rows.map(row) : [h("tr", {}, h("td", { colspan: 8, class: "empty" }, "No actions match these filters."))]));
+    counts = await api.get("/api/comments/counts?type=action");
+    if (redraw) body.replaceChildren(...(d.rows.length ? d.rows.map(row) : [h("tr", {}, h("td", { colspan: 9, class: "empty" }, "No actions match these filters."))]));
   }
   await load();
   root.append(mailPanel(api, load));
