@@ -13,7 +13,7 @@ person calls set_status(), which marks them 'manual'. Re-imports never overwrite
 """
 import re
 from pathlib import Path
-from . import store
+from . import lifecycle, store
 
 ALIASES = {"ref": ("#", "ref", "no", "no.", "draft"), "title": ("subject / scope", "subject", "scope", "request", "title", "item"),
            "to": ("to", "agency", "recipient"), "sent": ("sent", "date"), "status": ("status",), "thread": ("thread", "link", "gmail thread")}
@@ -103,3 +103,23 @@ if __name__ == "__main__":
     c = store.connect(a.db)
     print(import_tracker(c, a.tracker), "rows imported")
     c.close()
+
+
+def add_event(con, action_id, date, kind, summary="", source_evidence="", message_ref=""):
+    """Record one event on an action and apply its effects (last contact, status on submit or close, statutory due date on extension).
+    Returns the new event id, or None when the action does not exist. The caller commits."""
+    a = con.execute("SELECT status, jurisdiction, sent_date FROM actions WHERE id=?", (action_id,)).fetchone()
+    if a is None:
+        return None
+    eid = store.new_id()
+    con.execute("INSERT INTO action_events(id,action_id,event_date,kind,summary,source_evidence,message_ref,created) VALUES (?,?,?,?,?,?,?,?)",
+                (eid, action_id, date[:10], kind, str(summary)[:2000], str(source_evidence)[:200], str(message_ref)[:200], store.today()))
+    sets, args = ["last_contact=MAX(COALESCE(last_contact,''), ?)", "updated=?"], [date[:10], store.today()]
+    if kind == "submitted" and a[0] == "new":
+        sets.append("status='pending', status_basis='manual'")
+    if kind == "closed":
+        sets += ["status='complete'", "status_basis='manual'", "closed_date=?"]; args.append(date[:10])
+    if kind == "extension" and a[1] in lifecycle.RULES and lifecycle.suggest_due(a[1], a[2], True):
+        sets += ["due_date=?", "due_basis='statutory'"]; args.append(lifecycle.suggest_due(a[1], a[2], True))
+    con.execute(f"UPDATE actions SET {', '.join(sets)} WHERE id=?", args + [action_id])
+    return eid

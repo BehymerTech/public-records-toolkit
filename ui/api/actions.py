@@ -1,7 +1,7 @@
 """API for the Actions page: list with lifecycle (due, age, who moves next), one action with its events, edit lifecycle
 fields, record an event, confirm a status (marks it manual)."""
 import datetime
-from datastore import lifecycle, store
+from datastore import actions as actions_mod, lifecycle, store
 from . import _db
 
 STATUSES = ("new", "pending", "complete")
@@ -128,20 +128,9 @@ def register(routes, ctx):
         summary = str(body.get("summary", ""))[:2000]
         con = _db.rw(ctx)
         try:
-            a = con.execute("SELECT status, jurisdiction, sent_date FROM actions WHERE id=?", (m.group(1),)).fetchone()
-            if a is None:
+            eid = actions_mod.add_event(con, m.group(1), date, kind, summary, body.get("source_evidence", ""), body.get("message_ref", ""))
+            if eid is None:
                 return 404, {"error": "no such action"}
-            eid = store.new_id()
-            con.execute("INSERT INTO action_events(id,action_id,event_date,kind,summary,source_evidence,message_ref,created) VALUES (?,?,?,?,?,?,?,?)",
-                        (eid, m.group(1), date[:10], kind, summary, str(body.get("source_evidence", ""))[:200], str(body.get("message_ref", ""))[:200], store.today()))
-            sets, args = ["last_contact=MAX(COALESCE(last_contact,''), ?)", "updated=?"], [date[:10], store.today()]
-            if kind == "submitted" and a["status"] == "new":
-                sets.append("status='pending', status_basis='manual'")
-            if kind == "closed":
-                sets += ["status='complete'", "status_basis='manual'", "closed_date=?"]; args.append(date[:10])
-            if kind == "extension" and a["jurisdiction"] in lifecycle.RULES and lifecycle.suggest_due(a["jurisdiction"], a["sent_date"], True):
-                sets.append("due_date=?"); args.append(lifecycle.suggest_due(a["jurisdiction"], a["sent_date"], True)); sets.append("due_basis='statutory'")
-            con.execute(f"UPDATE actions SET {', '.join(sets)} WHERE id=?", args + [m.group(1)])
             con.commit()
             return 200, {"id": eid}
         finally:
