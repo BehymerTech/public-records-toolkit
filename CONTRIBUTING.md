@@ -11,3 +11,13 @@ A new theme is one block in `ui/static/themes.css` plus an entry in `themes.json
 
 ## Tests
 `python3 -m unittest discover -s tests -v`
+
+## Adding a connector (the most useful contribution)
+1. Look at [docs/coverage.md](docs/coverage.md) and open an issue ("Claim or propose a connector") so two people do not build the same one.
+2. `python3 tools/new_connector.py <jurisdiction> <name> "<title>"` creates `connectors/<state>/<name>/` with a working `connector.yaml`, a `fetch.py` that reads a fixture, and a synthetic sample.
+3. Replace the fixture call with the real request (standard library only, one request per second, honest User-Agent). Keep the fixture synthetic: invented names, `ZZ` IDs, `example.org` addresses.
+4. Fill in `terms_note` and `polling` honestly; mark anything with use limits `restricted`.
+5. Add a test (copy the Diligent test in `tests/test_runner.py`), a row in `docs/coverage.md` and a line in the README.
+6. Run `python3 -m unittest discover -s tests` and open the pull request. CI runs the same tests and the README and case-data checks.
+
+Install the safety hooks once per clone: `git config core.hooksPath .githooks`.

@@ -4,6 +4,29 @@ A full suite of tools to gather, process, and create signals from public records
 
 > Keep this file current. See [CONTRIBUTING.md](CONTRIBUTING.md): `tools/check_readme.py` fails the commit if a directory, module or connector is missing here.
 
+## Quick start: from nothing to a working case in five minutes
+
+You need Python 3.10+ and nothing else (one small dependency, PyYAML).
+
+```bash
+git clone <this repository's clone URL (green Code button above)> && cd public-records-toolkit
+pip install -r requirements.txt
+cp -r examples/sample-case ~/my-case                 # a synthetic case; later, start your own empty folder
+python3 -m datastore.ingest ~/my-case                # builds the database from the case folder
+python3 -m ui.server --case ~/my-case                # open http://localhost:8770/
+```
+
+What to do next, in the order most people need it:
+
+1. **Look around** the sample case: People, Timeline, Connections, Findings, Tables. Every page reads the same database.
+2. **Collect something.** Connectors page: pick *Diligent Community* or *BoardDocs*, enter a district's public site, save, press Run now. You get a numbered evidence item (hashed original plus text) and people, facts and meeting notes tied to it.
+3. **Keep it fresh.** Set the config to Weekly (or Daily for meeting schedules) and leave the server running; see [Scheduling](#scheduling-connectors).
+4. **Bring your own material.** Drop CSVs in `config/tables.yaml` (Tables), your reports in `config/documents.yaml` (Documents), `findings.csv` for Findings; `python3 -m datastore.ingest` loads them.
+5. **Work the case.** Record findings and claims with their evidence, join duplicate people (names are never merged on a guess; every join is logged and undoable), plot a timeline, and draw connections with a status (confirmed, self-reported, unverified).
+6. **Cover your own jurisdiction.** Your state or county almost certainly publishes on a platform one connector can read. See [docs/coverage.md](docs/coverage.md) and [CONTRIBUTING.md](CONTRIBUTING.md); `python3 tools/new_connector.py` scaffolds one.
+
+Your case folder stays on your machine and is never part of this repository. See [CHARTER.md](CHARTER.md) for what the toolkit will not do.
+
 ## Data flow
 
 ```mermaid
@@ -27,10 +50,16 @@ flowchart LR
     T2[actions]
     T3[board_notes]
     T4[evidence and evidence_files]
+    T5[findings, claims, links,<br/>entity_groups, aliases, comments]
+    T6[documents and data_tables]
   end
-  OUT[Explorer, reports,<br/>claims ledger]
+  SCH["runner/schedule.py<br/>daily, weekly, monthly"]
+  CSV[Case CSVs, findings,<br/>ledgers, reports]
+  OUT[Web UI pages: people, timeline,<br/>connections, findings, tables, documents]
   S1 & S2 & S3 --> C1 --> RUN
   S4 -->|manual capture| EV
+  SCH -->|runs due configs| RUN
+  CSV -->|datastore/tables, claims, documents| DB
   RUN --> EV
   RUN --> DB
   EV -->|datastore/ingest.py| DB
@@ -39,6 +68,7 @@ flowchart LR
   T1 -.cites EV IDs.-> T4
   T2 -.cites EV IDs.-> T4
   T3 -.cites EV IDs.-> T4
+  T5 -.cites EV IDs.-> T4
 ```
 
 ## Data model
@@ -49,6 +79,12 @@ erDiagram
   ENTITIES ||--o{ FACTS : "related_entity_id"
   ENTITIES ||--o{ ACTIONS : "to / subject"
   ENTITIES ||--o{ BOARD_NOTES : "about"
+  ENTITIES ||--o{ ENTITY_ALIASES : "also known as"
+  ENTITIES ||--o{ ENTITY_GROUPS : "grouped (Subject, ...)"
+  ENTITIES ||--o{ LINKS : "a / b"
+  ENTITIES ||--o{ FINDINGS : "about"
+  FINDINGS ||--o{ CLAIMS : "evidence for"
+  COMMENTS }o--|| ENTITIES : "on any record by type + id"
   EVIDENCE ||--o{ EVIDENCE_FILES : "contains"
   EVIDENCE }o--o{ FACTS : "cited by EV ID"
   EVIDENCE }o--o{ ACTIONS : "cited by EV ID"
@@ -69,6 +105,16 @@ erDiagram
   BOARD_NOTES { text kind "vote, event, note"
                 text meeting_date
                 text result }
+  ENTITY_ALIASES { text alias
+                   text source "merge or manual"
+                   text source_ref "merge id" }
+  LINKS { text kind
+          int status "confirmed, self_reported, unverified"
+          text basis
+          text urls }
+  COMMENTS { text target_type
+             text target_id
+             text body }
   EVIDENCE { text ev_id PK "EV-NNNN"
              text tier
              text source_location
@@ -109,7 +155,7 @@ flowchart TD
 | `docs/` | `screenshots/` (UI images for this README) and contracts: `contracts/evidence-item.md` (folder format) and `contracts/connector.md` (connector YAML, draft) |
 | `examples/` | `sample-case/`: a fully synthetic case (invented names, `ZZ` IDs, `example.org` URLs) used by the tests |
 | `tests/` | `test_datastore.py`: identity matching, idempotence, evidence integrity, plus the two repository guards. `test_actions.py`: tracker import and status confirmation. `test_themes.py`: theme completeness and contrast. `test_ui.py`: config API, validation, host/origin checks, static serving. `test_ui_data.py`: Actions, Board notes and Run APIs, restricted gating, all-address host rules. `test_systemd.py`: unit rendering, injection refusal, `systemd-analyze verify`. `test_runner.py`: all three connectors end to end, both evidence layouts, targeted ingest, board-note upserts, dropped identifiers, restricted gating, undeclared facts, unsafe filenames, failed connectors |
-| `tools/` | `check_case_data.py` (blocks real case data) and `check_readme.py` (keeps this README current) and `render_systemd_unit.py` (fills in the system or user systemd unit) |
+| `tools/` | `check_case_data.py` (blocks real case data) and `check_readme.py` (keeps this README current) and `render_systemd_unit.py` (fills in the system or user systemd unit) and `new_connector.py` (scaffolds a connector) |
 
 ## Web UI
 
@@ -247,6 +293,7 @@ These were used by hand in a real investigation and are not yet connectors or pa
 | Board-meeting vote parsing (roll calls from minutes into board notes) | partly done by hand; a connector is planned |
 | Request-thread import (reading the mailbox to fill action history) | planned; events are entered by hand or from the tracker today |
 | Share connector (see below) | to do |
+| Per-state and per-county connectors | open for contributors: see [docs/coverage.md](docs/coverage.md) |
 | Claim-to-finding links (a claim citing the findings it rests on) | planned; today a claim cites evidence ids |
 
 **To do: a "share" connector.** Select several entities and facts, attach the original supporting documents, and send the bundle using what is already connected (email through an existing connection) or the standard browser and mobile share options (the Web Share API, a download, or a copyable link). Each share should list exactly what leaves the machine, honour the restricted-source rules, drop contact details, and be logged in the case.
@@ -308,9 +355,9 @@ flowchart LR
 ```bash
 pip install -r requirements.txt                   # PyYAML, needed for connectors
 python3 -m unittest discover -s tests -v          # run everything
+cp -r examples/sample-case /tmp/case && python3 -m datastore.ingest /tmp/case
 python3 -m ui.server --case /tmp/case             # web UI on every address, port 8770
 python3 -m datastore.actions examples/sample-case/tracker.md --db /tmp/case/datastore/case.db   # import a Markdown tracker
-cp -r examples/sample-case /tmp/case && python3 -m datastore.ingest /tmp/case
 python3 -m runner.run connectors/oh/educator-core --case /tmp/case \
   --input state_id=ZZ0000011 --input fixture=$PWD/connectors/oh/educator-core/fixtures/profile-ZZ0000011.json
 python3 -m datastore.ingest examples/sample-case --db /tmp/sample.db
