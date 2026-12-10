@@ -7,8 +7,9 @@ fetch: python3 fetch.py
 timeout: 900
 inputs:
   - {name: layer_url, type: string, required: true, note: "https URL of one layer, ending in /<layer id>, e.g. https://gis.example.gov/arcgis/rest/services/Parcels/MapServer/0"}
-  - {name: where, type: string, required: false, note: "SQL where clause, e.g. PARCELID = '123-45'. One of where, address or owner is required: an unrestricted query is refused"}
+  - {name: where, type: string, required: false, note: "SQL where clause, e.g. PARCELID = '123-45'. One of where, address, addresses or owner is required: an unrestricted query is refused"}
   - {name: address, type: string, required: false, note: "shortcut: street address text; matched (contains, case-insensitive) against the layer's address field"}
+  - {name: addresses, type: text, required: false, note: "several street addresses in one run, one per line (city and ZIP are ignored); saved as one evidence item with a section per address. Up to 25"}
   - {name: owner, type: string, required: false, note: "shortcut: owner name text; matched (contains, case-insensitive) against the layer's owner field"}
   - {name: out_fields, type: string, required: false, note: "comma-separated field names, default *"}
   - {name: max_records, type: integer, required: false, note: "default 200, cap 2000"}

@@ -109,6 +109,9 @@ def add_entity(con, type_, name, description="", evidence=""):
     eid = new_id()
     raw = norm(name)
     display, key = normalize_name(raw) if type_ == "Person" else (raw, "")
+    if type_ == "Address":
+        from . import addresses
+        key = addresses.normalize(raw)["key"]
     con.execute("INSERT INTO entities(id,type,name,raw_name,name_key,description,source_evidence,updated) VALUES (?,?,?,?,?,?,?,?)",
                 (eid, type_, display or raw, raw, key, description, evidence, today()))
     return eid
@@ -204,6 +207,10 @@ def named(con, type_, name, description="", evidence=""):
     """Business / Address: reuse by exact (type, name), else create."""
     name = norm(name)
     r = con.execute("SELECT id FROM entities WHERE type=? AND name=?", (type_, name)).fetchone()
+    if r is None and type_ == "Address":                            # the same place written another way is the same Address
+        from . import addresses
+        found = addresses.find(con, name)
+        r = (found,) if found else None
     if r:
         touch_entity(con, r[0], evidence)
         return r[0]

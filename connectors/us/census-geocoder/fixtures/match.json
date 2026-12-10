@@ -1,0 +1,1 @@
+{"result": {"input": {"address": {"address": "1 Example St Springfield ZZ"}}, "addressMatches": [{"matchedAddress": "1 EXAMPLE ST, SPRINGFIELD, ZZ, 00001", "coordinates": {"x": -80.1, "y": 39.9}, "geographies": {"Counties": [{"NAME": "Example County", "GEOID": "99001"}], "Census Tracts": [{"NAME": "Census Tract 12", "GEOID": "99001001200"}]}}]}}

@@ -1,0 +1,19 @@
+id: tool-address-parcels
+kind: job                      # works on the case itself; the lookups it makes are saved as ordinary evidence items
+jurisdiction: any
+title: Look up owner and parcel for the case's Address entities in a county GIS layer
+tier: T1
+sensitivity: normal
+fetch: python3 fetch.py
+timeout: 1800
+inputs:
+  - {name: layer_url, type: string, required: true, note: "https URL of the county's parcel layer, ending in /<layer id> (the same value the ArcGIS connector takes)"}
+  - {name: limit, type: integer, required: false, note: "addresses to look up per run (default 10, cap 25)"}
+  - {name: retry_days, type: integer, required: false, note: "do not look an address up again for this many days after trying it (default 90), whether or not it matched"}
+emits:
+  evidence: {type: document}
+  facts:
+    - {entity_type: Address, field: parcel_owner}
+polling: {recommended: weekly, minimum: daily}
+rate_limit: 1 req/s
+terms_note: "Takes Address entities that have no parcel_owner fact yet (house-numbered street addresses only, not PO boxes) and runs them through the ArcGIS connector in one batch, so the lookup is saved as an evidence item with a chain of custody like any other. A layer only knows its own county: an address elsewhere comes back with no match and is not retried until retry_days pass."

@@ -1,0 +1,19 @@
+id: us-census-geocoder
+jurisdiction: US
+title: Census geocoder (standard form of an address, county, census tract, coordinates)
+tier: T1
+sensitivity: normal
+fetch: python3 fetch.py
+inputs:
+  - {name: addresses, type: text, required: true, note: "one street address per line (include city, state or ZIP when you have them); up to 25 per run"}
+  - {name: fixture, type: path, required: false, note: "offline JSON; used by tests"}
+emits:
+  evidence: {type: records-api}
+  facts:
+    - {entity_type: Address, field: standard_address}
+    - {entity_type: Address, field: county}
+    - {entity_type: Address, field: census_tract}
+    - {entity_type: Address, field: coordinates}
+polling: {recommended: monthly, minimum: daily}
+rate_limit: 1 req/s
+terms_note: "US Census Bureau public geocoder, no key. The address you type is sent to the Census service. A match means the Bureau's address ranges agree with the text, not that the person or business is there. An unmatched address is listed, never guessed."
