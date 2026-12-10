@@ -4,7 +4,9 @@ Collects the public meeting list and each meeting's document list, and emits one
 what is posted (agenda, minutes, packet). Standard library only; requests are spaced 1 s apart.
 Live endpoints used (public, unauthenticated): /Services/MeetingsService.svc/meetings?from=&to= and
 /Services/MeetingsService.svc/meetings/<id>/meetingDocuments. The document-list field names are read
-defensively because only the meeting-list shape has been verified against a live portal."""
+defensively. Verified against a live portal on 2026-12-09: the list is {"Documents": [{Name/Title, DocumentType (int; 1 = agenda),
+Format, Html, AgendaCover, ...}]}. The numeric type for minutes has not been seen yet, so minutes are detected by "minute" in the
+document name or type label. The raw response (including inline agenda HTML) is kept as the evidence original."""
 import datetime as dt, json, sys, time, urllib.parse, urllib.request
 
 def get(base, path, **params):
@@ -33,9 +35,18 @@ def collect(args):
             docs[str(m["Id"])] = {"error": str(e)}
     return {"base_url": base, "from": args["from"], "to": args["to"], "meetings": meetings, "documents": docs}
 
+DOC_TYPES = {"1": "Agenda"}   # verified against a live portal; other numeric types are reported as "type N"
+
+def doc_label(d):
+    t = pick(d, "TypeName", "DocumentTypeName")
+    if t:
+        return str(t)
+    n = str(pick(d, "DocumentType", "Type"))
+    return DOC_TYPES.get(n, f"type {n}" if n else "")
+
 def doc_rows(raw):
     items = raw if isinstance(raw, list) else (raw.get("Documents") or raw.get("documents") or []) if isinstance(raw, dict) else []
-    return [{"name": pick(d, "Name", "Title", "DocumentName"), "type": str(pick(d, "TypeName", "Type", "DocumentType")), "id": str(pick(d, "Id", "DocumentId"))}
+    return [{"name": str(pick(d, "Name", "Title", "DocumentName")), "type": doc_label(d), "format": str(d.get("Format", "")), "id": str(pick(d, "Id", "DocumentId"))}
             for d in items if isinstance(d, dict)]
 
 def build(c, collected):

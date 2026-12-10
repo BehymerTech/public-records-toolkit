@@ -6,5 +6,8 @@ The top-level `README.md` is the map of the project. Any change that adds, remov
 ## No real case data, ever
 This repository is public. Use only synthetic data (`examples/`: invented names, `ZZ`-prefixed IDs, `example.org` addresses). `tools/check_case_data.py` blocks built-in patterns and a private blocklist kept outside the repo (`~/.config/public-records-toolkit/blocklist.txt` or `$PRT_BLOCKLIST`). Never commit that file.
 
+## Modularity
+A new page is one file in `ui/static/pages/` plus an entry in `ui/static/pages.json`. A new API is one module in `ui/api/`. A new data source is one folder under `connectors/`. Do not add a framework or a build step to the UI.
+
 ## Tests
 `python3 -m unittest discover -s tests -v`

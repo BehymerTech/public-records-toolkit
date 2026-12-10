@@ -1,0 +1,7 @@
+{"site": "https://example.org/boarddocs/Board.nsf", "committee": "TESTCOMMITTEE", "from": "2025-03-01", "to": "2025-04-30", "truncated": 0,
+ "meetings": [
+  {"numberdate": "20250312", "unique": "AAA111", "name": "Regular Meeting"},
+  {"numberdate": "20250416", "unique": "BBB222", "name": "Regular Meeting"}],
+ "agendas": {
+  "AAA111": "<html><body><h1>Regular Meeting</h1><p>Motion to approve the pump-station repair.</p><p>Vote: 3 Yes, 2 No</p></body></html>",
+  "BBB222": "<html><body><h1>Regular Meeting</h1><p>Approve minutes.</p></body></html>"}}

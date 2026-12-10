@@ -1,0 +1,19 @@
+id: us-boarddocs
+jurisdiction: US
+title: BoardDocs public meeting list and detailed agenda text
+tier: T1
+sensitivity: normal
+fetch: python3 fetch.py
+inputs:
+  - {name: site, type: string, required: true, note: "e.g. https://go.boarddocs.com/<state>/<district>/Board.nsf"}
+  - {name: committee, type: string, required: true, note: "committee id from the BoardDocs site"}
+  - {name: from, type: date, required: true}
+  - {name: to, type: date, required: true}
+  - {name: limit, type: integer, required: false, note: "max meetings per run, default 10"}
+  - {name: fixture, type: path, required: false, note: "offline JSON; used by tests"}
+emits:
+  evidence: {type: document}
+  board_notes:
+    - {kind: event}
+rate_limit: 1 req/s
+terms_note: "Public meeting agendas published by the public body. Agenda text is saved as evidence; vote parsing is not done by this connector."
