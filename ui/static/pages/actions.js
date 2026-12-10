@@ -5,14 +5,17 @@ const STATUSES = ["new", "pending", "complete"];
 const KINDS = { records_request: "Records request", outreach: "Outreach", draft: "Draft", follow_up: "Follow-up" };
 
 export async function render(root, api, arg = "") {
-  const f = { status: STATUSES.includes(arg) ? arg : "", kind: "", q: "", sort: "", dir: "" };
+  if (/^[0-9a-f-]{36}$/.test(arg)) return detail(root, api, arg);
+  const f = { status: STATUSES.includes(arg) ? arg : "", kind: "", q: "", attention: arg === "attention" ? "1" : "", sort: "", dir: "" };
   const summary = h("p", { class: "small", role: "status" });
   const body = h("tbody");
   let timer;
 
   const status = h("select", { id: "f-status", "aria-label": "Status" }, [h("option", { value: "" }, "Any"), ...STATUSES.map((s) => h("option", { value: s, selected: s === f.status }, s))]);
   const kind = h("select", { id: "f-kind", "aria-label": "Kind" }, [h("option", { value: "" }, "Any"), ...Object.entries(KINDS).map(([k, v]) => h("option", { value: k }, v))]);
-  const search = h("input", { id: "f-q", type: "search", placeholder: "title, ref, recipient", autocomplete: "off" });
+  const search = h("input", { id: "f-q", type: "search", placeholder: "title, ref, recipient, next step", autocomplete: "off" });
+  const attn = h("input", { id: "f-attn", type: "checkbox", checked: f.attention === "1" });
+  attn.addEventListener("change", () => { f.attention = attn.checked ? "1" : ""; load(); });
   status.addEventListener("change", () => { f.status = status.value; load(); });
   kind.addEventListener("change", () => { f.kind = kind.value; load(); });
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { f.q = search.value.trim(); load(); }, 250); });
@@ -22,9 +25,10 @@ export async function render(root, api, arg = "") {
     h("div", { class: "filters" },
       h("div", {}, h("label", { for: "f-status" }, "Status"), status),
       h("div", {}, h("label", { for: "f-kind" }, "Kind"), kind),
-      h("div", {}, h("label", { for: "f-q" }, "Search"), search)),
+      h("div", {}, h("label", { for: "f-q" }, "Search"), search),
+      h("label", { class: "check", for: "f-attn" }, attn, "only what needs attention")),
     h("div", { class: "tablewrap" }, h("table", {},
-      sortHead([{ label: "Ref", key: "ref" }, { label: "Kind", key: "kind" }, { label: "Title", key: "title" }, { label: "To", key: "to" }, { label: "Sent", key: "sent" }, { label: "Status", key: "status" }, { label: "Evidence", key: "evidence" }], f, () => load()), body)));
+      sortHead([{ label: "Ref", key: "ref" }, { label: "Kind", key: "kind" }, { label: "Title", key: "title" }, { label: "To", key: "to" }, { label: "Sent", key: "sent" }, { label: "Due", key: "due" }, { label: "Status", key: "status" }, { label: "Evidence", key: "evidence" }], f, () => load()), body)));
 
   function row(a) {
     const sel = h("select", { "aria-label": `Status of ${a.ref}` }, STATUSES.map((s) => h("option", { value: s, selected: s === a.status }, s)));
@@ -39,18 +43,82 @@ export async function render(root, api, arg = "") {
     });
     return h("tr", {},
       h("td", {}, a.ref), h("td", {}, KINDS[a.kind] || a.kind),
-      h("td", { class: "cell-title" }, a.title, a.status_text ? h("div", { class: "small" }, a.status_text) : ""),
-      h("td", {}, a.to_name || ""), h("td", {}, a.sent_date || ""),
-      h("td", {}, h("span", { class: "badge " + a.status }, a.status), " ", sel, note),
+      h("td", { class: "cell-title" }, h("a", { href: "#actions/" + a.id }, a.title), a.status_text ? h("div", { class: "small" }, a.status_text) : "", a.next_step ? h("div", { class: "small" }, "Next: " + a.next_step) : ""),
+      h("td", {}, a.to_name || ""), h("td", {}, a.sent_date || "", a.age_days != null ? h("div", { class: "small" }, a.age_days + " days") : ""),
+      h("td", {}, a.due_date || ""),
+      h("td", {}, h("span", { class: "badge " + a.status }, a.status), " ", sel, note,
+        h("div", { class: "small" }, "Phase: " + a.phase), a.attention.map((r) => h("div", { class: "warnflag small" }, r))),
       h("td", {}, evLinks(a.source_evidence)));
   }
 
   async function load(redraw = true) {
     const d = await api.get("/api/actions" + qs(f));
-    if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 7, class: "empty" }, "No datastore in this case yet. Build one with: python3 -m datastore.ingest <case folder>"))); summary.textContent = ""; return; }
+    if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 8, class: "empty" }, "No datastore in this case yet. Build one with: python3 -m datastore.ingest <case folder>"))); summary.textContent = ""; return; }
     const c = d.counts;
-    summary.textContent = `${STATUSES.map((s) => `${c[s] || 0} ${s}`).join(" · ")} (all actions). Showing ${d.rows.length}.`;
-    if (redraw) body.replaceChildren(...(d.rows.length ? d.rows.map(row) : [h("tr", {}, h("td", { colspan: 7, class: "empty" }, "No actions match these filters."))]));
+    summary.textContent = `${STATUSES.map((s) => `${c[s] || 0} ${s}`).join(" · ")} (all actions) · ${d.attention_count} need attention. Showing ${d.rows.length}.`;
+    if (redraw) body.replaceChildren(...(d.rows.length ? d.rows.map(row) : [h("tr", {}, h("td", { colspan: 8, class: "empty" }, "No actions match these filters."))]));
   }
   await load();
+}
+
+const BASES = ["", "statutory", "agency-stated", "requested", "own"];
+
+async function detail(root, api, id) {
+  const d = await api.get("/api/actions/" + id);
+  const a = d.action;
+  const msg = h("p", { class: "msg", role: "status" });
+  const say = (t, ok = true) => { msg.className = "msg " + (ok ? "ok" : "err"); msg.textContent = t; };
+  const field = (key, label, attrs = {}) => {
+    const el = key === "jurisdiction"
+      ? h("select", { id: "d-" + key }, [["", "unknown / other"], ...Object.entries(d.jurisdictions)].map(([v, t]) => h("option", { value: v, selected: v === (a[key] || "") }, t)))
+      : key === "due_basis"
+        ? h("select", { id: "d-" + key }, BASES.map((v) => h("option", { value: v, selected: v === (a[key] || "") }, v || "not stated")))
+        : h("input", { id: "d-" + key, value: a[key] || "", ...attrs });
+    return [h("label", { for: "d-" + key }, label), el];
+  };
+  const inputs = {
+    jurisdiction: field("jurisdiction", "Public-records law"), due_date: field("due_date", "Due or expected", { type: "date" }), due_basis: field("due_basis", "Due date comes from"),
+    next_step: field("next_step", "Next step", { size: 50 }), last_contact: field("last_contact", "Last contact", { type: "date" }),
+    portal_ref: field("portal_ref", "Portal reference"), thread_ref: field("thread_ref", "Email thread"),
+  };
+  const save = h("button", { class: "primary" }, "Save");
+  save.addEventListener("click", async () => {
+    const body = {};
+    for (const [k, [, el]] of Object.entries(inputs)) body[k] = el.value;
+    try { await api.put("/api/actions/" + id, body); say("Saved."); } catch (e) { say(e.message, false); }
+  });
+  const sugg = h("div", { class: "small" });
+  if (d.suggested_due) {
+    const b1 = h("button", { class: "link" }, `set ${d.suggested_due}`), b2 = h("button", { class: "link" }, `set ${d.suggested_due_extended} (with the one allowed extension)`);
+    const use = (v) => { inputs.due_date[1].value = v; inputs.due_basis[1].value = "statutory"; };
+    b1.addEventListener("click", () => use(d.suggested_due)); b2.addEventListener("click", () => use(d.suggested_due_extended));
+    sugg.append(`${d.rule.label}: ${d.rule.respond_business_days} business days after receipt, one extension of up to ${d.rule.extension_business_days}. `, b1, " · ", b2, ". Weekends are skipped; holidays are not.");
+  } else if (a.jurisdiction === "OH") sugg.append("Ohio law (R.C. 149.43) sets no fixed number of days; use the agency's stated date or your own follow-up date.");
+
+  const kinds = h("select", { id: "ev-kind" }, Object.entries(d.event_kinds).map(([v, t]) => h("option", { value: v }, t)));
+  const date = h("input", { id: "ev-date", type: "date", value: new Date().toISOString().slice(0, 10) });
+  const text = h("input", { id: "ev-text", size: 50, placeholder: "what the letter or email said" });
+  const evid = h("input", { id: "ev-ev", size: 12, placeholder: "EV-0000" });
+  const add = h("button", { class: "primary" }, "Add to history");
+  add.addEventListener("click", async () => {
+    try { await api.post(`/api/actions/${id}/events`, { kind: kinds.value, date: date.value, summary: text.value, source_evidence: evid.value }); root.replaceChildren(); await detail(root, api, id); }
+    catch (e) { say(e.message, false); }
+  });
+  const sel = h("select", { id: "d-status" }, STATUSES.map((s) => h("option", { value: s, selected: s === a.status }, s)));
+  sel.addEventListener("change", async () => { try { await api.put(`/api/actions/${id}/status`, { status: sel.value }); say("Status confirmed."); } catch (e) { say(e.message, false); } });
+
+  root.replaceChildren(h("a", { class: "back", href: "#actions" }, "← Actions"), h("h2", {}, `${a.ref}: ${a.title}`),
+    h("dl", { class: "kv" }, h("dt", {}, "Kind"), h("dd", {}, KINDS[a.kind] || a.kind), h("dt", {}, "To"), h("dd", {}, a.to_name || ""), h("dt", {}, "Sent"), h("dd", {}, (a.sent_date || "") + (a.age_days != null ? ` (${a.age_days} days ago)` : "")),
+      h("dt", {}, "Status"), h("dd", {}, sel, " ", h("span", { class: "guess" }, a.status_basis === "manual" ? "confirmed" : "guessed from wording"), a.status_text ? h("div", { class: "small" }, a.status_text) : ""),
+      h("dt", {}, "Phase"), h("dd", {}, a.phase, a.attention.map((r) => h("span", { class: "badge new" }, r))),
+      h("dt", {}, "Evidence"), h("dd", {}, evLinks(a.source_evidence))),
+    h("h2", {}, "Tracking"), h("div", { class: "form" }, Object.values(inputs).flat()), sugg, h("div", { class: "gap" }, save), msg,
+    h("h2", { class: "gap" }, "History"),
+    d.events.length ? h("ul", { class: "runs" }, d.events.map((e) => {
+      const del = h("button", { class: "link" }, "remove");
+      del.addEventListener("click", async () => { await api.del(`/api/actions/${id}/events/${e.id}`); root.replaceChildren(); await detail(root, api, id); });
+      return h("li", {}, `${e.event_date} · ${d.event_kinds[e.kind] || e.kind}`, e.summary ? ": " + e.summary : "", " ", evLinks(e.source_evidence), " ", del);
+    })) : h("p", { class: "small" }, "Nothing recorded yet."),
+    h("div", { class: "filters" }, h("div", {}, h("label", { for: "ev-kind" }, "What happened"), kinds), h("div", {}, h("label", { for: "ev-date" }, "Date"), date),
+      h("div", {}, h("label", { for: "ev-text" }, "Summary"), text), h("div", {}, h("label", { for: "ev-ev" }, "Evidence"), evid), add));
 }

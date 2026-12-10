@@ -2,6 +2,7 @@
 from . import _db
 
 from .evidence import tier_of
+from .actions import COLS, FROM, _decorate
 
 def register(routes, ctx):
     def dashboard(ctx, m, body, q=None):
@@ -18,6 +19,7 @@ def register(routes, ctx):
                 "ambiguous_buckets": one("SELECT COUNT(*) FROM facts WHERE field='bucket'"),
                 "facts": one("SELECT COUNT(*) FROM facts"),
                 "actions": pairs("SELECT status, COUNT(*) FROM actions GROUP BY status"),
+                "actions_attention": sum(1 for r in _decorate(con, [dict(x) for x in con.execute(f"SELECT {COLS} {FROM}")]) if r["attention"]),
                 "actions_unconfirmed": one("SELECT COUNT(*) FROM actions WHERE status_basis='heuristic'"),
                 "board_notes": pairs("SELECT kind, COUNT(*) FROM board_notes GROUP BY kind"),
                 "latest_meeting": one("SELECT COALESCE(MAX(meeting_date),'') FROM board_notes"),

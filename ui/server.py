@@ -106,6 +106,10 @@ def make_handler(ctx, routes):
                 if fn is None:
                     return self._send(405 if allowed else 404, {"error": "not found"})
                 body = None
+                if method == "DELETE":                       # no body, but a write: same cross-origin refusal
+                    origin = self.headers.get("Origin")
+                    if origin and urlparse(origin).netloc != self.headers.get("Host"):
+                        return self._send(403, {"error": "cross-origin write refused"})
                 if method in ("POST", "PUT"):
                     if "application/json" not in (self.headers.get("Content-Type") or ""):
                         return self._send(415, {"error": "content-type must be application/json"})

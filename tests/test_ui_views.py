@@ -257,3 +257,66 @@ class Search(Base):
 
     def test_stored_text_search_is_refreshed_by_ingest(self):
         self.assertEqual(self.q("SELECT COUNT(*) FROM evidence_fts WHERE evidence_fts MATCH 'pump'")[0][0] > 0, True)
+
+class Lifecycle(Base):
+    def call(self, method, path, body=None, headers=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        h = {"Host": f"127.0.0.1:{self.port}", **(headers or {})}
+        data = None
+        if body is not None:
+            data = json.dumps(body); h["Content-Type"] = "application/json"
+        c.request(method, path, data, h)
+        r = c.getresponse(); raw = r.read(); c.close()
+        return r.status, (json.loads(raw) if raw else {})
+
+    def action(self, ref="1"):
+        return next(a for a in self.get("/api/actions")[1]["rows"] if a["ref"] == ref)
+
+    def by_id(self, aid):
+        return next(a for a in self.get("/api/actions")[1]["rows"] if a["id"] == aid)
+
+    def test_pending_request_goes_stale_and_events_move_it(self):
+        import datetime
+        old = (datetime.date.today() - datetime.timedelta(days=30)).isoformat()
+        a = self.action()
+        self.assertEqual(self.call("PUT", f"/api/actions/{a['id']}", {"jurisdiction": "MI", "due_date": "2026-01-02", "due_basis": "statutory", "next_step": "call the clerk"})[0], 200)
+        self.q("SELECT 1")  # sanity: the database is readable between writes
+        con = store.connect(self.db); con.execute("UPDATE actions SET sent_date=?, status='pending' WHERE id=?", (old, a["id"])); con.commit(); con.close()
+        a = self.by_id(a["id"])
+        self.assertEqual(a["phase"], "waiting on agency")
+        self.assertTrue(any(r.startswith("overdue by") for r in a["attention"]), a["attention"])
+        s, d = self.call("POST", f"/api/actions/{a['id']}/events", {"kind": "fee_estimate", "date": datetime.date.today().isoformat(), "summary": "$12 estimate"})
+        self.assertEqual(s, 200)
+        a = self.by_id(a["id"])
+        self.assertEqual((a["phase"], a["last_event_kind"]), ("your move", "fee_estimate"))
+        self.assertIn("fee decision", a["attention"])
+        self.assertEqual(a["last_contact"], datetime.date.today().isoformat())
+        det = self.get(f"/api/actions/{a['id']}")[1]
+        self.assertEqual([e["kind"] for e in det["events"]], ["fee_estimate"])
+        self.assertEqual(self.call("DELETE", f"/api/actions/{a['id']}/events/{det['events'][0]['id']}")[0], 200)
+        self.assertEqual(self.get(f"/api/actions/{a['id']}")[1]["events"], [])
+
+    def test_closing_completes_and_michigan_extension_sets_due_date(self):
+        a = self.action("2")
+        self.call("PUT", f"/api/actions/{a['id']}", {"jurisdiction": "MI"})
+        con = store.connect(self.db); con.execute("UPDATE actions SET sent_date='2026-11-17', status='pending' WHERE id=?", (a["id"],)); con.commit(); con.close()
+        self.assertEqual(self.get(f"/api/actions/{a['id']}")[1]["suggested_due"], "2026-11-24")
+        self.call("POST", f"/api/actions/{a['id']}/events", {"kind": "extension", "date": "2026-11-18"})
+        self.assertEqual(self.by_id(a["id"])["due_date"], "2026-12-08")
+        self.call("POST", f"/api/actions/{a['id']}/events", {"kind": "closed", "date": "2026-12-09"})
+        b = self.by_id(a["id"])
+        self.assertEqual((b["status"], b["phase"], b["closed_date"], b["attention"]), ("complete", "closed", "2026-12-09", []))
+
+    def test_validation_and_cross_origin_refusal(self):
+        a = self.action("3")
+        self.assertEqual(self.call("PUT", f"/api/actions/{a['id']}", {"due_date": "tomorrow"})[0], 400)
+        self.assertEqual(self.call("PUT", f"/api/actions/{a['id']}", {"status": "complete"})[0], 400)          # not an editable field
+        self.assertEqual(self.call("POST", f"/api/actions/{a['id']}/events", {"kind": "nope"})[0], 400)
+        self.assertEqual(self.call("POST", f"/api/actions/{a['id']}/events", {"kind": "note", "date": "2026-13-45"})[0], 400)
+        self.assertEqual(self.call("DELETE", f"/api/actions/{a['id']}/events/{uuid.uuid4()}", headers={"Origin": "http://evil.example"})[0], 403)
+        self.assertEqual(self.call("POST", f"/api/actions/{uuid.uuid4()}/events", {"kind": "note"})[0], 404)
+
+    def test_attention_filter_lists_only_actions_needing_a_move(self):
+        rows = self.get("/api/actions?attention=1")[1]["rows"]
+        self.assertTrue(all(r["attention"] for r in rows))
+        self.assertEqual(self.get("/api/actions")[1]["attention_count"] >= len(rows), True)

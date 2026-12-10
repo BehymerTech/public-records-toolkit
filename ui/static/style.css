@@ -108,3 +108,7 @@ details summary { cursor:pointer; margin:14px 0 6px; color:var(--muted); }
 .hitmeta { margin-bottom:4px; }
 .snip { overflow-wrap:anywhere; }
 mark { background:var(--btn-bg); color:var(--btn-fg); border-radius:3px; padding:0 2px; }
+
+.form { display:grid; grid-template-columns:max-content 1fr; gap:8px 14px; align-items:center; margin:8px 0; }
+.form input, .form select { max-width:420px; }
+label.check { display:flex; align-items:center; gap:6px; align-self:end; padding-bottom:8px; }
