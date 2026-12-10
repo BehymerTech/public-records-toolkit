@@ -56,6 +56,46 @@ def check(con, ids):
         out["warnings"].append("No birth date or year is recorded to confirm they are the same person.")
     return out
 
+KEYED = (("entity_groups", ("entity_id", "grp")), ("entity_tags", ("entity_id", "tag_id")))      # rows whose key includes the entity
+
+def _carry_over(con, snap, keep_id, lid):
+    """Groups, tags, photos and board bands that belong to the lost entity move to the kept one (a row the kept one already has is not duplicated)."""
+    for table, key in KEYED:
+        cols = [r[1] for r in con.execute(f"PRAGMA table_info({table})")]
+        rows = [dict(zip(cols, r)) for r in con.execute(f"SELECT * FROM {table} WHERE entity_id=?", (lid,))]
+        added = []
+        for d in rows:
+            con.execute(f"DELETE FROM {table} WHERE entity_id=? AND {key[1]}=?", (lid, d[key[1]]))
+            new = {**d, "entity_id": keep_id}
+            if con.execute(f"INSERT OR IGNORE INTO {table}({','.join(cols)}) VALUES ({','.join('?' * len(cols))})", [new[c] for c in cols]).rowcount:
+                added.append(d[key[1]])
+        snap[table] = {"rows": rows, "added": added}
+    cols = [r[1] for r in con.execute("PRAGMA table_info(entity_photos)")]
+    moved, dropped = [], []
+    for row in con.execute("SELECT * FROM entity_photos WHERE entity_id=?", (lid,)).fetchall():
+        if con.execute("SELECT 1 FROM entity_photos WHERE entity_id=? AND sha256=?", (keep_id, row[cols.index("sha256")])).fetchone():
+            dropped.append(dict(zip(cols, row))); con.execute("DELETE FROM entity_photos WHERE id=?", (row[0],))
+        else:
+            con.execute("UPDATE entity_photos SET entity_id=?, is_primary=0 WHERE id=?", (keep_id, row[0])); moved.append(row[0])
+    snap["photos"] = {"moved": moved, "dropped": dropped}
+    snap["bands"] = [r[0] for r in con.execute("SELECT id FROM board_bands WHERE board_id=?", (lid,))]
+    con.execute("UPDATE board_bands SET board_id=? WHERE board_id=?", (keep_id, lid))
+
+def _give_back(con, snap, keep_id, lid):
+    for table, key in KEYED:
+        part = snap.get(table) or {"rows": [], "added": []}
+        for k in part["added"]:
+            con.execute(f"DELETE FROM {table} WHERE entity_id=? AND {key[1]}=?", (keep_id, k))
+        for d in part["rows"]:
+            con.execute(f"INSERT OR IGNORE INTO {table}({','.join(d)}) VALUES ({','.join('?' * len(d))})", list(d.values()))
+    ph = snap.get("photos") or {"moved": [], "dropped": []}
+    for pid in ph["moved"]:
+        con.execute("UPDATE entity_photos SET entity_id=? WHERE id=?", (lid, pid))
+    for d in ph["dropped"]:
+        con.execute(f"INSERT OR IGNORE INTO entity_photos({','.join(d)}) VALUES ({','.join('?' * len(d))})", list(d.values()))
+    for bid in snap.get("bands", []):
+        con.execute("UPDATE board_bands SET board_id=? WHERE id=?", (lid, bid))
+
 def merge(con, keep_id, lose_ids, how="ui"):
     """Join lose_ids into keep_id. Returns {"merged": n, "facts_moved": n, "merge_ids": [...]}. All or nothing."""
     lose_ids = [i for i in dict.fromkeys(lose_ids) if i != keep_id]
@@ -115,6 +155,7 @@ def merge(con, keep_id, lose_ids, how="ui"):
                     snap["dropped_aliases"] = snap.get("dropped_aliases", []) + [dict(zip(("id", "alias", "alias_key", "source", "source_ref", "note", "created"), con.execute("SELECT id,alias,alias_key,source,source_ref,note,created FROM entity_aliases WHERE id=?", (aid,)).fetchone()))]
                     con.execute("DELETE FROM entity_aliases WHERE id=?", (aid,))
                     snap["aliases"].remove(aid)
+            _carry_over(con, snap, keep_id, lid)
             mid = store.new_id()
             for nm in sorted({lost["name"], lost["raw_name"]} - {keep[0], ""}):          # names that are not exact matches become aliases
                 store.add_alias(con, keep_id, nm, "merge", mid, "joined from a duplicate")
@@ -146,6 +187,7 @@ def undo(con, merge_id):
         raise MergeError("the kept person no longer exists (it was merged again); undo that merge first")
     con.execute("INSERT INTO entities(id,type,name,raw_name,name_key,description,source_evidence,updated) VALUES (?,?,?,?,?,?,?,?)",
                 (e["id"], e["type"], e["name"], e["raw_name"], e["name_key"], e["description"], e["source_evidence"], e["updated"]))
+    _give_back(con, snap, kept, e["id"])
     for fid in snap["facts"]:
         con.execute("UPDATE facts SET entity_id=? WHERE id=?", (e["id"], fid))
     for fid in snap["related"]:
