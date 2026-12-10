@@ -11,8 +11,18 @@ export function h(tag, attrs = {}, ...kids) {
   return el;
 }
 
+export function qs(params) {
+  const u = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== "" && v != null) u.set(k, v);
+  const s = u.toString();
+  return s ? "?" + s : "";
+}
+
 export const api = {
   async get(path) { return parse(await fetch(path)); },
+  async post(path, body) {
+    return parse(await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
+  },
   async put(path, body) {
     return parse(await fetch(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
   },

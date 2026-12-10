@@ -4,12 +4,17 @@ No framework, no build step. Binds to 127.0.0.1 by default.
 Add an API: drop a module in ui/api/ with `def register(routes, ctx)`; routes.add(method, pattern, fn). fn(ctx, match, body) -> (status, obj).
 Add a page: drop ui/static/pages/<id>.js (exports render(root, api)) and add it to ui/static/pages.json.
 
-usage: python3 -m ui.server --case CASE_DIR [--port 8770] [--host 127.0.0.1]
+usage: python3 -m ui.server --case CASE_DIR [--port 8770] [--host ::] [--allow-host NAME ...]
+Defaults can come from the environment (used by the systemd unit): PRT_CASE, PRT_HOST, PRT_PORT, PRT_ALLOWED_HOSTS (comma-separated).
+
+By default it listens on every address of the machine (IPv6 "::" is dual-stack and also takes IPv4; falls back to 0.0.0.0).
+The Host header must be an IP address, localhost, this machine's hostname, or a name given with --allow-host. That blocks
+DNS-rebinding pages while letting you browse to http://<any-of-this-host's-IPs>:8770/. There is no login.
 """
-import argparse, importlib, json, mimetypes, pkgutil, re, sys
+import argparse, importlib, ipaddress, json, mimetypes, os, pkgutil, re, socket, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -17,9 +22,30 @@ STATIC = HERE / "static"
 MAX_BODY = 64 * 1024
 
 class Context:
-    def __init__(self, case_dir, connectors_dir=None):
+    def __init__(self, case_dir, connectors_dir=None, allowed_hosts=()):
         self.case_dir = Path(case_dir)
         self.connectors_dir = Path(connectors_dir or ROOT / "connectors")
+        names = {"localhost", socket.gethostname().lower(), socket.getfqdn().lower()}
+        self.allowed_hosts = names | {h.lower() for h in allowed_hosts if h}
+
+def host_name(header):
+    """Hostname part of a Host header ('[::1]:8770' -> '::1', 'a.b:80' -> 'a.b')."""
+    h = (header or "").strip().lower()
+    if h.startswith("["):
+        return h[1:h.find("]")] if "]" in h else ""
+    return h.rsplit(":", 1)[0] if h.count(":") == 1 else h
+
+def host_allowed(header, allowed):
+    name = host_name(header)
+    if not name:
+        return False
+    if name in allowed:
+        return True
+    try:
+        ipaddress.ip_address(name.split("%")[0])   # an IP literal cannot be a rebinding hostname
+        return True
+    except ValueError:
+        return False
 
 class Routes:
     def __init__(self):
@@ -40,6 +66,8 @@ def build_routes(ctx):
     routes = Routes()
     from . import api
     for mod in pkgutil.iter_modules(api.__path__):
+        if mod.name.startswith("_"):
+            continue
         importlib.import_module(f"ui.api.{mod.name}").register(routes, ctx)
     return routes
 
@@ -60,14 +88,14 @@ def make_handler(ctx, routes):
             self.end_headers()
             self.wfile.write(body)
         def _host_ok(self):
-            # blocks DNS-rebinding: only the address we are actually serving on is accepted
-            host = (self.headers.get("Host") or "").lower()
-            port = self.server.server_address[1]
-            return host in (f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}") or host == f"{self.server.server_address[0]}:{port}"
+            # blocks DNS-rebinding: the Host header must be an IP literal or a name we were told about
+            return host_allowed(self.headers.get("Host"), ctx.allowed_hosts)
         def _handle(self, method):
             if not self._host_ok():
                 return self._send(403, {"error": "bad host"})
-            path = urlparse(self.path).path
+            parsed = urlparse(self.path)
+            path = parsed.path
+            query = {k: v[-1] for k, v in parse_qs(parsed.query).items()}
             if path.startswith("/api/"):
                 fn, mt, allowed = routes.find(method, path)
                 if fn is None:
@@ -87,7 +115,7 @@ def make_handler(ctx, routes):
                     except json.JSONDecodeError:
                         return self._send(400, {"error": "invalid JSON"})
                 try:
-                    code, obj = fn(ctx, mt, body)
+                    code, obj = fn(ctx, mt, body, query)
                 except Exception as e:  # keep the server up; report the error text only
                     return self._send(500, {"error": f"{type(e).__name__}: {e}"})
                 return self._send(code, obj)
@@ -104,18 +132,37 @@ def make_handler(ctx, routes):
         def do_DELETE(self): self._handle("DELETE")
     return Handler
 
-def make_server(case_dir, host="127.0.0.1", port=8770, connectors_dir=None):
-    ctx = Context(case_dir, connectors_dir)
-    return ThreadingHTTPServer((host, port), make_handler(ctx, build_routes(ctx)))
+class DualStackServer(ThreadingHTTPServer):
+    address_family = socket.AF_INET6
+    daemon_threads = True
+    def server_bind(self):
+        self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        super().server_bind()
+
+class V4Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+def make_server(case_dir, host="::", port=8770, connectors_dir=None, allowed_hosts=()):
+    ctx = Context(case_dir, connectors_dir, allowed_hosts)
+    handler = make_handler(ctx, build_routes(ctx))
+    if host in ("::", ""):
+        try:
+            return DualStackServer(("::", port), handler)
+        except OSError:          # no IPv6 on this machine
+            return V4Server(("0.0.0.0", port), handler)
+    return (DualStackServer if ":" in host else V4Server)((host, port), handler)
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--case", required=True)
-    ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--port", type=int, default=8770)
+    env = os.environ.get
+    ap.add_argument("--case", default=env("PRT_CASE"), required=not env("PRT_CASE"))
+    ap.add_argument("--host", default=env("PRT_HOST", "::"))
+    ap.add_argument("--port", type=int, default=int(env("PRT_PORT", "8770")))
+    ap.add_argument("--allow-host", action="append", default=[x for x in env("PRT_ALLOWED_HOSTS", "").split(",") if x],
+                    help="extra hostname accepted in the Host header (repeatable)")
     a = ap.parse_args()
-    srv = make_server(a.case, a.host, a.port)
-    print(f"serving http://{a.host}:{a.port}/  (case: {a.case})")
+    srv = make_server(a.case, a.host, a.port, allowed_hosts=a.allow_host)
+    print(f"serving on {a.host or 'all addresses'} port {a.port} (case: {a.case}); try http://{socket.gethostname()}:{a.port}/", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

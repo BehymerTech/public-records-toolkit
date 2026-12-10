@@ -1,3 +1,17 @@
 [
-  {"id": "connectors", "title": "Connectors", "module": "/pages/connectors.js"}
+  {
+    "id": "connectors",
+    "title": "Connectors",
+    "module": "/pages/connectors.js"
+  },
+  {
+    "id": "actions",
+    "title": "Actions",
+    "module": "/pages/actions.js"
+  },
+  {
+    "id": "board-notes",
+    "title": "Board notes",
+    "module": "/pages/board-notes.js"
+  }
 ]

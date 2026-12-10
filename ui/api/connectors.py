@@ -6,13 +6,13 @@ def register(routes, ctx):
     def specs():
         return config.discover(ctx.connectors_dir)
 
-    def list_connectors(ctx, m, body):
+    def list_connectors(ctx, m, body, q=None):
         return 200, [config.public_spec(s) for s in specs().values()]
 
-    def list_configs(ctx, m, body):
+    def list_configs(ctx, m, body, q=None):
         return 200, config.list_configs(ctx.case_dir)
 
-    def get_config(ctx, m, body):
+    def get_config(ctx, m, body, q=None):
         try:
             return 200, config.load(ctx.case_dir, m.group(1))
         except FileNotFoundError:
@@ -20,7 +20,7 @@ def register(routes, ctx):
         except config.ConfigError as e:
             return 400, {"error": str(e)}
 
-    def put_config(ctx, m, body):
+    def put_config(ctx, m, body, q=None):
         try:
             return 200, config.save(ctx.case_dir, specs(), m.group(1), (body or {}).get("connector", ""), (body or {}).get("inputs", {}))
         except config.ConfigError as e:

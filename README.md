@@ -100,27 +100,59 @@ flowchart TD
 | `datastore/` | SQLite schema (`schema.sql`), helpers (`store.py`: IDs, identity matching, facts, board notes), `ingest.py` (case folder to database, manifest verification), and `actions.py` (Markdown tracker import into the actions table, status guessing, manual confirmation) |
 | `runner/` | `run.py` (the connector runner: gates restricted connectors, validates output, writes evidence folders, loads facts and board notes; `--config` runs a saved instance), `connector.py` (loads and validates `connector.yaml`), and `config.py` (discovers connectors, validates inputs, saves and loads instance configs) |
 | `connectors/` | Jurisdiction connectors, one folder each with a `connector.yaml` and a `fetch` entry point. Shipped: `educator-core` (Ohio licensure profile), `diligent-community` (public meeting schedule and document list: which meetings exist, what is posted, whether minutes are up) and `boarddocs` (meeting list plus detailed agenda text saved as searchable evidence; no vote parsing yet), each with a synthetic offline fixture and each checked once against a live public portal. `_template/` is the starting point |
-| `ui/` | The light web UI: `server.py` (stdlib server, host and origin checks), `api/connectors.py` (list connectors, view and save configs), `static/` (shell `index.html`, `app.js` router, `theme.js` picker, `theme-init.js` no-flash loader, `themes.css` palettes, `themes.json`, `style.css` layout, `pages.json`, `pages/connectors.js`) |
+| `ui/` | The light web UI: `server.py` (stdlib server, all addresses, host and origin checks), `jobs.py` (background connector runs), `api/connectors.py` (list connectors, view and save configs), `api/runs.py` (Run button), `api/actions.py` (list, confirm statuses), `api/board_notes.py` (votes, events, notes), `api/_db.py` (shared datastore access), `static/` (shell `index.html`, `app.js` router, `theme.js` picker, `theme-init.js` no-flash loader, `themes.css` palettes, `themes.json`, `style.css` layout, `pages.json`, `pages/connectors.js`, `pages/actions.js`, `pages/board-notes.js`) |
+| `packaging/` | `systemd/`: the unit template `public-records-toolkit-ui.service.in` and `install.sh` |
 | `docs/` | `screenshots/` (UI images for this README) and contracts: `contracts/evidence-item.md` (folder format) and `contracts/connector.md` (connector YAML, draft) |
 | `examples/` | `sample-case/`: a fully synthetic case (invented names, `ZZ` IDs, `example.org` URLs) used by the tests |
-| `tests/` | `test_datastore.py`: identity matching, idempotence, evidence integrity, plus the two repository guards. `test_actions.py`: tracker import and status confirmation. `test_themes.py`: theme completeness and contrast. `test_ui.py`: API, validation, host/origin checks, static serving. `test_runner.py`: all three connectors end to end, board-note upserts, dropped identifiers, restricted gating, undeclared facts, unsafe filenames, failed connectors |
-| `tools/` | `check_case_data.py` (blocks real case data) and `check_readme.py` (keeps this README current) |
+| `tests/` | `test_datastore.py`: identity matching, idempotence, evidence integrity, plus the two repository guards. `test_actions.py`: tracker import and status confirmation. `test_themes.py`: theme completeness and contrast. `test_ui.py`: config API, validation, host/origin checks, static serving. `test_ui_data.py`: Actions, Board notes and Run APIs, restricted gating, all-address host rules. `test_systemd.py`: unit rendering, injection refusal, `systemd-analyze verify`. `test_runner.py`: all three connectors end to end, board-note upserts, dropped identifiers, restricted gating, undeclared facts, unsafe filenames, failed connectors |
+| `tools/` | `check_case_data.py` (blocks real case data) and `check_readme.py` (keeps this README current) and `render_systemd_unit.py` (fills in the systemd unit) |
 
-## Web UI and connector configs
+## Web UI
 
 ```mermaid
 flowchart LR
-  B[Browser<br/>ui/static: index.html, app.js,<br/>pages/connectors.js] -->|GET /api/connectors| S[ui/server.py<br/>127.0.0.1 only]
-  B -->|PUT /api/configs/name| S
-  S --> A[ui/api/connectors.py]
-  A --> D[runner/config.py<br/>discover, validate, save]
-  D -->|reads| CY[connectors/**/connector.yaml<br/>declares the inputs]
-  D -->|writes| CF[(case/config/connectors/name.yaml)]
-  CF -->|python3 -m runner.run --config name| R[runner/run.py]
-  R --> W[(case evidence and case.db)]
+  B["Browser (any device on the network)<br/>ui/static: app.js router, pages:<br/>Connectors, Actions, Board notes"] -->|JSON over HTTP| S["ui/server.py<br/>all addresses, port 8770"]
+  S --> AC[ui/api/connectors.py]
+  S --> AR[ui/api/runs.py]
+  S --> AA[ui/api/actions.py]
+  S --> AN[ui/api/board_notes.py]
+  AC --> CFG["runner/config.py<br/>discover, validate, save"]
+  CFG -->|reads| CY[connectors/**/connector.yaml]
+  CFG -->|writes| CF[("case/config/connectors/name.yaml")]
+  AR --> J["ui/jobs.py<br/>one run at a time, history in case/runs/"]
+  J --> R[runner/run.py]
+  CF --> R
+  R -->|evidence folders| EV[("case/evidence/")]
+  R -->|facts, board notes| DB[("case/datastore/case.db")]
+  AA <--> DB
+  AN --> DB
+  SD["systemd unit<br/>packaging/systemd"] -.starts at boot.-> S
 ```
 
-The UI is a tiny stdlib server plus static ES modules: no framework, no build step. A page is one file in `ui/static/pages/` listed in `pages.json`; an API is one module in `ui/api/` with a `register(routes, ctx)` function. The Connectors page lists connectors, builds a form from each connector's declared inputs, and saves the values to `config/connectors/<name>.yaml` in the case workspace (or opens an existing one: `#connectors/<config name>`). Secrets are never stored in configs.
+**Pages**
+- **Connectors**: pick a connector, fill its declared inputs, and save them as `config/connectors/<name>.yaml` in the case workspace (or reopen one: `#connectors/<config name>`). For a saved config the **Run now** button starts a background run, polls until it finishes, and shows the evidence ID and counts plus recent runs. Restricted connectors need a ticked acceptance box, and the server enforces it too. Secrets are never stored in configs. Runs are serialized (evidence IDs are allocated one at a time); a second run of the same config is refused while one is queued or running.
+- **Actions**: records requests, outreach, drafts and follow-ups, filtered by status, kind or text. Statuses are guesses from the tracker wording and are labeled as such until you change one in the row, which marks it confirmed and keeps it across re-imports.
+- **Board notes**: votes, recorded events and analyst notes. Filter by kind, date range or text, page through, and open a row for its text, mover, seconder and roll call.
+
+The UI is a stdlib server plus plain ES modules: no framework, no build step. A page is one file in `ui/static/pages/` listed in `pages.json`; an API is one module in `ui/api/` with `register(routes, ctx)`.
+
+| Actions | Board notes |
+|---|---|
+| ![Actions page, Neon Night theme](docs/screenshots/actions-neon-night.png) | ![Board notes page, Neon Night theme](docs/screenshots/board-notes-neon-night.png) |
+
+### Network access
+`python3 -m ui.server --case <case>` listens on **every address** of the machine (IPv6 `::` is dual-stack and also takes IPv4; it falls back to `0.0.0.0` without IPv6). Browse to `http://<any of the host's IPs or its hostname>:8770/`. The Host header must be an IP address, `localhost`, the machine's hostname, or a name added with `--allow-host` (or `PRT_ALLOWED_HOSTS`), which blocks DNS-rebinding pages. There is no login: whoever can reach the port can use the UI. `--host 127.0.0.1` limits it to the local machine.
+
+### Run at boot (systemd)
+`packaging/systemd/` holds the unit template (`public-records-toolkit-ui.service.in`) and `install.sh`. `tools/render_systemd_unit.py` fills in the user, paths and Python.
+
+```bash
+sudo packaging/systemd/install.sh --user <you> --case /path/to/case     # writes the unit and /etc/default/public-records-toolkit-ui
+sudo systemctl enable --now public-records-toolkit-ui                    # start now and at every boot
+journalctl -u public-records-toolkit-ui -f                               # logs
+sudo packaging/systemd/install.sh --uninstall
+```
+The installer does not enable or start anything by itself. Settings (`PRT_CASE`, `PRT_HOST`, `PRT_PORT`, `PRT_ALLOWED_HOSTS`) live in `/etc/default/public-records-toolkit-ui`; restart the service after editing. The unit runs as the user you name with a read-only system and home, writable only in the case folder.
 
 ### Themes
 
@@ -159,7 +191,7 @@ sequenceDiagram
 ```bash
 pip install -r requirements.txt                   # PyYAML, needed for connectors
 python3 -m unittest discover -s tests -v          # run everything
-python3 -m ui.server --case /tmp/case             # web UI at http://127.0.0.1:8770/ (Connectors page)
+python3 -m ui.server --case /tmp/case             # web UI on every address, port 8770
 python3 -m datastore.actions examples/sample-case/tracker.md --db /tmp/case/datastore/case.db   # import a Markdown tracker
 cp -r examples/sample-case /tmp/case && python3 -m datastore.ingest /tmp/case
 python3 -m runner.run connectors/oh/educator-core --case /tmp/case \
@@ -171,7 +203,7 @@ sqlite3 /tmp/sample.db "select name, count(*) from entities group by name"
 ## Guardrails in code
 - `tools/check_case_data.py` runs before every commit and in tests. It blocks state-ID, SSN, phone and non-example email patterns, plus a private blocklist kept outside the repository.
 - `datastore/store.py` never merges same-name people without an ID.
-- `ui/server.py` binds to 127.0.0.1, refuses requests whose Host header is not the address being served (DNS rebinding), refuses cross-origin writes, requires JSON for writes, caps body size, and serves only files under `ui/static/`. The config API validates names and inputs and never stores secrets.
+- `ui/server.py` refuses requests whose Host header is not an IP literal, localhost, this hostname or an allowed name (DNS rebinding), refuses cross-origin writes, requires JSON for writes, caps body size, and serves only files under `ui/static/`. The config API validates names and inputs and never stores secrets.
 - `runner/run.py` refuses restricted connectors without `--accept-restricted`, rejects facts a connector did not declare, rejects path-traversal filenames, and writes nothing if a connector fails.
 - Connectors drop SSNs and contact details before output. Birth date is kept as a fact for deconfliction of same-name people; it is never a matching key.
 - `datastore/ingest.py` verifies evidence manifests (`verify_manifest`) so stale hashes are caught.
