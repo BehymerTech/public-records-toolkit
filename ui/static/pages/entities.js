@@ -175,8 +175,8 @@ async function detail(root, api, id, all = false) {
     list("Referenced by", d.incoming, (r) => h("li", {}, `${r.field}: `, h("a", { href: "#entities/" + r.id }, r.name), ` (${r.type})`)),
     list("Actions", d.actions, (r) => h("li", {}, h("a", { href: "#actions" }, r.ref), `: ${r.title} `, h("span", { class: "badge " + r.status }, r.status))),
     list("Board notes", d.board_notes, (r) => h("li", {}, `${r.meeting_date} ${r.kind}: ${r.title}`)),
-    e.type === "Social" ? ownersBlock(api, id, d.owners, () => detail(root, api, id)) : "",
-    e.type === "Person" || e.type === "Business" ? accountsBlock(api, e, d.accounts, () => detail(root, api, id)) : "",
+    e.type === "Social" ? ownersBlock(api, id, d.owners || [], () => detail(root, api, id)) : "",
+    e.type === "Person" || e.type === "Business" ? accountsBlock(api, e, d.accounts || [], () => detail(root, api, id)) : "",
     addFactForm(api, e, () => detail(root, api, id, all)),
     historyBlock(api, id),
     commentsPanel(api, "entity", id));
