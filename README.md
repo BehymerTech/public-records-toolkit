@@ -1,4 +1,4 @@
-# Public Records Workbench
+# Public Records Toolkit
 
 A full suite of tools to gather, process, and create signals from public records. Local-first toolkit for investigating public institutions. Scope, non-goals and guardrails: [CHARTER.md](CHARTER.md). Status: pre-alpha.
 
