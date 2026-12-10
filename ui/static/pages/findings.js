@@ -1,5 +1,5 @@
 // Findings and claims: what has been found about whom, and the statements the work rests on.
-import { h, qs, evLinks, pager, sortHead } from "/app.js";
+import { h, qs, evLinks, pager, sortHead, commentsToggle } from "/app.js";
 
 const PAGE = 50;
 const STATUS = ["draft", "supported", "disputed", "retracted"], CONF = ["unrated", "low", "medium", "high"];
@@ -34,6 +34,7 @@ async function findings(root, api) {
     summary.textContent = `${d.total.toLocaleString()} findings.`;
     body.replaceChildren(...(d.rows.length ? d.rows.map((r) => {
       const more = h("details", {}, h("summary", {}, "detail"), h("p", { class: "small" }, r.detail || "(none)"), r.notified ? h("p", { class: "small" }, "Told: " + r.notified) : "");
+      more.append(commentsToggle(api, "finding", r.id));
       return h("tr", {}, h("td", {}, r.entity_id ? h("a", { href: "#people/" + r.entity_id }, r.name) : ""), h("td", {}, h("span", { class: "badge pending" }, r.category || "")), h("td", {}, r.status),
         h("td", { class: "cell-title" }, r.role), h("td", { class: "cell-title" }, r.issue, more), h("td", {}, evLinks(r.source_evidence)));
     }) : [h("tr", {}, h("td", { colspan: 6, class: "empty" }, "No findings match."))]));
@@ -81,7 +82,7 @@ async function claims(root, api) {
       const save = async (body) => { try { await api.put("/api/claims/" + r.id, body); note.textContent = "saved"; } catch (e) { note.textContent = e.message; note.className = "small warnflag"; load(); } };
       s.addEventListener("change", () => save({ status: s.value })); c.addEventListener("change", () => save({ confidence: c.value }));
       return h("tr", {}, h("td", {}, r.ref),
-        h("td", { class: "cell-title" }, r.claim, r.basis ? h("details", {}, h("summary", {}, "basis"), h("p", { class: "small" }, r.basis), r.result ? h("p", { class: "small" }, "Result: " + r.result) : "") : h("div", { class: "guess" }, "no basis recorded")),
+        h("td", { class: "cell-title" }, r.claim, h("details", {}, h("summary", {}, "basis"), r.basis ? h("p", { class: "small" }, r.basis) : h("div", { class: "guess" }, "no basis recorded"), r.result ? h("p", { class: "small" }, "Result: " + r.result) : ""), commentsToggle(api, "claim", r.id)),
         h("td", {}, s, note), h("td", {}, c), h("td", {}, r.subject_entity_id ? h("a", { href: "#people/" + r.subject_entity_id }, r.subject) : ""), h("td", {}, evLinks(r.source_evidence)));
     }) : [h("tr", {}, h("td", { colspan: 6, class: "empty" }, "No claims yet. Add one below, or import an evidence ledger."))]));
     pager(pg, f, d.total, PAGE, load);

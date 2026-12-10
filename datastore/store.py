@@ -29,6 +29,10 @@ def _migrate(con):
             con.execute(f"ALTER TABLE actions ADD COLUMN {c} {ddl}")
     fresh_fts = con.execute("SELECT 1 FROM sqlite_master WHERE name='evidence_fts'").fetchone() is None
     con.execute("CREATE VIRTUAL TABLE IF NOT EXISTS evidence_fts USING fts5(text_md, content='evidence_files', tokenize='unicode61 remove_diacritics 2')")
+    # aliases made by an earlier version of join were stored as facts; they now live in entity_aliases
+    for fid, eid, val, note, ref in con.execute("SELECT id, entity_id, value, note, record_ref FROM facts WHERE loaded_from='merge' AND field='alias'").fetchall():
+        add_alias(con, eid, val, "merge", ref, note)
+        con.execute("DELETE FROM facts WHERE id=?", (fid,))
     con.commit()
     if fresh_fts and con.execute("SELECT 1 FROM evidence_files WHERE text_md IS NOT NULL LIMIT 1").fetchone():
         rebuild_search(con)                       # an older database gets its text indexed the first time it is opened
@@ -84,12 +88,24 @@ def by_identifier(con, field, value):
     r = con.execute("SELECT entity_id FROM facts WHERE field=? AND value=? LIMIT 1", (field, value)).fetchone()
     return r[0] if r else None
 
+def add_alias(con, entity_id, alias, source="manual", source_ref="", note=""):
+    """Record another name for a person. Returns True when it was new. A name equal to the person's own name is not an alias."""
+    alias = norm(alias)
+    own = con.execute("SELECT name, raw_name FROM entities WHERE id=?", (entity_id,)).fetchone()
+    if not alias or own is None or alias in (own[0], own[1]):
+        return False
+    cur = con.execute("INSERT OR IGNORE INTO entity_aliases(id,entity_id,alias,alias_key,source,source_ref,note,created) VALUES (?,?,?,?,?,?,?,?)",
+                      (new_id(), entity_id, alias, normalize_name(alias)[1], source, source_ref, note, today()))
+    return cur.rowcount > 0
+
 def persons_named(con, name):
-    """Every Person whose name matches, ignoring case, punctuation, hyphens and "Last, First" order."""
+    """Every Person whose name or recorded alias matches, ignoring case, punctuation, hyphens and "Last, First" order."""
     key = normalize_name(norm(name))[1]
     if not key:
         return []
-    return [r[0] for r in con.execute("SELECT id FROM entities WHERE type='Person' AND name_key=?", (key,))]
+    ids = [r[0] for r in con.execute("SELECT id FROM entities WHERE type='Person' AND name_key=?", (key,))]
+    ids += [r[0] for r in con.execute("SELECT a.entity_id FROM entity_aliases a JOIN entities e ON e.id=a.entity_id WHERE e.type='Person' AND a.alias_key=?", (key,))]
+    return list(dict.fromkeys(ids))
 
 def person(con, name, state_id="", evidence="", description="", loaded_from=""):
     """Find or create a Person. Returns (entity_id, match_basis).

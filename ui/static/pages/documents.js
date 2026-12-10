@@ -1,5 +1,5 @@
 // Documents: the case's own reports, profiles and visualizations. List, search, and open.
-import { h, qs, pager, sortHead } from "/app.js";
+import { h, qs, pager, sortHead, commentsPanel } from "/app.js";
 
 const PAGE = 50;
 const size = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
@@ -41,4 +41,5 @@ async function open(root, api, id) {
   else if (d.kind === "image") root.append(h("img", { src: raw, alt: d.title, class: "docimg" }));
   else if (d.kind === "pdf") root.append(h("iframe", { class: "frame", src: raw, title: d.title }));
   else root.append(h("p", { class: "small" }, "This type opens only as a download."));
+  root.append(commentsPanel(api, "document", id));
 }

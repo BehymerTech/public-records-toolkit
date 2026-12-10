@@ -150,3 +150,7 @@ svg.graph .nodelabel { fill:var(--fg); font-size:12px; paint-order:stroke; strok
 /* documents */
 pre.doctext { white-space:pre-wrap; word-break:break-word; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:14px 16px; line-height:1.5; max-width:100ch; }
 img.docimg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:var(--radius); }
+
+/* comments */
+.comments textarea { width:100%; max-width:70ch; display:block; margin:6px 0; } .commentbody { white-space:pre-wrap; max-width:80ch; margin:2px 0 10px; }
+details > .comments { margin-top:8px; }

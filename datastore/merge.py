@@ -1,7 +1,7 @@
 """Join several Person entities into one, safely and undoably. Standard library only.
 
 A merge repoints everything that referenced the lost people (facts, relationships, actions, board notes) to the kept
-person, records each lost name as an alias, and writes a row per lost person to the `merges` table holding what is needed
+person, records each lost name that is not an exact match as an alias (entity_aliases), and writes a row per lost person to the `merges` table holding what is needed
 to undo it. It refuses when the people are provably different: two different official IDs, or two different birth
 dates or birth years (birth data is a deconfliction fact).
 """
@@ -36,6 +36,8 @@ def check(con, ids):
             "facts": con.execute("SELECT COUNT(*) FROM facts WHERE entity_id=?", (eid,)).fetchone()[0],
             "actions": con.execute("SELECT COUNT(*) FROM actions WHERE subject_entity_id=? OR to_entity_id=?", (eid, eid)).fetchone()[0],
             "board_notes": con.execute("SELECT COUNT(*) FROM board_notes WHERE entity_id=?", (eid,)).fetchone()[0],
+            "comments": con.execute("SELECT COUNT(*) FROM comments WHERE target_type='entity' AND target_id=?", (eid,)).fetchone()[0],
+            "aliases": [r[0] for r in con.execute("SELECT alias FROM entity_aliases WHERE entity_id=? ORDER BY alias", (eid,))],
         })
     for label, key in (("official ID", "state_ids"), ("birth date", "birth_dates"), ("birth year", "birth_years")):
         pool = [set(p[key]) for p in out["people"] if p[key]]
@@ -69,7 +71,8 @@ def merge(con, keep_id, lose_ids, how="ui"):
         for lid in lose_ids:
             lost = dict(zip(("id", "type", "name", "raw_name", "name_key", "description", "source_evidence", "updated"),
                             con.execute("SELECT id,type,name,raw_name,name_key,description,source_evidence,updated FROM entities WHERE id=?", (lid,)).fetchone()))
-            snap = {"entity": lost, "facts": [], "related": [], "actions_subject": [], "actions_to": [], "board_notes": [], "dropped": []}
+            snap = {"entity": lost, "facts": [], "related": [], "actions_subject": [], "actions_to": [], "board_notes": [], "dropped": [],
+                    "findings": [], "claims": [], "links_a": [], "links_b": [], "comments": [], "aliases": []}
             cols = [r[1] for r in con.execute("PRAGMA table_info(facts)")]
             for row in con.execute("SELECT * FROM facts WHERE entity_id=?", (lid,)).fetchall():
                 try:
@@ -87,9 +90,35 @@ def merge(con, keep_id, lose_ids, how="ui"):
             con.execute("UPDATE actions SET subject_entity_id=? WHERE subject_entity_id=?", (keep_id, lid))
             con.execute("UPDATE actions SET to_entity_id=? WHERE to_entity_id=?", (keep_id, lid))
             con.execute("UPDATE board_notes SET entity_id=? WHERE entity_id=?", (keep_id, lid))
+            for key, sql in (("findings", "SELECT id FROM findings WHERE entity_id=?"), ("claims", "SELECT id FROM claims WHERE subject_entity_id=?"),
+                             ("links_a", "SELECT id FROM links WHERE a_entity_id=?"), ("links_b", "SELECT id FROM links WHERE b_entity_id=?"),
+                             ("comments", "SELECT id FROM comments WHERE target_type='entity' AND target_id=?"),
+                             ("aliases", "SELECT id FROM entity_aliases WHERE entity_id=?")):
+                snap[key] = [r[0] for r in con.execute(sql, (lid,))]
+            # a link between the two people being joined would point at one person on both ends: set it aside (undo restores it)
+            lcols = [r[1] for r in con.execute("PRAGMA table_info(links)")]
+            snap["dropped_links"] = [dict(zip(lcols, r)) for r in con.execute("SELECT * FROM links WHERE (a_entity_id=? AND b_entity_id=?) OR (a_entity_id=? AND b_entity_id=?)", (keep_id, lid, lid, keep_id))]
+            for d in snap["dropped_links"]:
+                con.execute("DELETE FROM links WHERE id=?", (d["id"],))
+            snap["links_a"] = [i for i in snap["links_a"] if i not in {d["id"] for d in snap["dropped_links"]}]
+            snap["links_b"] = [i for i in snap["links_b"] if i not in {d["id"] for d in snap["dropped_links"]}]
+            con.execute("UPDATE findings SET entity_id=? WHERE entity_id=?", (keep_id, lid))
+            con.execute("UPDATE claims SET subject_entity_id=? WHERE subject_entity_id=?", (keep_id, lid))
+            con.execute("UPDATE links SET a_entity_id=? WHERE a_entity_id=?", (keep_id, lid))
+            con.execute("UPDATE links SET b_entity_id=? WHERE b_entity_id=?", (keep_id, lid))
+            con.execute("UPDATE comments SET target_id=? WHERE target_type='entity' AND target_id=?", (keep_id, lid))
+            for aid in snap["aliases"]:                           # the lost person's own aliases follow; a duplicate of one the kept person has is dropped
+                try:
+                    con.execute("SAVEPOINT al"); con.execute("UPDATE entity_aliases SET entity_id=? WHERE id=?", (keep_id, aid)); con.execute("RELEASE al")
+                except sqlite3.IntegrityError:
+                    con.execute("ROLLBACK TO al"); con.execute("RELEASE al")
+                    snap["dropped_aliases"] = snap.get("dropped_aliases", []) + [dict(zip(("id", "alias", "alias_key", "source", "source_ref", "note", "created"), con.execute("SELECT id,alias,alias_key,source,source_ref,note,created FROM entity_aliases WHERE id=?", (aid,)).fetchone()))]
+                    con.execute("DELETE FROM entity_aliases WHERE id=?", (aid,))
+                    snap["aliases"].remove(aid)
             mid = store.new_id()
-            for nm in {lost["name"], lost["raw_name"]} - {keep[0], ""}:
-                store.add_fact(con, keep_id, "alias", nm, note="joined from a duplicate", record_ref=mid, match_basis="merged", loaded_from="merge")
+            for nm in sorted({lost["name"], lost["raw_name"]} - {keep[0], ""}):          # names that are not exact matches become aliases
+                store.add_alias(con, keep_id, nm, "merge", mid, "joined from a duplicate")
+
             desc = desc or lost["description"]
             ev = store._merge_ev(ev, lost["source_evidence"])
             con.execute("DELETE FROM entities WHERE id=?", (lid,))
@@ -130,7 +159,17 @@ def undo(con, merge_id):
     for d in snap["dropped"]:
         cols = list(d)
         con.execute(f"INSERT OR IGNORE INTO facts({','.join(cols)}) VALUES ({','.join('?' * len(cols))})", [d[c] for c in cols])
-    con.execute("DELETE FROM facts WHERE record_ref=? AND loaded_from='merge' AND entity_id=?", (merge_id, kept))
+    for key, sql in (("findings", "UPDATE findings SET entity_id=? WHERE id=?"), ("claims", "UPDATE claims SET subject_entity_id=? WHERE id=?"),
+                     ("links_a", "UPDATE links SET a_entity_id=? WHERE id=?"), ("links_b", "UPDATE links SET b_entity_id=? WHERE id=?"),
+                     ("comments", "UPDATE comments SET target_id=? WHERE id=?"), ("aliases", "UPDATE entity_aliases SET entity_id=? WHERE id=?")):
+        for rid in snap.get(key, []):
+            con.execute(sql, (e["id"], rid))
+    for d in snap.get("dropped_links", []):
+        con.execute(f"INSERT OR IGNORE INTO links({','.join(d)}) VALUES ({','.join('?' * len(d))})", list(d.values()))
+    for d in snap.get("dropped_aliases", []):
+        con.execute("INSERT OR IGNORE INTO entity_aliases(id,entity_id,alias,alias_key,source,source_ref,note,created) VALUES (?,?,?,?,?,?,?,?)",
+                    (d["id"], e["id"], d["alias"], d["alias_key"], d["source"], d["source_ref"], d["note"], d["created"]))
+    con.execute("DELETE FROM entity_aliases WHERE source='merge' AND source_ref=? AND entity_id=?", (merge_id, kept))
     con.execute("UPDATE merges SET undone_at=? WHERE id=?", (datetime.datetime.now().isoformat(timespec="seconds"), merge_id))
     con.commit()
     return {"restored": e["name"], "id": e["id"]}

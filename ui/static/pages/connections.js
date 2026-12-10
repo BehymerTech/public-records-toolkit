@@ -1,5 +1,5 @@
 // Connections: a graph around chosen people and organizations. Click a node to select it, expand it, or link it to another.
-import { h, qs, evLinks } from "/app.js";
+import { h, qs, evLinks, commentsPanel } from "/app.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const svg = (tag, attrs = {}, ...kids) => { const el = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); el.append(...kids); return el; };
@@ -106,14 +106,15 @@ export async function render(root, api, arg = "") {
     const msg = h("p", { class: "msg", role: "status" }), save = h("button", { class: "primary" }, "Record link"); save.disabled = !others.length;
     save.addEventListener("click", async () => { try { await api.post("/api/links", { a: n.id, b: to.value, kind: kind.value, confidence: conf.value, note: note.value, source_evidence: ev.value }); load(); } catch (e) { msg.className = "msg err"; msg.textContent = e.message; } });
     panel.append(h("h3", {}, h("a", { href: "#people/" + n.id }, n.name), " ", h("span", { class: "badge pending" }, n.type)), h("div", {}, exp, " ", rm),
-      h("details", {}, h("summary", {}, "Record a link from this to another node"), h("div", { class: "form" }, h("label", { for: "l-to" }, "To"), to, h("label", { for: "l-kind" }, "Kind"), kind, h("label", { for: "l-conf" }, "Confidence"), conf, h("label", { for: "l-note" }, "Note"), note, h("label", { for: "l-ev" }, "Evidence"), ev), save, msg));
+      h("details", {}, h("summary", {}, "Record a link from this to another node"), h("div", { class: "form" }, h("label", { for: "l-to" }, "To"), to, h("label", { for: "l-kind" }, "Kind"), kind, h("label", { for: "l-conf" }, "Confidence"), conf, h("label", { for: "l-note" }, "Note"), note, h("label", { for: "l-ev" }, "Evidence"), ev), save, msg),
+      commentsPanel(api, "entity", n.id));
   }
 
   function edgePanel(e) {
     const name = (id) => data.nodes.find((n) => n.id === id)?.name ?? "";
     const body = [h("h3", {}, `${name(e.a)} — ${name(e.b)}`), h("p", {}, h("strong", {}, KINDS[e.kind]), `: ${e.label}`, e.confidence ? ` (confidence: ${e.confidence})` : ""), e.note ? h("p", { class: "small" }, e.note) : "", e.evidence ? h("p", { class: "small" }, "Evidence: ", evLinks(e.evidence)) : "",
       e.kind === "evidence" ? h("p", { class: "small" }, "These two only appear in the same evidence item. That is not a relationship until someone confirms it.") : ""];
-    if (e.link_id) { const d = h("button", {}, "Delete this link"); d.addEventListener("click", async () => { await api.del("/api/links/" + e.link_id); selEdge = null; load(); }); body.push(d); }
+    if (e.link_id) { const d = h("button", {}, "Delete this link"); d.addEventListener("click", async () => { await api.del("/api/links/" + e.link_id); selEdge = null; load(); }); body.push(d, commentsPanel(api, "link", e.link_id)); }
     panel.append(...body);
   }
   await load();

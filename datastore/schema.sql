@@ -218,3 +218,30 @@ CREATE TABLE IF NOT EXISTS documents (
   loaded_at   TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_documents_grp ON documents(grp);
+
+-- Other names a person is known by. Recorded when people are joined (the names that did not match exactly) or by hand. Matching on
+-- load uses alias_key too, so loading the old spelling again lands on the joined person instead of recreating the duplicate.
+CREATE TABLE IF NOT EXISTS entity_aliases (
+  id         TEXT PRIMARY KEY,                              -- uuid4
+  entity_id  TEXT NOT NULL REFERENCES entities(id),
+  alias      TEXT NOT NULL,                                 -- as written
+  alias_key  TEXT NOT NULL,                                 -- normalized like entities.name_key
+  source     TEXT NOT NULL DEFAULT 'manual',                -- merge | manual
+  source_ref TEXT NOT NULL DEFAULT '',                      -- the merges.id for source 'merge'
+  note       TEXT NOT NULL DEFAULT '',
+  created    TEXT,
+  UNIQUE (entity_id, alias)
+);
+CREATE INDEX IF NOT EXISTS idx_aliases_key ON entity_aliases(alias_key);
+
+-- Comments: free-text notes attached to any record by type and id (kept apart from the records so they survive reloads and rebuilds).
+CREATE TABLE IF NOT EXISTS comments (
+  id          TEXT PRIMARY KEY,                             -- uuid4
+  target_type TEXT NOT NULL,                                -- entity | action | finding | claim | evidence | document | board_note | link
+  target_id   TEXT NOT NULL,                                -- id of that record (EV-0001 for evidence)
+  body        TEXT NOT NULL,
+  author      TEXT NOT NULL DEFAULT '',
+  created     TEXT NOT NULL,
+  updated     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_comments_target ON comments(target_type, target_id);

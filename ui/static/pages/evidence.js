@@ -1,5 +1,5 @@
 // Evidence page: search items (optionally inside file text), open one for its summary, files and citations.
-import { h, qs, evLinks, pager, sortHead } from "/app.js";
+import { h, qs, evLinks, pager, sortHead, commentsPanel } from "/app.js";
 
 const PAGE = 50;
 const size = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : b > 1024 ? Math.round(b / 1024) + " KB" : b + " B");
@@ -66,5 +66,6 @@ async function detail(root, api, id) {
     h("p", { class: "small" }, `${c.fact_count} fact${c.fact_count === 1 ? "" : "s"} cite this item.`),
     ...list("People and organizations", c.entities, (r) => h("li", {}, h("a", { href: "#people/" + r.id }, r.name), ` (${r.type})`)),
     ...list("Actions", c.actions, (r) => h("li", {}, h("a", { href: "#actions" }, r.ref), `: ${r.title} `, h("span", { class: "badge " + r.status }, r.status))),
-    ...list("Board notes", c.board_notes, (r) => h("li", {}, `${r.meeting_date} ${r.kind}: ${r.title}`)));
+    ...list("Board notes", c.board_notes, (r) => h("li", {}, `${r.meeting_date} ${r.kind}: ${r.title}`)),
+    commentsPanel(api, "evidence", id));
 }

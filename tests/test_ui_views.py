@@ -521,3 +521,33 @@ class Documents(Base):
         self.assertEqual(documents.load_config(con, self.case), (2, 1))
         self.assertEqual(documents.load(con, self.case, [{"glob": "../*.md"}]), (0, 2))        # a glob that escapes the case matches nothing
         con.close()
+
+
+class CommentsApi(Base):
+    def call(self, method, path, body=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        c.request(method, path, json.dumps(body) if body is not None else None, {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json"})
+        r = c.getresponse(); d = json.loads(r.read() or b"{}"); c.close()
+        return r.status, d
+
+    def test_comments_attach_to_any_record_by_type_and_id(self):
+        person = self.get("/api/people?q=Doe")[1]["rows"][0]["id"]
+        s, d = self.call("POST", "/api/comments", {"target_type": "entity", "target_id": person, "body": "Check the 2019 filing", "author": "JB"})
+        self.assertEqual(s, 200)
+        self.call("POST", "/api/comments", {"target_type": "evidence", "target_id": "EV-0002", "body": "Original is a scan"})
+        rows = self.get(f"/api/comments?type=entity&id={person}")[1]
+        self.assertEqual([(r["body"], r["author"]) for r in rows], [("Check the 2019 filing", "JB")])
+        self.assertEqual(self.get("/api/comments?type=evidence&id=EV-0002")[1][0]["body"], "Original is a scan")
+        self.assertEqual(self.get("/api/comments/counts?type=entity")[1], {person: 1})
+        self.assertEqual(self.call("PUT", f"/api/comments/{d['id']}", {"body": "Checked"})[0], 200)
+        self.assertEqual(self.get(f"/api/comments?type=entity&id={person}")[1][0]["body"], "Checked")
+        self.assertEqual(self.call("DELETE", f"/api/comments/{d['id']}")[0], 200)
+        self.assertEqual(self.get(f"/api/comments?type=entity&id={person}")[1], [])
+
+    def test_validation(self):
+        self.assertEqual(self.call("POST", "/api/comments", {"target_type": "nonsense", "target_id": "x", "body": "a"})[0], 400)
+        self.assertEqual(self.call("POST", "/api/comments", {"target_type": "evidence", "target_id": "EV-0001", "body": "  "})[0], 400)
+        self.assertEqual(self.call("POST", "/api/comments", {"target_type": "evidence", "target_id": "EV-9999", "body": "a"})[0], 404)
+        self.assertEqual(self.call("POST", "/api/comments", {"target_type": "evidence", "target_id": "EV-0001", "body": "x" * 9000})[0], 400)
+        self.assertEqual(self.get("/api/comments?type=bad&id=1")[0], 400)
+        self.assertEqual(self.call("PUT", f"/api/comments/{uuid.uuid4()}", {"body": "a"})[0], 404)

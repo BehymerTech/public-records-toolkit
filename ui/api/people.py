@@ -28,8 +28,8 @@ def register(routes, ctx):
             elif flag == "no_id":
                 where.append("e.type='Person' AND NOT EXISTS (SELECT 1 FROM facts f WHERE f.entity_id=e.id AND f.field='state_id')")
             if q.get("q"):
-                where.append("(e.name LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM facts f WHERE f.entity_id=e.id AND f.field IN ('alias','state_id') AND f.value LIKE ? ESCAPE '\\'))")
-                args += [_db.like(q["q"])] * 2
+                where.append("(e.name LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM entity_aliases a WHERE a.entity_id=e.id AND a.alias LIKE ? ESCAPE '\\') OR EXISTS (SELECT 1 FROM facts f WHERE f.entity_id=e.id AND f.field IN ('alias','state_id') AND f.value LIKE ? ESCAPE '\\'))")
+                args += [_db.like(q["q"])] * 3
             w = "WHERE " + " AND ".join(where) if where else ""
             total = con.execute(f"SELECT COUNT(*) FROM entities e {w}", args).fetchone()[0]
             limit, offset = _db.intval(q.get("limit"), 50, 1, 200), _db.intval(q.get("offset"), 0, 0, 10**9)
@@ -71,7 +71,8 @@ def register(routes, ctx):
                 "SELECT id, ref, kind, title, status, status_basis FROM actions WHERE subject_entity_id=? OR to_entity_id=? ORDER BY ref LIMIT 50", (e["id"], e["id"]))]
             notes = [dict(r) for r in con.execute(
                 "SELECT id, kind, meeting_date, title FROM board_notes WHERE entity_id=? ORDER BY meeting_date DESC LIMIT 50", (e["id"],))]
-            return 200, {"entity": dict(e), "facts": groups, "incoming": incoming, "actions": actions, "board_notes": notes}
+            aliases = [dict(r) for r in con.execute("SELECT alias, source, note, created FROM entity_aliases WHERE entity_id=? ORDER BY alias", (e["id"],))]
+            return 200, {"entity": dict(e), "aliases": aliases, "facts": groups, "incoming": incoming, "actions": actions, "board_notes": notes}
         finally:
             con.close()
 
