@@ -22,8 +22,11 @@ def _migrate(con):
             con.execute(f"ALTER TABLE entities ADD COLUMN {c} TEXT NOT NULL DEFAULT ''")
     con.execute("CREATE INDEX IF NOT EXISTS idx_entities_key ON entities(type, name_key)")
     # full-text index over stored evidence text (external content: it adds an index, not a copy of the text)
+    fresh_fts = con.execute("SELECT 1 FROM sqlite_master WHERE name='evidence_fts'").fetchone() is None
     con.execute("CREATE VIRTUAL TABLE IF NOT EXISTS evidence_fts USING fts5(text_md, content='evidence_files', tokenize='unicode61 remove_diacritics 2')")
     con.commit()
+    if fresh_fts and con.execute("SELECT 1 FROM evidence_files WHERE text_md IS NOT NULL LIMIT 1").fetchone():
+        rebuild_search(con)                       # an older database gets its text indexed the first time it is opened
 
 def rebuild_search(con):
     """Re-index the stored evidence text. Cheap (tens of MB of text); call after loading evidence."""
