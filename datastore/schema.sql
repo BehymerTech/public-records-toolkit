@@ -1,0 +1,107 @@
+-- Datastore v2 (built in parallel with the existing CSV/Markdown files; nothing there is modified).
+-- Two tables. IDs are random UUIDs so two people with the same name stay separate entities.
+
+CREATE TABLE IF NOT EXISTS entities (
+  id              TEXT PRIMARY KEY,                       -- uuid4, generated
+  type            TEXT NOT NULL CHECK (type IN ('Person','Address','Business')),
+  name            TEXT NOT NULL,                          -- as written in the source ("Last, First" for people, to match existing files)
+  description     TEXT NOT NULL DEFAULT '',
+  source_evidence TEXT NOT NULL DEFAULT '',               -- EV IDs, '; '-separated (first source that created the entity, plus later ones)
+  updated         TEXT                                    -- ISO date of the last change to the entity or any of its facts
+);
+CREATE INDEX IF NOT EXISTS idx_entities_name ON entities(type, name);
+
+CREATE TABLE IF NOT EXISTS facts (
+  id                TEXT PRIMARY KEY,                     -- uuid4, generated
+  entity_id         TEXT NOT NULL REFERENCES entities(id),
+  field             TEXT NOT NULL,                        -- e.g. state_id, alias, role, court_case, pay_event, address_on_filing
+  value             TEXT NOT NULL DEFAULT '',
+  note              TEXT NOT NULL DEFAULT '',             -- free text detail / source label
+  date              TEXT,                                 -- date the fact applies to (not the load date)
+  source_evidence   TEXT NOT NULL DEFAULT '',             -- EV IDs only, '; '-separated
+  source_url        TEXT NOT NULL DEFAULT '',
+  tier              TEXT NOT NULL DEFAULT '',             -- T1..T4 where known
+  related_entity_id TEXT REFERENCES entities(id),         -- set when the fact is a relationship (entity -> entity)
+  record_ref        TEXT NOT NULL DEFAULT '',             -- groups facts that belong to one record (case no., board item, filing)
+  match_basis       TEXT NOT NULL DEFAULT '',             -- how the fact was tied to the entity: state_id | name-exact | name-only-new | alias | id
+  loaded_from       TEXT NOT NULL DEFAULT ''              -- legacy file the row came from
+);
+CREATE INDEX IF NOT EXISTS idx_facts_entity ON facts(entity_id, field);
+CREATE INDEX IF NOT EXISTS idx_facts_field_value ON facts(field, value);
+-- makes reloads idempotent
+CREATE UNIQUE INDEX IF NOT EXISTS uq_facts ON facts(entity_id, field, value, IFNULL(date,''), IFNULL(related_entity_id,''), record_ref, loaded_from, note);
+
+-- ---------------------------------------------------------------------------------------------------
+-- Actions: records requests, outreach, drafts and manual follow-ups. Status is new | pending | complete.
+CREATE TABLE IF NOT EXISTS actions (
+  id                TEXT PRIMARY KEY,                       -- uuid4
+  ref               TEXT NOT NULL,                          -- tracker number ('18b'), follow-up id ('M5'), or 'prr:<state id>'
+  kind              TEXT NOT NULL CHECK (kind IN ('records_request','outreach','draft','follow_up')),
+  title             TEXT NOT NULL,                          -- subject / scope (markdown allowed)
+  to_entity_id      TEXT REFERENCES entities(id),           -- recipient agency or person
+  subject_entity_id TEXT REFERENCES entities(id),           -- who or what the action is about, when a single one
+  sent_date         TEXT,
+  status            TEXT NOT NULL CHECK (status IN ('new','pending','complete')),
+  status_text       TEXT NOT NULL DEFAULT '',               -- the original status wording
+  status_basis      TEXT NOT NULL DEFAULT 'heuristic',      -- heuristic | manual (set manual once a person confirms)
+  thread_ref        TEXT NOT NULL DEFAULT '',               -- Gmail thread / portal reference
+  source_evidence   TEXT NOT NULL DEFAULT '',               -- EV IDs of responses or related records
+  updated           TEXT,
+  loaded_from       TEXT NOT NULL DEFAULT '',
+  UNIQUE (loaded_from, ref)
+);
+CREATE INDEX IF NOT EXISTS idx_actions_status ON actions(status);
+
+-- Board notes: one row per vote, recorded event, or analyst note about a board meeting or item.
+CREATE TABLE IF NOT EXISTS board_notes (
+  id              TEXT PRIMARY KEY,                         -- uuid4
+  kind            TEXT NOT NULL CHECK (kind IN ('vote','event','note')),
+  meeting_date    TEXT NOT NULL,
+  meeting_type    TEXT NOT NULL DEFAULT '',                 -- Review Session | Business Meeting | Special | ...
+  item_ref        TEXT NOT NULL DEFAULT '',                 -- agenda item such as '4H' or 'B3'
+  title           TEXT NOT NULL DEFAULT '',
+  body_md         TEXT NOT NULL DEFAULT '',                 -- motion text, event detail, or note (markdown)
+  mover           TEXT NOT NULL DEFAULT '',
+  seconder        TEXT NOT NULL DEFAULT '',
+  result          TEXT NOT NULL DEFAULT '',
+  yes_n INTEGER, no_n INTEGER, abstain_n INTEGER, absent_n INTEGER,
+  ballots_json    TEXT NOT NULL DEFAULT '',                 -- {"member": "Yes|No|Abstain|Absent"} when a roll call is recorded
+  entity_id       TEXT REFERENCES entities(id),             -- main person or business the item concerns, when known
+  source_evidence TEXT NOT NULL DEFAULT '',
+  source_url      TEXT NOT NULL DEFAULT '',
+  tier            TEXT NOT NULL DEFAULT '',
+  record_ref      TEXT NOT NULL,                            -- stable key from the source (vote:123, event:e01, note:...)
+  updated         TEXT,
+  loaded_from     TEXT NOT NULL DEFAULT '',
+  UNIQUE (loaded_from, record_ref)
+);
+CREATE INDEX IF NOT EXISTS idx_board_date ON board_notes(meeting_date);
+
+-- Evidence: one row per EV item, mapped to its original files and their extracted text.
+CREATE TABLE IF NOT EXISTS evidence (
+  ev_id            TEXT PRIMARY KEY,                        -- 'EV-0094' (the established evidence ID, kept as the key)
+  slug             TEXT NOT NULL DEFAULT '',
+  title            TEXT NOT NULL DEFAULT '',
+  type             TEXT NOT NULL DEFAULT '',
+  tier             TEXT NOT NULL DEFAULT '',
+  source_location  TEXT NOT NULL DEFAULT '',                -- URL, Drive link, email thread, or custodian
+  collected        TEXT NOT NULL DEFAULT '',
+  status           TEXT NOT NULL DEFAULT '',
+  original_sha256  TEXT NOT NULL DEFAULT '',                -- from source.json when recorded
+  content_md       TEXT NOT NULL DEFAULT '',                -- the item's content.md (markdown summary / transcription)
+  folder           TEXT NOT NULL,                           -- path relative to the case folder
+  updated          TEXT
+);
+CREATE TABLE IF NOT EXISTS evidence_files (
+  id          TEXT PRIMARY KEY,                             -- uuid4
+  ev_id       TEXT NOT NULL REFERENCES evidence(ev_id),
+  path        TEXT NOT NULL,                                -- relative to the case folder
+  role        TEXT NOT NULL CHECK (role IN ('original','text','content','metadata','other')),
+  ext         TEXT NOT NULL DEFAULT '',
+  size_bytes  INTEGER NOT NULL DEFAULT 0,
+  sha256      TEXT NOT NULL DEFAULT '',
+  text_of     TEXT REFERENCES evidence_files(id),           -- for a text file, the original it was extracted from
+  text_md     TEXT,                                         -- file text (plain or markdown); NULL for binaries and very large files
+  UNIQUE (ev_id, path)
+);
+CREATE INDEX IF NOT EXISTS idx_evfiles_ev ON evidence_files(ev_id, role);
