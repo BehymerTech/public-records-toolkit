@@ -21,6 +21,13 @@ def _migrate(con):
         if c not in cols:
             con.execute(f"ALTER TABLE entities ADD COLUMN {c} TEXT NOT NULL DEFAULT ''")
     con.execute("CREATE INDEX IF NOT EXISTS idx_entities_key ON entities(type, name_key)")
+    # full-text index over stored evidence text (external content: it adds an index, not a copy of the text)
+    con.execute("CREATE VIRTUAL TABLE IF NOT EXISTS evidence_fts USING fts5(text_md, content='evidence_files', tokenize='unicode61 remove_diacritics 2')")
+    con.commit()
+
+def rebuild_search(con):
+    """Re-index the stored evidence text. Cheap (tens of MB of text); call after loading evidence."""
+    con.execute("INSERT INTO evidence_fts(evidence_fts) VALUES('rebuild')")
     con.commit()
 
 def new_id():

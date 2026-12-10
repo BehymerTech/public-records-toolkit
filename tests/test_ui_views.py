@@ -31,6 +31,20 @@ class Base(unittest.TestCase):
   - {id: "Bad Id", title: X, type: embed, url: "http://x/"}
   - {id: bad-type, title: X, type: iframe, url: "http://x/"}
 """)
+        idx = cls.case / "indexes"; idx.mkdir()
+        big = sqlite3.connect(idx / "big.sqlite")
+        big.executescript("""CREATE TABLE files(id integer primary key, rel text, ev text, kind text);
+            CREATE TABLE chunks(id integer primary key, file_id integer, loc text, text text);
+            INSERT INTO files VALUES (1,'evidence/items/EV-0002-x/originals/scan.pdf','EV-0002','pdf'),(2,'evidence/items/EV-0003-y/originals/other.pdf','EV-0003','pdf');
+            INSERT INTO chunks VALUES (1,1,'p. 4','The pump station lease was approved after the retroactive vote'),(2,2,'p. 1','Unrelated invoice text about pumpkins');
+            CREATE VIRTUAL TABLE fts USING fts5(text, content='chunks', content_rowid='id');
+            INSERT INTO fts(fts) VALUES('rebuild');""")
+        big.commit(); big.close()
+        (cls.case / "config" / "indexes.yaml").write_text("""indexes:
+  - {id: big, title: Big index, path: indexes/big.sqlite, fts: fts, content: chunks, text: text, files: files, file_key: file_id, ev: ev, rel: rel, kind: kind, loc: loc}
+  - {id: escape, title: Outside, path: ../../etc/hostname, fts: fts, content: chunks, text: text, files: files, file_key: file_id, ev: ev, rel: rel, kind: kind}
+  - {id: inject, title: Bad, path: indexes/big.sqlite, fts: "fts; DROP TABLE files", content: chunks, text: text, files: files, file_key: file_id, ev: ev, rel: rel, kind: kind}
+""")
         cls.srv = server.make_server(cls.case, host="127.0.0.1", port=0)
         cls.port = cls.srv.server_address[1]
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
@@ -213,3 +227,33 @@ class MergeApi(Base):
     def test_bad_input(self):
         self.assertEqual(self.post("/api/people/merge-check", {"ids": ["x"]})[0], 400)
         self.assertEqual(self.post("/api/people/merge-check", {})[0], 400)
+
+class Search(Base):
+    def test_builtin_index_finds_stored_text_with_highlights(self):
+        s, d = self.get("/api/search?q=%22Yes%203%22")
+        self.assertEqual(s, 200)
+        self.assertEqual(d["index"], "datastore")
+        self.assertEqual(d["rows"][0]["ev"], "EV-0002")
+        self.assertIn("\x02", d["rows"][0]["snip"])                       # hit markers for the browser to turn into <mark>
+        self.assertEqual(self.get("/api/search?q=zzzznotthere")[1]["total"], 0)
+        self.assertEqual(self.get("/api/search?q=")[1]["rows"], [])
+
+    def test_only_valid_configured_indexes_are_offered(self):
+        ids = [i["id"] for i in self.get("/api/search/indexes")[1]]
+        self.assertEqual(ids, ["datastore", "big"])                         # escaping path and injected identifier are dropped
+
+    def test_configured_index_prefix_phrase_and_ev_filter(self):
+        d = self.get("/api/search?index=big&q=pump*")[1]
+        self.assertEqual({r["ev"] for r in d["rows"]}, {"EV-0002", "EV-0003"})
+        self.assertEqual(next(r["loc"] for r in d["rows"] if r["ev"] == "EV-0002"), "p. 4")
+        self.assertEqual([r["ev"] for r in self.get("/api/search?index=big&q=pump*&ev=EV-0003")[1]["rows"]], ["EV-0003"])
+        self.assertEqual(len(self.get("/api/search?index=big&q=%22pump%20station%22")[1]["rows"]), 1)
+        self.assertEqual(self.get("/api/search?index=big&q=pump&ev=bad")[0], 400)
+
+    def test_query_syntax_cannot_break_the_search(self):
+        for evil in ('"', "AND OR NOT", "pump) OR (", "a* b* c*", "col:pump", "NEAR(", "\\"):
+            from urllib.parse import quote
+            self.assertEqual(self.get("/api/search?index=big&q=" + quote(evil))[0], 200, evil)
+
+    def test_stored_text_search_is_refreshed_by_ingest(self):
+        self.assertEqual(self.q("SELECT COUNT(*) FROM evidence_fts WHERE evidence_fts MATCH 'pump'")[0][0] > 0, True)

@@ -83,6 +83,7 @@ def ingest_evidence(con, case_dir, only=None):
                         (store.new_id(), evid, p.relative_to(case_dir).as_posix(), role, ext, p.stat().st_size, sha256(p), text))
         n += 1
     con.commit()
+    store.rebuild_search(con)
     return n
 
 def ingest_people(con, case_dir, loaded_from="people.csv"):

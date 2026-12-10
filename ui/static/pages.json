@@ -5,6 +5,12 @@
   "module": "/pages/dashboard.js"
  },
  {
+  "id": "search",
+  "title": "Search",
+  "module": "/pages/search.js",
+  "description": "Full-text search across the evidence, with highlighted passages."
+ },
+ {
   "id": "people",
   "title": "People",
   "module": "/pages/people.js",
