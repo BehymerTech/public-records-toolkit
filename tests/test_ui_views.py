@@ -427,3 +427,50 @@ class DataTablesApi(Base):
         self.assertEqual(self.get("/api/tables/vendors?sort=notes")[1]["rows"][-1][3], "")   # blanks last
         self.assertEqual(self.get("/api/tables/vendors?sort=x;drop")[1]["total"], 4)       # unknown sort ignored
         self.assertEqual(self.get("/api/tables/nope")[0], 404)
+
+class Graph(Base):
+    def post(self, path, body):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        c.request("POST", path, json.dumps(body), {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json"})
+        r = c.getresponse(); d = json.loads(r.read() or b"{}"); c.close()
+        return r.status, d
+
+    def ids(self):
+        g = lambda q: self.get("/api/people?q=" + q)[1]["rows"][0]["id"]
+        return g("Doe"), g("Roe"), g("Poe")
+
+    def test_evidence_edges_are_weak_and_labelled(self):
+        doe, roe, poe = self.ids()
+        d = self.get(f"/api/graph?seeds={doe}&via=evidence")[1]
+        pair = {frozenset((e["a"], e["b"])): e for e in d["edges"]}
+        self.assertIn(frozenset((doe, roe)), pair)                    # both appear in EV-0001
+        self.assertTrue(all(e["kind"] == "evidence" and e["label"].startswith("EV-") for e in d["edges"]))
+        self.assertEqual(self.get(f"/api/graph?seeds={doe}&via=relation")[1]["edges"], [])
+        self.assertEqual(self.get("/api/graph")[1]["nodes"], [])
+        self.assertEqual(self.get("/api/graph?seeds=bad")[1]["nodes"], [])
+
+    def test_recorded_links_roundtrip_and_validation(self):
+        doe, roe, poe = self.ids()
+        post = lambda b: self.post("/api/links", b)
+        self.assertEqual(post({"a": doe, "b": doe})[0], 400)
+        self.assertEqual(post({"a": doe, "b": roe, "confidence": "certain"})[0], 400)
+        self.assertEqual(post({"a": doe, "b": roe, "source_evidence": "see file"})[0], 400)
+        self.assertEqual(post({"a": doe, "b": str(uuid.uuid4())})[0], 404)
+        s, d = post({"a": doe, "b": poe, "kind": "business partner", "confidence": "medium", "note": "co-signed", "source_evidence": "EV-0003"})
+        self.assertEqual(s, 200)
+        g = self.get(f"/api/graph?seeds={poe}&via=link")[1]
+        e = g["edges"][0]
+        self.assertEqual((e["kind"], e["label"], e["confidence"], e["link_id"]), ("link", "business partner", "medium", d["id"]))
+        self.assertEqual({n["id"] for n in g["nodes"]}, {doe, poe})
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        c.request("DELETE", f"/api/links/{d['id']}", headers={"Host": f"127.0.0.1:{self.port}"}); r = c.getresponse(); r.read(); c.close()
+        self.assertEqual(r.status, 200)
+        self.assertEqual(self.get(f"/api/graph?seeds={poe}&via=link")[1]["edges"], [])
+
+    def test_relation_and_action_edges(self):
+        doe, roe, poe = self.ids()
+        con = store.connect(self.db)
+        store.add_fact(con, doe, "employer", "Water board", related=roe)
+        con.commit(); con.close()
+        e = self.get(f"/api/graph?seeds={roe}&via=relation")[1]["edges"]
+        self.assertEqual([(x["kind"], x["label"]) for x in e], [("relation", "employer")])      # found from the other end too

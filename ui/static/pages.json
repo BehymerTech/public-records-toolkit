@@ -35,6 +35,12 @@
   "description": "Pick people and dated facts and plot them on a timeline."
  },
  {
+  "id": "connections",
+  "title": "Connections",
+  "module": "/pages/connections.js",
+  "description": "A graph of how people, organizations and records connect."
+ },
+ {
   "id": "tables",
   "title": "Tables",
   "module": "/pages/tables.js",

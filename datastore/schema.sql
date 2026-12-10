@@ -189,3 +189,18 @@ CREATE TABLE IF NOT EXISTS data_tables (
   columns_json TEXT NOT NULL,                               -- [{"name": sql column, "label": header as written, "numeric": bool}]
   loaded_at    TEXT NOT NULL
 );
+
+-- Links: relationships a person records between two entities (employer, relative, associate, same address...), with how sure they are.
+CREATE TABLE IF NOT EXISTS links (
+  id              TEXT PRIMARY KEY,                         -- uuid4
+  a_entity_id     TEXT NOT NULL REFERENCES entities(id),
+  b_entity_id     TEXT NOT NULL REFERENCES entities(id),
+  kind            TEXT NOT NULL DEFAULT 'associated',
+  confidence      TEXT NOT NULL DEFAULT 'unrated' CHECK (confidence IN ('unrated','low','medium','high')),
+  note            TEXT NOT NULL DEFAULT '',
+  source_evidence TEXT NOT NULL DEFAULT '',
+  created         TEXT,
+  CHECK (a_entity_id != b_entity_id)
+);
+CREATE INDEX IF NOT EXISTS idx_links_a ON links(a_entity_id);
+CREATE INDEX IF NOT EXISTS idx_links_b ON links(b_entity_id);
