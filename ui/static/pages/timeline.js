@@ -23,6 +23,7 @@ function mark(shape, x, y, cls) {
 }
 
 export async function render(root, api, arg = "") {
+  root.classList.add("wide");
   const people = new Map();                         // id -> name
   let allFields = [], chosen = new Set(), data = null, hidden = new Set();
   const status = h("p", { class: "small", role: "status" });

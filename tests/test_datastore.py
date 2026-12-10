@@ -136,3 +136,19 @@ class DataTables(unittest.TestCase):
         con = store.connect(d / "x.db"); self.addCleanup(con.close)
         with self.assertRaises(ValueError):
             tables.load_csv(con, d, "../../etc/passwd")
+
+class LinksMigration(unittest.TestCase):
+    def test_old_confidence_links_become_status(self):
+        import sqlite3, tempfile, shutil
+        from datastore import store
+        d = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, d)
+        con = sqlite3.connect(d / "old.db")
+        con.executescript("""CREATE TABLE entities(id TEXT PRIMARY KEY, type TEXT, name TEXT, raw_name TEXT DEFAULT '', name_key TEXT DEFAULT '', description TEXT DEFAULT '', source_evidence TEXT DEFAULT '', updated TEXT);
+            CREATE TABLE links(id TEXT PRIMARY KEY, a_entity_id TEXT, b_entity_id TEXT, kind TEXT DEFAULT 'associated', confidence TEXT DEFAULT 'unrated', note TEXT DEFAULT '', source_evidence TEXT DEFAULT '', created TEXT);
+            INSERT INTO entities(id,type,name) VALUES ('a','Person','A'),('b','Person','B');
+            INSERT INTO links(id,a_entity_id,b_entity_id,confidence,note) VALUES ('1','a','b','high','n1'),('2','a','b','medium',''),('3','a','b','low','');""")
+        con.commit(); con.close()
+        c = store.connect(d / "old.db"); self.addCleanup(c.close)
+        self.assertEqual(dict(c.execute("SELECT id, status FROM links")), {"1": "confirmed", "2": "self_reported", "3": "unverified"})
+        self.assertEqual(c.execute("SELECT basis FROM links WHERE id='1'").fetchone()[0], "n1")
+        self.assertNotIn("confidence", [r[1] for r in c.execute("PRAGMA table_info(links)")])

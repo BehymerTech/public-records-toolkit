@@ -449,23 +449,58 @@ class Graph(Base):
         self.assertEqual(self.get("/api/graph")[1]["nodes"], [])
         self.assertEqual(self.get("/api/graph?seeds=bad")[1]["nodes"], [])
 
+    def put(self, path, body):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        c.request("PUT", path, json.dumps(body), {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json"})
+        r = c.getresponse(); d = json.loads(r.read() or b"{}"); c.close()
+        return r.status, d
+
     def test_recorded_links_roundtrip_and_validation(self):
         doe, roe, poe = self.ids()
         post = lambda b: self.post("/api/links", b)
         self.assertEqual(post({"a": doe, "b": doe})[0], 400)
-        self.assertEqual(post({"a": doe, "b": roe, "confidence": "certain"})[0], 400)
+        self.assertEqual(post({"a": doe, "b": roe, "status": "certain"})[0], 400)
         self.assertEqual(post({"a": doe, "b": roe, "source_evidence": "see file"})[0], 400)
+        self.assertEqual(post({"a": doe, "b": roe, "urls": "javascript:alert(1)"})[0], 400)
         self.assertEqual(post({"a": doe, "b": str(uuid.uuid4())})[0], 404)
-        s, d = post({"a": doe, "b": poe, "kind": "business partner", "confidence": "medium", "note": "co-signed", "source_evidence": "EV-0003"})
+        s, d = post({"a": doe, "b": poe, "kind": "business partner", "status": "self_reported", "basis": "co-signed the filing", "urls": "https://example.org/a\nhttps://example.org/b", "source_evidence": "EV-0003"})
         self.assertEqual(s, 200)
         g = self.get(f"/api/graph?seeds={poe}&via=link")[1]
         e = g["edges"][0]
-        self.assertEqual((e["kind"], e["label"], e["confidence"], e["link_id"]), ("link", "business partner", "medium", d["id"]))
+        self.assertEqual((e["kind"], e["label"], e["status"], e["weight"], e["link_id"]), ("link", "business partner", "self_reported", 2, d["id"]))
+        self.assertEqual(e["urls"], ["https://example.org/a", "https://example.org/b"])
         self.assertEqual({n["id"] for n in g["nodes"]}, {doe, poe})
+        self.assertEqual(self.put(f"/api/links/{d['id']}", {"status": "confirmed", "basis": "deed, EV-0003"})[0], 200)
+        self.assertEqual(self.get(f"/api/graph?seeds={poe}&via=link")[1]["edges"][0]["status"], "confirmed")
+        self.assertEqual(self.put(f"/api/links/{d['id']}", {"status": "bogus"})[0], 400)
+        self.assertEqual(self.put(f"/api/links/{uuid.uuid4()}", {"status": "confirmed"})[0], 404)
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
         c.request("DELETE", f"/api/links/{d['id']}", headers={"Host": f"127.0.0.1:{self.port}"}); r = c.getresponse(); r.read(); c.close()
         self.assertEqual(r.status, 200)
         self.assertEqual(self.get(f"/api/graph?seeds={poe}&via=link")[1]["edges"], [])
+
+    def test_weights_tracker_and_groups(self):
+        doe, roe, poe = self.ids()
+        con = store.connect(self.db)
+        biz = con.execute("SELECT id FROM entities WHERE type='Business' LIMIT 1").fetchone()[0]
+        con.close()
+        post = lambda a, b, st: self.post("/api/links", {"a": a, "b": b, "kind": "x", "status": st})
+        post(doe, roe, "confirmed"); post(doe, poe, "unverified"); post(roe, biz, "confirmed")
+        t = self.get("/api/graph")[1]                                              # no focus: the whole tracker, weight = own edges
+        self.assertTrue(t["tracker"])
+        w = {n["id"]: n["weight"] for n in t["nodes"]}
+        self.assertEqual((w[doe], w[roe], w[poe], w[biz]), (4, 6, 1, 3))
+        post(doe, biz, "unverified")                                              # a tie between two neighbours of the focus
+        f = self.get(f"/api/graph?seeds={roe}&via=link")[1]                       # focus on roe: doe and biz are direct (3 each), plus a quarter of what the other carries
+        w = {n["id"]: n["weight"] for n in f["nodes"]}
+        self.assertEqual({doe, biz, roe}, set(w))                                  # only the focus and its neighbours
+        self.assertEqual((w[doe], w[biz]), (3.25, 3.25))                           # 3 + min(unverified 1, 3) * .25
+        self.assertTrue(next(n for n in f["nodes"] if n["id"] == roe)["focus"])
+        self.assertEqual(self.put(f"/api/entities/{roe}/groups", {"groups": ["Board", "Town"]})[0], 200)
+        n = next(n for n in self.get(f"/api/graph?seeds={roe}&via=link")[1]["nodes"] if n["id"] == roe)
+        self.assertEqual(n["groups"], ["Board", "Town"])
+        self.assertEqual(self.put(f"/api/entities/{roe}/groups", {"groups": ["x"] * 6})[0], 400)
+        self.assertEqual(self.put(f"/api/entities/{uuid.uuid4()}/groups", {"groups": ["a"]})[0], 404)
 
     def test_relation_and_action_edges(self):
         doe, roe, poe = self.ids()

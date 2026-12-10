@@ -1,121 +1,267 @@
-// Connections: a graph around chosen people and organizations. Click a node to select it, expand it, or link it to another.
-import { h, qs, evLinks, commentsPanel } from "/app.js";
+// Connections: a weighted connection tracker. Nodes are people and organizations grouped in clusters; lines are connections whose
+// thickness and style show how well each is documented. Click a node to see its connections; open its page in one click.
+import { h, qs, evLinks, sortHead, commentsPanel } from "/app.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const svg = (tag, attrs = {}, ...kids) => { const el = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); el.append(...kids); return el; };
-const KINDS = { relation: "Relationship in a record", link: "Recorded link", action: "Request or outreach", evidence: "Named in the same evidence" };
-const W = 1000, H = 620, CONF = ["unrated", "low", "medium", "high"];
+const STATUS = { confirmed: { label: "Confirmed", w: 3.6, dash: "", help: "a public record or primary document" }, self_reported: { label: "Self-reported", w: 2.2, dash: "", help: "the subject's own résumé or posts" }, unverified: { label: "Unverified", w: 1.6, dash: "6 5", help: "one secondary source, or only named in the same evidence" } };
+const SW = { confirmed: 3, self_reported: 2, unverified: 1 };
+const KINDS = { relation: "Relationship in a record", link: "Recorded connection", action: "Request or outreach", evidence: "Named in the same evidence" };
+// 24x24 icons, drawn in the node. Chosen from what the node is (people, addresses, courts, accounts) or what its name says.
+const ICON = {
+  person: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5",
+  house: "M3 11.5 12 4l9 7.5M5.5 10v10.5h13V10M10 20.5v-5.5h4v5.5",
+  school: "M2.5 21h19M5 21V10l7-5 7 5v11M10 21v-4.5h4V21M12 5V2h3.5",
+  gov: "M3 21h18M12 3 21 8.5H3zM5.5 11v7.5M10 11v7.5M14 11v7.5M18.5 11v7.5",
+  doc: "M6.5 2.5h8l5 5v14h-13zM14.5 2.5v5h5M9.5 12.5h7M9.5 16.5h7",
+  group: "M8 5.5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM16.5 5.5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM2 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M11.5 15.2c1.3-.5 3-.7 5-.7 3.3 0 5.5 2.2 5.5 5.5",
+  church: "M12 2v6M9.5 4.5h5M5 21v-9l7-4 7 4v9zM10 21v-4a2 2 0 0 1 4 0v4",
+  social: "M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6zM15.8 8.5v4.8a2.6 2.6 0 0 0 5.2 0V12a9 9 0 1 0-3.6 7.2",
+  court: "M12 3v17.5M7.5 21h9M4.5 7h15M4.5 7 2 13a2.6 2.6 0 0 0 5 0zM19.5 7 17 13a2.6 2.6 0 0 0 5 0z",
+  license: "M2.5 5h19v14h-19zM8.5 8.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4zM14.5 10h4.5M14.5 14h4.5",
+  fund: "M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19zM15.2 9a3.2 2.2 0 0 0-3.2-1.6c-1.9 0-3.1 1-3.1 2.2 0 2.9 6.3 1.6 6.3 4.6 0 1.3-1.3 2.3-3.2 2.3a3.3 2.3 0 0 1-3.3-1.7M12 5.5v13",
+  event: "M3 5h18v16H3zM3 10h18M8 2.5v4.5M16 2.5v4.5",
+  building: "M5 21V4h14v17M9 8h2M13 8h2M9 12h2M13 12h2M9 16h2M13 16h2M3 21h18",
+};
+function iconOf(n) {
+  const t = (n.map_type || "").toLowerCase(), nm = n.name.toLowerCase();
+  if (n.type === "Person") return "person";
+  if (n.type === "Address") return "house";
+  if (ICON[t.replace(/ .*/, "")]) return t.replace(/ .*/, "");
+  if (t === "social account") return "social";
+  if (t === "event listing") return "event";
+  if (/school|university|college|academy|district/.test(nm)) return "school";
+  if (/church|baptist|ministr/.test(nm)) return "church";
+  if (/court|judge/.test(nm)) return "court";
+  if (/board|city|county|township|commission|department|agency|state of|office of|police|sheriff/.test(nm)) return "gov";
+  if (/club|fraternity|association|alumni|foundation|nonprofit|band|team/.test(nm)) return "group";
+  if (/llc|inc\b|corp|company|\bco\b|ltd/.test(nm)) return "doc";
+  return "building";
+}
+const hue = (name) => { let x = 0; for (const c of name) x = (x * 31 + c.charCodeAt(0)) % 360; return x; };
+const color = (g) => `hsl(${(hue(g) * 1.7) % 360} 62% 52%)`;
 
-function layout(nodes, edges, pos) {
-  for (const n of nodes) if (!pos.has(n.id)) pos.set(n.id, { x: W / 2 + (Math.random() - 0.5) * 300, y: H / 2 + (Math.random() - 0.5) * 300 });
-  const idx = new Map(nodes.map((n) => [n.id, pos.get(n.id)]));
-  for (let it = 0; it < 260; it++) {
-    const cool = 1 - it / 260;
-    for (const a of nodes) for (const b of nodes) {
-      if (a.id >= b.id) continue;
-      const p = idx.get(a.id), q = idx.get(b.id);
-      let dx = p.x - q.x, dy = p.y - q.y, d2 = dx * dx + dy * dy + 0.01, d = Math.sqrt(d2);
-      const f = (9000 / d2) * cool;
-      p.x += (dx / d) * f; p.y += (dy / d) * f; q.x -= (dx / d) * f; q.y -= (dy / d) * f;
+function layout(nodes, edges, W, H) {
+  // clusters sit on a ring around the focus; inside, nodes repel, springs pull connected ones together, and label-sized boxes may not overlap
+  const count = new Map(); for (const n of nodes) count.set(n.group, (count.get(n.group) || 0) + 1);
+  const ring = [...count.keys()].filter((k) => k !== "Subject").sort((a, b) => count.get(b) - count.get(a));
+  const order = []; ring.forEach((k, i) => (i % 2 ? order.push(k) : order.unshift(k)));       // big clusters end up apart from each other
+  const centers = new Map([["Subject", { x: W / 2, y: H / 2 }]]);
+  order.forEach((k, i) => { const a = (i / order.length) * Math.PI * 2 - Math.PI / 2; centers.set(k, { x: W / 2 + Math.cos(a) * W * 0.37, y: H / 2 + Math.sin(a) * H * 0.38 }); });
+  let seed = 7; const rnd = () => ((seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296);
+  for (const n of nodes) { const c = centers.get(n.group) || centers.get("Subject"); n.x = c.x + (rnd() - 0.5) * 160; n.y = c.y + (rnd() - 0.5) * 160; n.vx = n.vy = 0; }
+  const idx = new Map(nodes.map((n) => [n.id, n]));
+  const BW = 170, BH = 66;                                                                       // room a node and its two label lines need
+  for (let it = 0; it < 520; it++) {
+    const k = 1 - it / 520;
+    for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+      const a = nodes[i], b = nodes[j]; const dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy + 0.1, d = Math.sqrt(d2);
+      const f = (9000 / d2) * k; a.vx += (dx / d) * f; a.vy += (dy / d) * f; b.vx -= (dx / d) * f; b.vy -= (dy / d) * f;
+      const cross = a.group !== b.group ? 1 : 0, ox = BW + cross * 70 - Math.abs(dx), oy = BH + cross * 40 - Math.abs(dy);
+      if (ox > 0 && oy > 0) { if (ox < oy) { const s = (dx >= 0 ? 1 : -1) * ox * 0.35; a.x += s; b.x -= s; } else { const s = (dy >= 0 ? 1 : -1) * oy * 0.35; a.y += s; b.y -= s; } }
     }
     for (const e of edges) {
-      const p = idx.get(e.a), q = idx.get(e.b); if (!p || !q) continue;
-      const dx = q.x - p.x, dy = q.y - p.y, d = Math.sqrt(dx * dx + dy * dy) + 0.01, f = (d - 110) * 0.02 * cool;
-      p.x += (dx / d) * f; p.y += (dy / d) * f; q.x -= (dx / d) * f; q.y -= (dy / d) * f;
+      const a = idx.get(e.a), b = idx.get(e.b); if (!a || !b) continue;
+      const same = a.group === b.group, dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) + 0.1;
+      const f = (d - (same ? 140 : 320)) * (same ? 0.03 : 0.002) * k;
+      a.vx += (dx / d) * f; a.vy += (dy / d) * f; b.vx -= (dx / d) * f; b.vy -= (dy / d) * f;
     }
-    for (const n of nodes) { const p = idx.get(n.id); p.x += (W / 2 - p.x) * 0.004; p.y += (H / 2 - p.y) * 0.004; p.x = Math.max(30, Math.min(W - 30, p.x)); p.y = Math.max(24, Math.min(H - 24, p.y)); }
+    for (const n of nodes) {
+      const c = centers.get(n.group) || centers.get("Subject"), pull = n.focus ? 0.3 : 0.06;
+      n.vx += (c.x - n.x) * pull * k; n.vy += (c.y - n.y) * pull * k;
+      n.x += n.vx * 0.5; n.y += n.vy * 0.5; n.vx *= 0.55; n.vy *= 0.55;
+      n.x = Math.max(100, Math.min(W - 100, n.x)); n.y = Math.max(70, Math.min(H - 70, n.y));
+    }
   }
 }
 
 export async function render(root, api, arg = "") {
-  let seeds = arg.split(",").filter((x) => /^[0-9a-f-]{36}$/.test(x));
-  const via = new Set(Object.keys(KINDS)), pos = new Map();
-  let data = { nodes: [], edges: [] }, selected = null, selEdge = null;
-  const status = h("p", { class: "small", role: "status" }), stage = h("div", { class: "tl-stage" }), panel = h("div", { class: "panel" });
-  const pick = h("input", { id: "g-q", type: "search", placeholder: "add a person or organization by name or ID", autocomplete: "off" }), results = h("ul", { class: "pickresults", hidden: true });
-  const kinds = h("div", { class: "fieldchecks" }, Object.entries(KINDS).map(([k, label]) => {
-    const box = h("input", { type: "checkbox", id: "gk-" + k, checked: true });
-    box.addEventListener("change", () => { if (box.checked) via.add(k); else via.delete(k); load(); });
-    return h("label", { class: "check", for: "gk-" + k }, box, label);
-  }));
+  root.classList.add("wide");
+  // "#connections/<id>,<id>" expands from the records around those people; "#connections/@<id>" opens the tracker with that node selected
+  const pre = arg.startsWith("@") ? arg.slice(1) : "";
+  const seeds = pre ? [] : arg.split(",").filter((x) => /^[0-9a-f-]{36}$/.test(x));
+  const onStatus = new Set(Object.keys(STATUS)), onGroup = new Set(), onKind = new Set(Object.keys(KINDS));
+  let data, nodes = [], edges = [], idx = new Map(), sel = /^[0-9a-f-]{36}$/.test(pre) ? pre : null, selEdge = null, minW = 0, found = "";
+  const W = 2000;
+  const status = h("p", { class: "small", role: "status" }), stage = h("div", { class: "tl-stage cmap" }), side = h("aside", { class: "panel cside", "aria-live": "polite" }), ledger = h("tbody");
+  const bar = h("div", { class: "cbar" });
+  const find = h("input", { id: "c-find", type: "search", placeholder: "find a node", autocomplete: "off" });
+  const add = h("input", { id: "c-add", type: "search", placeholder: "add someone from the records", autocomplete: "off" }), results = h("ul", { class: "pickresults", hidden: true });
+  const minRange = h("input", { id: "c-min", type: "range", min: 0, max: 12, step: 0.5, value: 0 });
+  const minLabel = h("span", { class: "small" }, "0");
   let timer;
-  pick.addEventListener("input", () => {
+  find.addEventListener("input", () => { found = find.value.trim().toLowerCase(); paint(); const m = nodes.filter((n) => found && n.name.toLowerCase().includes(found)); if (m.length === 1) select(m[0].id); });
+  minRange.addEventListener("input", () => { minW = +minRange.value; minLabel.textContent = minW; paint(); });
+  add.addEventListener("input", () => {
     clearTimeout(timer);
     timer = setTimeout(async () => {
-      const t = pick.value.trim(); if (t.length < 2) { results.hidden = true; return; }
+      const t = add.value.trim(); if (t.length < 2) { results.hidden = true; return; }
       const d = await api.get("/api/people" + qs({ q: t, limit: 8 }));
-      results.replaceChildren(...d.rows.map((r) => { const b = h("button", { class: "link", type: "button" }, `${r.name} · ${r.type}${r.state_id ? " · " + r.state_id : ""}`); b.addEventListener("click", () => { addSeed(r.id); results.hidden = true; pick.value = ""; }); return h("li", {}, b); }), d.rows.length ? "" : h("li", { class: "small" }, "Nobody matches."));
+      results.replaceChildren(...d.rows.map((r) => { const b = h("a", { href: "#connections/" + [...new Set([...seeds, r.id])].join(",") }, `${r.name} · ${r.type}${r.state_id ? " · " + r.state_id : ""}`); return h("li", {}, b); }), d.rows.length ? "" : h("li", { class: "small" }, "Nobody matches."));
       results.hidden = false;
     }, 250);
   });
-  root.append(h("h2", {}, "Connections"),
-    h("p", { class: "small" }, "Add people or organizations, then click a node to expand it. Solid lines are recorded relationships; dashed lines are weaker (named in the same evidence). Link two things yourself from the side panel."),
-    h("div", { class: "pickwrap" }, h("label", { for: "g-q" }, "Add"), pick, results), kinds, status, stage, panel);
 
-  function addSeed(id) { if (!seeds.includes(id)) seeds = [...seeds, id].slice(-12); selected = id; load(); }
   async function load() {
-    location.replace("#connections/" + seeds.join(","));
-    if (!seeds.length) { data = { nodes: [], edges: [] }; draw(); return; }
-    data = await api.get("/api/graph" + qs({ seeds: seeds.join(","), via: [...via].join(",") }));
-    layout(data.nodes, data.edges, pos);
-    draw();
+    data = await api.get("/api/graph" + qs({ seeds: seeds.join(","), via: [...Object.keys(KINDS)].join(",") }));
+    nodes = data.nodes.map((n) => ({ ...n, group: n.groups[0] || (n.focus ? "Subject" : "Ungrouped"), r: n.focus ? 24 : Math.max(12, Math.min(30, 8 + Math.sqrt(n.weight) * 3.6)) }));
+    idx = new Map(nodes.map((n) => [n.id, n]));
+    edges = data.edges.map((e, i) => ({ ...e, i }));
+    const H = Math.max(900, Math.min(2400, 600 + nodes.length * 14));
+    if (sel && !idx.has(sel)) { location.replace("#connections/" + sel); return; }          // not in the tracker yet: show what the records tie to it
+    layout(nodes, edges, W, H);
+    for (const g of new Set(nodes.flatMap((n) => [n.group, ...n.groups]))) onGroup.add(g);
+    draw(H);
   }
 
-  function draw() {
-    stage.replaceChildren(); panel.replaceChildren();
-    status.textContent = data.nodes.length ? `${data.nodes.length} nodes, ${data.edges.length} connections${data.truncated ? "; only the best-connected are shown, remove a seed or a connection type to narrow" : ""}.` : "Add someone to begin.";
-    if (!data.nodes.length) return;
-    const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "tl graph", role: "img", "aria-label": "Connections between the selected people and organizations" });
-    for (const e of data.edges) {
-      const p = pos.get(e.a), q = pos.get(e.b); if (!p || !q) continue;
-      const l = svg("line", { x1: p.x, y1: p.y, x2: q.x, y2: q.y, class: `edge ${e.kind}${selEdge === e ? " sel" : ""}` });
-      const hit = svg("line", { x1: p.x, y1: p.y, x2: q.x, y2: q.y, class: "edgehit", tabindex: 0, role: "button", "aria-label": `${KINDS[e.kind]}: ${e.label}` });
-      const pick = () => { selEdge = e; selected = null; draw(); };
-      hit.addEventListener("click", pick); hit.addEventListener("keydown", (k) => { if (k.key === "Enter") pick(); });
-      g.append(l, hit);
+  const visibleEdge = (e) => onStatus.has(e.status) && onKind.has(e.kind) && visibleNode(idx.get(e.a)) && visibleNode(idx.get(e.b));
+  const visibleNode = (n) => n && onGroup.has(n.group) && (n.focus || n.weight >= minW);
+
+  let gEdges, gNodes, gHulls, eEl = new Map(), nEl = new Map(), hullEl = new Map();
+  function draw(H) {
+    stage.replaceChildren();
+    if (!nodes.length) { status.textContent = "Nothing recorded yet. Add someone from the records, then record connections from their panel."; side.replaceChildren(); ledger.replaceChildren(); stage.append(h("p", { class: "empty" }, "No connections to show.")); return; }
+    const x0 = Math.min(...nodes.map((n) => n.x)) - 130, x1 = Math.max(...nodes.map((n) => n.x)) + 130, y0 = Math.min(...nodes.map((n) => n.y)) - 90, y1 = Math.max(...nodes.map((n) => n.y)) + 100;
+    const g = svg("svg", { viewBox: `${x0} ${y0} ${x1 - x0} ${y1 - y0}`, class: "cm", role: "group", "aria-label": "Connection map. Nodes are people and organizations; click one to see its connections." });
+    gHulls = svg("g"); gEdges = svg("g"); gNodes = svg("g"); g.append(gHulls, gEdges, gNodes);
+    eEl.clear(); nEl.clear(); hullEl.clear();
+    for (const k of new Set(nodes.map((n) => n.group))) {
+      if (k === "Subject") continue;
+      const r = svg("rect", { class: "hull", rx: 18, fill: color(k) }), b = svg("rect", { class: "hullb", rx: 18, stroke: color(k) }), t = svg("text", { class: "hl", fill: color(k) }); t.textContent = k;
+      gHulls.append(r, b, t); hullEl.set(k, [r, b, t]);
     }
-    for (const n of data.nodes) {
-      const p = pos.get(n.id);
-      const shape = n.type === "Person" ? svg("circle", { cx: p.x, cy: p.y, r: n.seed ? 11 : 8, class: "node person" }) : svg("rect", { x: p.x - 9, y: p.y - 9, width: 18, height: 18, class: "node org" });
-      if (selected === n.id) shape.classList.add("sel");
-      const t = svg("text", { x: p.x + 13, y: p.y + 4, class: "nodelabel" }); t.textContent = n.name.length > 26 ? n.name.slice(0, 25) + "…" : n.name;
-      const hit = svg("circle", { cx: p.x, cy: p.y, r: 14, class: "hit", tabindex: 0, role: "button", "aria-label": `${n.name}, ${n.type}` });
-      const choose = () => { selected = n.id; selEdge = null; draw(); };
-      hit.addEventListener("click", choose); hit.addEventListener("keydown", (k) => { if (k.key === "Enter") choose(); });
-      hit.addEventListener("pointerdown", (ev) => {
-        hit.setPointerCapture(ev.pointerId);
-        const move = (m) => { const r = g.getBoundingClientRect(); p.x = ((m.clientX - r.left) / r.width) * W; p.y = ((m.clientY - r.top) / r.height) * H; draw(); };
-        hit.addEventListener("pointermove", move); hit.addEventListener("pointerup", () => hit.removeEventListener("pointermove", move), { once: true });
+    for (const e of edges) {
+      const l = svg("line", { class: `edge ${e.kind}` }), hit = svg("line", { class: "edgehit", tabindex: 0, role: "button", "aria-label": `${idx.get(e.a).name} to ${idx.get(e.b).name}: ${e.label}` });
+      const t = svg("title"); t.textContent = `${idx.get(e.a).name} — ${idx.get(e.b).name}: ${e.label} (${STATUS[e.status].label})`; hit.append(t);
+      const pick = () => { selEdge = e; sel = null; paint(); panel(); };
+      hit.addEventListener("click", pick); hit.addEventListener("keydown", (k) => { if (k.key === "Enter") pick(); });
+      const lab = svg("text", { class: "elabel" }); lab.textContent = e.label.length > 40 ? e.label.slice(0, 39) + "…" : e.label;
+      gEdges.append(l, hit, lab); eEl.set(e.i, [l, hit, lab]);
+    }
+    for (const n of nodes) {
+      const grp = svg("g", { class: "node", tabindex: 0, role: "button", "aria-label": `${n.name}, ${n.type}, weight ${n.weight}. Enter selects, Shift+Enter opens its page.` });
+      const c = svg("circle", { r: n.r, class: "nc", stroke: n.focus ? "var(--err)" : color(n.group) });
+      if (n.focus) c.setAttribute("fill", "var(--err)");
+      const ic = svg("g", { class: "ic", "pointer-events": "none", transform: `scale(${(n.r * 1.1) / 24}) translate(-12,-12)`, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round", stroke: n.focus ? "var(--surface)" : "var(--fg)", "stroke-width": 2 }, svg("path", { d: ICON[iconOf(n)] }));
+      const nm = svg("text", { class: "nm", "text-anchor": "middle", y: n.r + 15 }); nm.textContent = n.name.length > 28 ? n.name.slice(0, 27) + "…" : n.name;
+      const sb = svg("text", { class: "sb", "text-anchor": "middle", y: n.r + 28 }); sb.textContent = n.sub.length > 46 ? n.sub.slice(0, 45) + "…" : n.sub;
+      grp.append(c, ic, nm, sb); gNodes.append(grp); nEl.set(n.id, grp);
+      let moved = false;
+      grp.addEventListener("pointerdown", (ev) => {
+        grp.setPointerCapture(ev.pointerId); moved = false;
+        const move = (m) => { const r = g.getBoundingClientRect(); const nx = x0 + ((m.clientX - r.left) / r.width) * (x1 - x0), ny = y0 + ((m.clientY - r.top) / r.height) * (y1 - y0); if (Math.abs(nx - n.x) + Math.abs(ny - n.y) > 3) moved = true; n.x = nx; n.y = ny; place(); };
+        grp.addEventListener("pointermove", move); grp.addEventListener("pointerup", () => { grp.removeEventListener("pointermove", move); if (!moved) select(n.id); }, { once: true });
       });
-      g.append(shape, t, hit);
+      grp.addEventListener("dblclick", () => { location.hash = "#people/" + n.id; });
+      grp.addEventListener("keydown", (k) => { if (k.key === "Enter") { k.preventDefault(); if (k.shiftKey) location.hash = "#people/" + n.id; else select(n.id); } });
     }
     stage.append(g);
-    const node = data.nodes.find((n) => n.id === selected);
-    if (node) nodePanel(node); else if (selEdge) edgePanel(selEdge);
+    place(); paint(); panel();
   }
 
-  function nodePanel(n) {
-    const exp = h("button", { class: "primary" }, seeds.includes(n.id) ? "Already a starting point" : "Expand from here");
-    exp.disabled = seeds.includes(n.id); exp.addEventListener("click", () => addSeed(n.id));
-    const rm = h("button", {}, "Remove from map"); rm.disabled = !seeds.includes(n.id) || seeds.length < 2;
-    rm.addEventListener("click", () => { seeds = seeds.filter((s) => s !== n.id); selected = null; load(); });
-    const others = data.nodes.filter((o) => o.id !== n.id);
+  function place() {
+    for (const e of edges) { const a = idx.get(e.a), b = idx.get(e.b), [l, hit, lab] = eEl.get(e.i); for (const el of [l, hit]) { el.setAttribute("x1", a.x); el.setAttribute("y1", a.y); el.setAttribute("x2", b.x); el.setAttribute("y2", b.y); } lab.setAttribute("x", (a.x + b.x) / 2); lab.setAttribute("y", (a.y + b.y) / 2 - 4); }
+    for (const n of nodes) nEl.get(n.id).setAttribute("transform", `translate(${n.x},${n.y})`);
+    for (const [k, [r, b, t]] of hullEl) {
+      const pts = nodes.filter((n) => n.group === k && visibleNode(n)); if (!pts.length) { for (const el of [r, b, t]) el.setAttribute("display", "none"); continue; }
+      const x0 = Math.min(...pts.map((p) => p.x - p.r)) - 60, x1 = Math.max(...pts.map((p) => p.x + p.r)) + 60, y0 = Math.min(...pts.map((p) => p.y - p.r)) - 44, y1 = Math.max(...pts.map((p) => p.y + p.r)) + 52;
+      for (const el of [r, b]) { el.setAttribute("x", x0); el.setAttribute("y", y0); el.setAttribute("width", x1 - x0); el.setAttribute("height", y1 - y0); el.removeAttribute("display"); }
+      t.setAttribute("x", x0 + 12); t.setAttribute("y", y0 + 22); t.removeAttribute("display");
+    }
+  }
+
+  function paint() {
+    if (!nodes.length) return;
+    const nb = new Set(sel ? [sel] : []);
+    if (sel) for (const e of edges) if (visibleEdge(e)) { if (e.a === sel) nb.add(e.b); if (e.b === sel) nb.add(e.a); }
+    if (selEdge) { nb.add(selEdge.a); nb.add(selEdge.b); }
+    for (const n of nodes) {
+      const el = nEl.get(n.id), vis = visibleNode(n);
+      el.setAttribute("display", vis ? "" : "none");
+      el.classList.toggle("dim", (!!(sel || selEdge) && !nb.has(n.id)) || (!!found && !n.name.toLowerCase().includes(found)));
+      el.classList.toggle("sel", n.id === sel);
+      el.querySelector(".nc").setAttribute("stroke-width", n.id === sel ? 6 : 3);
+    }
+    const mineCount = sel ? edges.filter((e) => visibleEdge(e) && (e.a === sel || e.b === sel)).length : 0;
+    for (const e of edges) {
+      const [l, hit, lab] = eEl.get(e.i), vis = visibleEdge(e), mine = sel ? e.a === sel || e.b === sel : selEdge === e, S = STATUS[e.status];
+      for (const el of [l, hit, lab]) el.setAttribute("display", vis ? "" : "none");
+      l.setAttribute("stroke-width", S.w + (mine ? 1 : 0)); l.setAttribute("stroke-dasharray", S.dash);
+      l.setAttribute("stroke-opacity", sel || selEdge ? (mine ? 0.95 : 0.06) : 0.32);
+      lab.setAttribute("display", vis && mine && (selEdge || mineCount <= 8) ? "" : "none");       // many labels at once only hide each other; hover a line for its label
+    }
+    place();
+    const ve = edges.filter(visibleEdge);
+    status.textContent = `${nodes.filter(visibleNode).length} nodes, ${ve.length} connections${data.truncated ? " (the most strongly connected are shown)" : ""}.${data.tracker ? "" : " Showing everything the records tie to the people you added."}`;
+    ledger.replaceChildren(...ve.slice().sort((a, b) => ledgerSort(a, b)).map((e) => {
+      const tr = h("tr", { class: selEdge === e ? "selrow" : "" }, h("td", { class: "cell-title" }, h("strong", {}, idx.get(e.a).name), " — ", h("strong", {}, idx.get(e.b).name), h("div", { class: "small" }, e.label)),
+        h("td", {}, h("span", { class: "st " + e.status }, STATUS[e.status].label), h("div", { class: "small" }, "weight " + SW[e.status])), h("td", { class: "cell-title small" }, (e.basis || "").slice(0, 400), e.evidence ? h("div", {}, evLinks(e.evidence)) : ""));
+      tr.addEventListener("click", () => { selEdge = e; sel = null; paint(); panel(); });
+      return tr;
+    }));
+  }
+  const lsort = { sort: "weight", dir: "desc" };
+  const ledgerSort = (a, b) => {
+    const key = (e) => lsort.sort === "weight" ? SW[e.status] : lsort.sort === "who" ? idx.get(e.a).name.toLowerCase() : (e.label || "").toLowerCase();
+    const x = key(a), y = key(b), d = lsort.dir === "desc" ? -1 : 1;
+    return (x < y ? -1 : x > y ? 1 : 0) * d || idx.get(a.a).name.localeCompare(idx.get(b.a).name);
+  };
+
+  function select(id) { sel = id; selEdge = null; paint(); panel(); }
+
+  function panel() {
+    side.replaceChildren();
+    const n = idx.get(sel);
+    if (n) {
+      const mine = edges.filter((e) => visibleEdge(e) && (e.a === n.id || e.b === n.id)).sort((a, b) => b.weight - a.weight);
+      const open = h("a", { class: "button primary", href: "#people/" + n.id }, `Open ${n.name} →`);
+      const kv = h("p", { class: "small" }, `${n.type}${n.map_type && n.map_type !== n.type ? " · " + n.map_type : ""} · weight ${n.weight} · ${mine.length} connection${mine.length === 1 ? "" : "s"}`);
+      const gin = h("input", { id: "g-in", size: 30, value: n.groups.join(", "), "aria-label": "Groups, separated by commas" }), gsave = h("button", {}, "Save groups"), gmsg = h("span", { class: "small" });
+      gsave.addEventListener("click", async () => { try { await api.put(`/api/entities/${n.id}/groups`, { groups: gin.value.split(",").map((x) => x.trim()).filter(Boolean) }); await load(); sel = n.id; paint(); panel(); } catch (e) { gmsg.textContent = e.message; } });
+      side.append(h("h2", {}, n.name), kv, n.sub ? h("p", { class: "small" }, n.sub) : "", h("div", {}, open, " ", seeds.includes(n.id) ? "" : h("a", { class: "button", href: "#connections/" + [...new Set([...seeds, n.id])].join(",") }, "Expand from the records")),
+        h("ul", { class: "clist" }, mine.map((e) => {
+          const o = idx.get(e.a === n.id ? e.b : e.a);
+          const go = h("a", { href: "#people/" + o.id, title: "Open " + o.name, "aria-label": "Open " + o.name }, "↗"), pick = h("button", { class: "link" }, o.name);
+          pick.addEventListener("click", () => select(o.id));
+          return h("li", {}, h("span", { class: "st " + e.status }, STATUS[e.status].label), " ", pick, " ", go, h("div", { class: "small" }, e.label), e.basis ? h("div", { class: "small basis" }, e.basis.slice(0, 260) + (e.basis.length > 260 ? "…" : "")) : "", e.evidence ? h("div", { class: "small" }, evLinks(e.evidence)) : "");
+        })),
+        linkForm(n), h("details", {}, h("summary", {}, "Groups"), h("div", {}, gin, " ", gsave, " ", gmsg), h("p", { class: "small" }, "The first group is the node's cluster; others are shown on its page. Known groups: " + data.groups.join(", "))), commentsPanel(api, "entity", n.id));
+      return;
+    }
+    if (selEdge) {
+      const e = selEdge, a = idx.get(e.a), b = idx.get(e.b);
+      side.append(h("h2", {}, h("a", { href: "#people/" + a.id }, a.name), " — ", h("a", { href: "#people/" + b.id }, b.name)), h("p", {}, h("span", { class: "st " + e.status }, STATUS[e.status].label), " · ", KINDS[e.kind], ": ", e.label), h("p", { class: "small" }, STATUS[e.status].help + "."),
+        e.basis ? h("p", { class: "basis" }, e.basis) : "", e.evidence ? h("p", { class: "small" }, "Evidence: ", evLinks(e.evidence)) : "", (e.urls || []).length ? h("ul", { class: "small" }, e.urls.map((u) => h("li", {}, h("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, u)))) : "");
+      if (e.link_id) {
+        const st = h("select", { "aria-label": "Status" }, Object.entries(STATUS).map(([k, v]) => h("option", { value: k, selected: k === e.status }, v.label))), basis = h("textarea", { rows: 3, "aria-label": "Basis" }, e.basis || "");
+        const save = h("button", { class: "primary" }, "Save"), del = h("button", {}, "Delete this connection"), msg = h("span", { class: "small" });
+        save.addEventListener("click", async () => { try { await api.put("/api/links/" + e.link_id, { status: st.value, basis: basis.value }); await load(); } catch (x) { msg.textContent = x.message; } });
+        del.addEventListener("click", async () => { await api.del("/api/links/" + e.link_id); selEdge = null; await load(); });
+        side.append(h("details", {}, h("summary", {}, "Edit"), st, basis, h("div", {}, save, " ", del, " ", msg)), commentsPanel(api, "link", e.link_id));
+      } else side.append(h("p", { class: "small" }, "This line is read from the records, so it can't be edited here."));
+      return;
+    }
+    side.append(h("p", { class: "small" }, "Click a node to see what connects to it and open its page. Double-click a node to go straight to its page. Click a line to see why it is there. Drag to rearrange."));
+  }
+
+  function linkForm(n) {
+    const others = nodes.filter((o) => o.id !== n.id).sort((a, b) => a.name.localeCompare(b.name));
     const to = h("select", { id: "l-to" }, others.map((o) => h("option", { value: o.id }, o.name)));
-    const kind = h("input", { id: "l-kind", value: "associated", size: 18 }), conf = h("select", { id: "l-conf" }, CONF.map((c) => h("option", { value: c }, c)));
-    const note = h("input", { id: "l-note", size: 40 }), ev = h("input", { id: "l-ev", size: 22, placeholder: "EV-0001" });
-    const msg = h("p", { class: "msg", role: "status" }), save = h("button", { class: "primary" }, "Record link"); save.disabled = !others.length;
-    save.addEventListener("click", async () => { try { await api.post("/api/links", { a: n.id, b: to.value, kind: kind.value, confidence: conf.value, note: note.value, source_evidence: ev.value }); load(); } catch (e) { msg.className = "msg err"; msg.textContent = e.message; } });
-    panel.append(h("h3", {}, h("a", { href: "#people/" + n.id }, n.name), " ", h("span", { class: "badge pending" }, n.type)), h("div", {}, exp, " ", rm),
-      h("details", {}, h("summary", {}, "Record a link from this to another node"), h("div", { class: "form" }, h("label", { for: "l-to" }, "To"), to, h("label", { for: "l-kind" }, "Kind"), kind, h("label", { for: "l-conf" }, "Confidence"), conf, h("label", { for: "l-note" }, "Note"), note, h("label", { for: "l-ev" }, "Evidence"), ev), save, msg),
-      commentsPanel(api, "entity", n.id));
+    const kind = h("input", { id: "l-kind", size: 28, placeholder: "e.g. Band teacher, hired 2022" }), st = h("select", { id: "l-st" }, Object.entries(STATUS).map(([k, v]) => h("option", { value: k }, `${v.label} (${SW[k]})`)));
+    const basis = h("textarea", { id: "l-basis", rows: 3, placeholder: "what supports it" }), urls = h("textarea", { id: "l-urls", rows: 2, placeholder: "source pages, one per line" }), ev = h("input", { id: "l-ev", size: 22, placeholder: "EV-0001; EV-0002" });
+    const msg = h("p", { class: "msg", role: "status" }), save = h("button", { class: "primary" }, "Record connection"); save.disabled = !others.length;
+    save.addEventListener("click", async () => { try { await api.post("/api/links", { a: n.id, b: to.value, kind: kind.value, status: st.value, basis: basis.value, urls: urls.value, source_evidence: ev.value }); await load(); sel = n.id; paint(); panel(); } catch (e) { msg.className = "msg err"; msg.textContent = e.message; } });
+    return h("details", {}, h("summary", {}, "Record a connection from here"), h("div", { class: "form" }, h("label", { for: "l-to" }, "To"), to, h("label", { for: "l-kind" }, "What it is"), kind, h("label", { for: "l-st" }, "How well documented"), st, h("label", { for: "l-basis" }, "Basis"), basis, h("label", { for: "l-urls" }, "Sources"), urls, h("label", { for: "l-ev" }, "Evidence"), ev), save, msg);
   }
 
-  function edgePanel(e) {
-    const name = (id) => data.nodes.find((n) => n.id === id)?.name ?? "";
-    const body = [h("h3", {}, `${name(e.a)} — ${name(e.b)}`), h("p", {}, h("strong", {}, KINDS[e.kind]), `: ${e.label}`, e.confidence ? ` (confidence: ${e.confidence})` : ""), e.note ? h("p", { class: "small" }, e.note) : "", e.evidence ? h("p", { class: "small" }, "Evidence: ", evLinks(e.evidence)) : "",
-      e.kind === "evidence" ? h("p", { class: "small" }, "These two only appear in the same evidence item. That is not a relationship until someone confirms it.") : ""];
-    if (e.link_id) { const d = h("button", {}, "Delete this link"); d.addEventListener("click", async () => { await api.del("/api/links/" + e.link_id); selEdge = null; load(); }); body.push(d, commentsPanel(api, "link", e.link_id)); }
-    panel.append(...body);
-  }
+  // controls
+  const chip = (set, key, label, swatch, after) => { const b = h("button", { type: "button", class: "chip", "aria-pressed": "true" }, swatch, label); b.addEventListener("click", () => { set.has(key) ? set.delete(key) : set.add(key); b.setAttribute("aria-pressed", String(set.has(key))); paint(); }); return b; };
+  root.append(h("h2", {}, "Connections"),
+    h("p", { class: "small" }, seeds.length ? h("span", {}, "Showing what the records tie to the people you added. ", h("a", { href: "#connections" }, "Back to the tracker")) : "The tracker: every recorded connection, weighted by how strongly it ties to the subject. Thicker, solid lines are better documented."),
+    h("div", { class: "filters" }, h("div", {}, h("label", { for: "c-find" }, "Find"), find), h("div", { class: "pickwrap" }, h("label", { for: "c-add" }, "Add from the records"), add, results), h("div", {}, h("label", { for: "c-min" }, "Hide nodes lighter than ", minLabel), minRange)),
+    bar, status, h("div", { class: "cwrap" }, stage, side),
+    h("h2", { class: "gap" }, "Connection ledger"), h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "Connection", key: "who" }, { label: "Status", key: "weight" }, { label: "Basis" }], lsort, () => paint()), ledger)));
+  bar.append(h("span", { class: "k" }, "Documented"), ...Object.entries(STATUS).map(([k, v]) => chip(onStatus, k, v.label, h("i", { class: "ln " + k })))); 
   await load();
+  bar.append(h("span", { class: "k" }, "Group"), ...[...onGroup].sort().map((g) => { const d = h("i", { class: "dot" }); d.style.background = color(g); return chip(onGroup, g, g, d); }));
 }

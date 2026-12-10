@@ -190,13 +190,16 @@ CREATE TABLE IF NOT EXISTS data_tables (
   loaded_at    TEXT NOT NULL
 );
 
--- Links: relationships a person records between two entities (employer, relative, associate, same address...), with how sure they are.
+-- Links: relationships a person records between two entities (employer, relative, associate, same address...), with how well each is documented.
+-- status is the weight: confirmed (public record or primary document) 3, self_reported (the subject's own résumé or posts) 2, unverified (one secondary source) 1.
 CREATE TABLE IF NOT EXISTS links (
   id              TEXT PRIMARY KEY,                         -- uuid4
   a_entity_id     TEXT NOT NULL REFERENCES entities(id),
   b_entity_id     TEXT NOT NULL REFERENCES entities(id),
-  kind            TEXT NOT NULL DEFAULT 'associated',
-  confidence      TEXT NOT NULL DEFAULT 'unrated' CHECK (confidence IN ('unrated','low','medium','high')),
+  kind            TEXT NOT NULL DEFAULT 'associated',       -- short label shown on the line: "Band teacher, hired 2022"
+  status          TEXT NOT NULL DEFAULT 'unverified' CHECK (status IN ('confirmed','self_reported','unverified')),
+  basis           TEXT NOT NULL DEFAULT '',                 -- what supports it: the document, the quote, the reasoning
+  urls            TEXT NOT NULL DEFAULT '',                 -- source pages, one per line (http or https)
   note            TEXT NOT NULL DEFAULT '',
   source_evidence TEXT NOT NULL DEFAULT '',
   created         TEXT,
@@ -245,3 +248,12 @@ CREATE TABLE IF NOT EXISTS comments (
   updated     TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_comments_target ON comments(target_type, target_id);
+
+-- Groups: which cluster(s) of the connection map an entity belongs to (rank 0 is its main group; others are shown as also belonging there).
+CREATE TABLE IF NOT EXISTS entity_groups (
+  entity_id TEXT NOT NULL REFERENCES entities(id),
+  grp       TEXT NOT NULL,
+  rank      INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (entity_id, grp)
+);
+CREATE INDEX IF NOT EXISTS idx_groups_grp ON entity_groups(grp);
