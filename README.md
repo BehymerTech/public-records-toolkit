@@ -102,9 +102,9 @@ flowchart TD
 | Path | What it is |
 |---|---|
 | `datastore/` | SQLite schema (`schema.sql`), helpers (`store.py`: IDs, identity matching, facts, board notes), `ingest.py` (case folder to database, manifest verification), `layout.py` (where evidence lives: `evidence/items` or the older `investigation/evidence/items`), `lifecycle.py` (request events, deadlines, who moves next), `names.py` (person-name rules), `merge.py` (join people, undo), `normalize.py` (bring an existing database up to the name rules), `claims.py` (findings and evidence-ledger import), `tables.py` (CSV files into SQLite tables), `documents.py` (catalogue of reports and visualizations), and `actions.py` (Markdown tracker import into the actions table, status guessing, manual confirmation) |
-| `runner/` | `run.py` (the connector runner: gates restricted connectors, validates output, writes evidence folders, loads facts and board notes; `--config` runs a saved instance), `connector.py` (loads and validates `connector.yaml`), and `config.py` (discovers connectors, validates inputs, saves and loads instance configs) |
+| `runner/` | `run.py` (the connector runner: gates restricted connectors, validates output, writes evidence folders, loads facts and board notes; `--config` runs a saved instance), `connector.py` (loads and validates `connector.yaml`), `config.py` (discovers connectors, validates inputs, saves and loads instance configs) and `schedule.py` (daily, weekly or monthly runs: due times, retry back-off, relative dates) |
 | `connectors/` | Jurisdiction connectors, one folder each with a `connector.yaml` and a `fetch` entry point. Shipped: `educator-core` (Ohio licensure profile), `diligent-community` (public meeting schedule and document list: which meetings exist, what is posted, whether minutes are up) and `boarddocs` (meeting list plus detailed agenda text saved as searchable evidence; no vote parsing yet), each with a synthetic offline fixture and each checked once against a live public portal. `_template/` is the starting point |
-| `ui/` | The light web UI: `server.py` (stdlib server, all addresses, host and origin checks), `jobs.py` (background connector runs), `api/connectors.py` (list connectors, view and save configs), `api/runs.py` (Run button), `api/actions.py` (list, confirm statuses), `api/board_notes.py` (votes, events, notes), `api/dashboard.py` (totals), `api/people.py` (entities and their facts), `api/findings.py` (findings and claims), `api/timeline.py` (dated events for chosen people), `api/tables.py` (CSV data tables), `api/graph.py` (connections graph and recorded links), `api/documents.py` (the case's own reports), `api/comments.py` (comments on any record), `api/search.py` (full-text search), `api/evidence.py` (items, text, originals), `api/views.py` (the configured dashboards), `responses.py` (non-JSON replies), `api/_db.py` (shared datastore access), `static/` (shell `index.html`, `app.js` router, `theme.js` picker, `theme-init.js` no-flash loader, `themes.css` palettes, `themes.json`, `style.css` layout, `pages.json`, `pages/dashboard.js`, `pages/search.js`, `pages/findings.js`, `pages/timeline.js`, `pages/tables.js`, `pages/connections.js`, `pages/documents.js`, `pages/people.js`, `pages/evidence.js`, `pages/view.js` (embedded dashboards), `pages/connectors.js`, `pages/actions.js`, `pages/board-notes.js`) |
+| `ui/` | The light web UI: `server.py` (stdlib server, all addresses, host and origin checks), `jobs.py` (background connector runs), `scheduler.py` (runs due configs while the server is up), `api/connectors.py` (list connectors, view and save configs), `api/runs.py` (Run button), `api/actions.py` (list, confirm statuses), `api/board_notes.py` (votes, events, notes), `api/dashboard.py` (totals), `api/people.py` (entities and their facts), `api/findings.py` (findings and claims), `api/timeline.py` (dated events for chosen people), `api/tables.py` (CSV data tables), `api/graph.py` (connections graph and recorded links), `api/documents.py` (the case's own reports), `api/comments.py` (comments on any record), `api/search.py` (full-text search), `api/evidence.py` (items, text, originals), `api/views.py` (the configured dashboards), `responses.py` (non-JSON replies), `api/_db.py` (shared datastore access), `static/` (shell `index.html`, `app.js` router, `theme.js` picker, `theme-init.js` no-flash loader, `themes.css` palettes, `themes.json`, `style.css` layout, `pages.json`, `pages/dashboard.js`, `pages/search.js`, `pages/findings.js`, `pages/timeline.js`, `pages/tables.js`, `pages/connections.js`, `pages/documents.js`, `pages/people.js`, `pages/evidence.js`, `pages/view.js` (embedded dashboards), `pages/connectors.js`, `pages/actions.js`, `pages/board-notes.js`) |
 | `packaging/` | `systemd/`: the system unit template `public-records-toolkit-ui.service.in`, the per-user template `public-records-toolkit-ui.user.service.in`, and `install.sh` |
 | `docs/` | `screenshots/` (UI images for this README) and contracts: `contracts/evidence-item.md` (folder format) and `contracts/connector.md` (connector YAML, draft) |
 | `examples/` | `sample-case/`: a fully synthetic case (invented names, `ZZ` IDs, `example.org` URLs) used by the tests |
@@ -273,6 +273,34 @@ sequenceDiagram
   R->>W: write EV folder (originals, content.md, source.json, manifest.csv)
   R->>W: add entities, facts and board notes, citing the new EV ID
   R-->>U: EV ID and fact count
+```
+
+## Scheduling connectors
+
+Connectors do not poll by themselves. They run when you press **Run now**, when you call the runner, or, if a saved config sets a `schedule`, on that schedule. Choose **Manual**, **Daily**, **Weekly** or **Monthly** on the Connectors page, or write it in the config:
+
+```yaml
+# <case>/config/connectors/board-agendas.yaml
+connector: us-boarddocs
+schedule: weekly            # manual (default) | daily | weekly | monthly
+inputs: {site: https://go.boarddocs.com/xx/district/Board.nsf, committee: ABC123, from: "{today-30d}", to: "{today+90d}"}
+```
+
+- **Relative dates** (`{today}`, `{today-30d}`, `{today+2w}`, `{today-1m}`; m = 30 days) are resolved at run time, so a scheduled run always asks for a current window.
+- **How often is up to the source.** A connector declares `polling: {recommended: weekly, minimum: daily}` in its `connector.yaml`; a config cannot poll more often than the minimum, and nothing runs more often than daily. This keeps the toolkit a polite guest on public sites. The shipped connectors: meeting schedules daily, agendas weekly, licensure profiles monthly.
+- **Restricted connectors are never scheduled.** They need a person to accept their terms each time.
+- **Who triggers it.** The web server checks every 10 minutes while it is up (`PRT_SCHEDULE_CHECK_MINUTES`; start with `--no-scheduler` or `PRT_SCHEDULER=0` to turn it off), and `python3 -m runner.schedule <case folder>` does the same from cron or a systemd timer (`--dry-run` lists what is due, `--status` shows every config's last and next run). Runs are one at a time, newest results are in the run history, and a failed run is retried after 6, then 12, then 24 hours, never sooner than its next scheduled time would be.
+- A scheduled run behaves exactly like a manual one: new evidence item, facts and board notes with provenance. Nothing is sent anywhere.
+
+```mermaid
+flowchart LR
+  CFG["config/connectors/*.yaml<br/>schedule: daily | weekly | monthly"] --> S["runner/schedule.py<br/>what is due, back-off after failures"]
+  LOG[("runs/runs.jsonl<br/>run history")] --> S
+  T1["ui/scheduler.py<br/>every 10 min while the server is up"] --> S
+  T2["cron or systemd timer<br/>python3 -m runner.schedule"] --> S
+  S -->|due| R["runner/run.py<br/>one run at a time"]
+  R --> EV[(evidence + case.db)]
+  R --> LOG
 ```
 
 ## Try it

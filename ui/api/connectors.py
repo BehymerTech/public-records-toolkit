@@ -1,6 +1,6 @@
 """API for the Connectors page: list connectors, view and save connector instance configs."""
 import re
-from runner import config
+from runner import config, schedule
 
 def register(routes, ctx):
     def specs():
@@ -22,10 +22,14 @@ def register(routes, ctx):
 
     def put_config(ctx, m, body, q=None):
         try:
-            return 200, config.save(ctx.case_dir, specs(), m.group(1), (body or {}).get("connector", ""), (body or {}).get("inputs", {}))
+            return 200, config.save(ctx.case_dir, specs(), m.group(1), (body or {}).get("connector", ""), (body or {}).get("inputs", {}), (body or {}).get("schedule", "manual"))
         except config.ConfigError as e:
             return 400, {"error": str(e)}
 
+    def schedule_status(ctx, m, body, q=None):
+        return 200, schedule.statuses(ctx.case_dir, ctx.connectors_dir)
+
+    routes.add("GET", r"/api/schedule", schedule_status)
     routes.add("GET", r"/api/connectors", list_connectors)
     routes.add("GET", r"/api/configs", list_configs)
     routes.add("GET", r"/api/configs/([^/]+)", get_config)

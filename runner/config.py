@@ -2,7 +2,8 @@
 
 <case>/config/connectors/<name>.yaml
     connector: us-boarddocs          # the connector id
-    inputs: {site: ..., committee: ..., from: 2025-01-01, to: 2025-12-31}
+    schedule: weekly                 # optional: manual (default) | daily | weekly | monthly; see runner/schedule.py
+    inputs: {site: ..., committee: ..., from: "{today-30d}", to: "{today+90d}"}   # dates may be relative
 
 Secrets never go in these files. An input of type `secret` is refused; read secrets from environment variables inside the connector.
 """
@@ -13,6 +14,7 @@ from . import connector
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,60}$")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+TOKEN = re.compile(r"^\{today(?:[+-]\d{1,4}[dwm])?\}$")
 
 class ConfigError(ValueError):
     pass
@@ -27,8 +29,12 @@ def discover(connectors_root):
         out[spec["id"]] = spec
     return out
 
+def polling_of(spec):
+    from . import schedule
+    return schedule.polling(spec)
+
 def public_spec(spec):
-    return {k: spec.get(k) for k in ("id", "jurisdiction", "title", "tier", "sensitivity", "inputs", "emits", "rate_limit", "terms_note")}
+    return {k: spec.get(k) for k in ("id", "jurisdiction", "title", "tier", "sensitivity", "inputs", "emits", "rate_limit", "terms_note")} | {"polling": polling_of(spec)}
 
 def validate_inputs(spec, inputs):
     declared = {i["name"]: i for i in spec.get("inputs") or []}
@@ -48,8 +54,8 @@ def validate_inputs(spec, inputs):
                 raise ConfigError(f"missing required input {name!r}")
             continue
         v = str(v).strip()
-        if d.get("type") == "date" and not DATE.match(v):
-            raise ConfigError(f"input {name!r} must be a date (YYYY-MM-DD)")
+        if d.get("type") == "date" and not (DATE.match(v) or TOKEN.match(v)):
+            raise ConfigError(f"input {name!r} must be a date (YYYY-MM-DD) or a relative date such as {{today-30d}}")
         if d.get("type") == "integer" and not re.fullmatch(r"\d{1,6}", v):
             raise ConfigError(f"input {name!r} must be a whole number")
         clean[name] = v
@@ -58,16 +64,18 @@ def validate_inputs(spec, inputs):
 def config_dir(case_dir):
     return Path(case_dir) / "config" / "connectors"
 
-def save(case_dir, specs, name, connector_id, inputs):
+def save(case_dir, specs, name, connector_id, inputs, schedule="manual"):
     if not NAME.match(name or ""):
         raise ConfigError("name must be lowercase letters, digits, - or _ (max 61 chars)")
     if connector_id not in specs:
         raise ConfigError(f"unknown connector {connector_id!r}")
+    from . import schedule as sched
+    sched.check_schedule(specs[connector_id], schedule)
     clean = validate_inputs(specs[connector_id], inputs)
     d = config_dir(case_dir)
     d.mkdir(parents=True, exist_ok=True)
-    (d / f"{name}.yaml").write_text(yaml.safe_dump({"connector": connector_id, "inputs": clean}, sort_keys=False))
-    return {"name": name, "connector": connector_id, "inputs": clean}
+    (d / f"{name}.yaml").write_text(yaml.safe_dump({"connector": connector_id, "schedule": schedule, "inputs": clean}, sort_keys=False))
+    return {"name": name, "connector": connector_id, "schedule": schedule, "inputs": clean}
 
 def load(case_dir, name):
     if not NAME.match(name or ""):
@@ -76,7 +84,7 @@ def load(case_dir, name):
     if not p.exists():
         raise FileNotFoundError(name)
     d = yaml.safe_load(p.read_text()) or {}
-    return {"name": name, "connector": d.get("connector", ""), "inputs": d.get("inputs") or {}}
+    return {"name": name, "connector": d.get("connector", ""), "schedule": d.get("schedule", "manual"), "inputs": d.get("inputs") or {}}
 
 def list_configs(case_dir):
     d = config_dir(case_dir)

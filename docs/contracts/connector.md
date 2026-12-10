@@ -16,6 +16,7 @@ emits:
     - {kind: event}
   facts:                    # the ONLY (entity_type, field) pairs the connector may emit
     - {entity_type: Person, field: credential}
+polling: {recommended: weekly, minimum: daily}   # optional: how often a saved config may ask this source (daily | weekly | monthly)
 rate_limit: 1 req/s
 terms_note: "Public record; see the source site's terms."
 ```

@@ -7,12 +7,14 @@ It never gets a case path and cannot write outside its own process.
 usage: python3 -m runner.run CONNECTOR_DIR --case CASE_DIR --input key=value [--input ...] [--accept-restricted]
        python3 -m runner.run --config NAME --case CASE_DIR        (a config saved by the UI)
 """
-import argparse, csv, datetime, hashlib, json, re, shlex, subprocess, sys
+import argparse, csv, datetime, hashlib, json, re, shlex, subprocess, sys, threading
 from pathlib import Path
 from datastore import ingest, layout, store
 from . import connector
 
 SAFE_NAME = re.compile(r"^[\w][\w.\- ]{0,120}$")
+
+RUN_LOCK = threading.Lock()      # evidence IDs are handed out one at a time, so only one run may write at once (UI runs and scheduled runs share this)
 
 class ConnectorError(Exception):
     pass
@@ -79,6 +81,10 @@ def write_evidence(case_dir, spec, doc, inputs):
     return ev_id, d
 
 def run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None, timeout=300):
+    with RUN_LOCK:
+        return _run(connector_dir, case_dir, inputs, accept_restricted, db_path, timeout)
+
+def _run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None, timeout=300):
     spec = connector.load(connector_dir)
     if spec["sensitivity"] == "restricted" and not accept_restricted:
         raise ConnectorError(f"{spec['id']} is a restricted connector: {spec.get('terms_note', '')} Re-run with --accept-restricted.")
@@ -122,7 +128,8 @@ def run_config(case_dir, name, connectors_root, accept_restricted=False):
     cfg = config.load(case_dir, name)
     if cfg["connector"] not in specs:
         raise ConnectorError(f"config {name!r} names unknown connector {cfg['connector']!r}")
-    inputs = config.validate_inputs(specs[cfg["connector"]], cfg["inputs"])
+    from . import schedule
+    inputs = config.validate_inputs(specs[cfg["connector"]], schedule.resolve_inputs(cfg["inputs"]))     # relative dates ({today-30d}) become real dates now
     return run(specs[cfg["connector"]]["_dir"], case_dir, inputs, accept_restricted)
 
 def main():
