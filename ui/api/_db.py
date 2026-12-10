@@ -28,3 +28,13 @@ def intval(s, default, lo, hi):
         return max(lo, min(hi, int(s)))
     except (TypeError, ValueError):
         return default
+
+
+def order_by(q, columns, default, tiebreak):
+    """Build an ORDER BY clause from ?sort=<key>&dir=asc|desc. `columns` maps allowed keys to SQL expressions, so
+    nothing from the request ever reaches the SQL text. Unknown keys fall back to `default` (a full clause)."""
+    expr = columns.get((q or {}).get("sort"))
+    if expr is None:
+        return "ORDER BY " + default
+    direction = "DESC" if (q or {}).get("dir") == "desc" else "ASC"
+    return f"ORDER BY ({expr}) IS NULL, {expr} {direction}, {tiebreak}"

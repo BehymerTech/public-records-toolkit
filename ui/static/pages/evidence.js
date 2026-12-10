@@ -1,12 +1,12 @@
 // Evidence page: search items (optionally inside file text), open one for its summary, files and citations.
-import { h, qs, evLinks, pager } from "/app.js";
+import { h, qs, evLinks, pager, sortHead } from "/app.js";
 
 const PAGE = 50;
 const size = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : b > 1024 ? Math.round(b / 1024) + " KB" : b + " B");
 
 export async function render(root, api, arg = "") {
   if (/^EV-\d{4}$/.test(arg)) return detail(root, api, arg);
-  const f = { q: "", tier: arg.startsWith("tier:") ? arg.slice(5) : "", text: "", offset: 0 };
+  const f = { q: "", tier: arg.startsWith("tier:") ? arg.slice(5) : "", text: "", offset: 0, sort: "", dir: "" };
   const summary = h("p", { class: "small", role: "status" }), body = h("tbody"), pg = h("div", { class: "pager" });
   let timer;
   const tier = h("select", { id: "e-tier", "aria-label": "Tier" }, [h("option", { value: "" }, "Any")]);
@@ -19,7 +19,7 @@ export async function render(root, api, arg = "") {
   root.append(h("h2", {}, "Evidence"), summary,
     h("div", { class: "filters" }, h("div", {}, h("label", { for: "e-tier" }, "Tier"), tier), h("div", {}, h("label", { for: "e-q" }, "Search"), search),
       h("label", { class: "check", for: "e-text" }, inText, "also search inside file text")),
-    h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["ID", "Title", "Type", "Tier", "Collected", "Files"].map((c) => h("th", {}, c)))), body)), pg);
+    h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "ID", key: "ev_id" }, { label: "Title", key: "title" }, { label: "Type", key: "type" }, { label: "Tier", key: "tier" }, { label: "Collected", key: "collected" }, { label: "Files", key: "files" }], f, load), body)), pg);
   let tiersDone = false;
 
   async function load() {

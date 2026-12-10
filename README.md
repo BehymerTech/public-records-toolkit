@@ -155,6 +155,8 @@ views:
 ```
 Only `http` and `https` addresses are accepted. Some tools refuse to be embedded; use `type: link` for those. A ready-made dashboard service such as Datasette can be listed the same way, and the toolkit does not depend on it.
 
+**Sorting.** Click any column header on People, Evidence, Actions or Board notes to sort by it; click again for descending, a third time to return to the default order. Sorting happens on the server across the whole result (not just the visible page), from a fixed list of columns per page, and empty values sort last.
+
 The UI is a stdlib server plus plain ES modules: no framework, no build step. A page is one file in `ui/static/pages/` listed in `pages.json`; an API is one module in `ui/api/` with `register(routes, ctx)`.
 
 | Actions | Board notes |

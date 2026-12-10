@@ -1,11 +1,11 @@
 // Actions page: records requests, outreach, drafts and follow-ups. Statuses are guesses until a person confirms them.
-import { h, qs, evLinks } from "/app.js";
+import { h, qs, evLinks, sortHead } from "/app.js";
 
 const STATUSES = ["new", "pending", "complete"];
 const KINDS = { records_request: "Records request", outreach: "Outreach", draft: "Draft", follow_up: "Follow-up" };
 
 export async function render(root, api, arg = "") {
-  const f = { status: STATUSES.includes(arg) ? arg : "", kind: "", q: "" };
+  const f = { status: STATUSES.includes(arg) ? arg : "", kind: "", q: "", sort: "", dir: "" };
   const summary = h("p", { class: "small", role: "status" });
   const body = h("tbody");
   let timer;
@@ -24,7 +24,7 @@ export async function render(root, api, arg = "") {
       h("div", {}, h("label", { for: "f-kind" }, "Kind"), kind),
       h("div", {}, h("label", { for: "f-q" }, "Search"), search)),
     h("div", { class: "tablewrap" }, h("table", {},
-      h("thead", {}, h("tr", {}, ["Ref", "Kind", "Title", "To", "Sent", "Status", "Evidence"].map((c) => h("th", {}, c)))), body)));
+      sortHead([{ label: "Ref", key: "ref" }, { label: "Kind", key: "kind" }, { label: "Title", key: "title" }, { label: "To", key: "to" }, { label: "Sent", key: "sent" }, { label: "Status", key: "status" }, { label: "Evidence", key: "evidence" }], f, () => load()), body)));
 
   function row(a) {
     const sel = h("select", { "aria-label": `Status of ${a.ref}` }, STATUSES.map((s) => h("option", { value: s, selected: s === a.status }, s)));

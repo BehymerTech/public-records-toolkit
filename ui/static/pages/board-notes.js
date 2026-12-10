@@ -1,8 +1,8 @@
 // Board notes page: votes, recorded events and analyst notes. Filter, page, and open a row for its text and roll call.
-import { h, qs, evLinks } from "/app.js";
+import { h, qs, evLinks, sortHead } from "/app.js";
 
 export async function render(root, api) {
-  const f = { kind: "", from: "", to: "", q: "", offset: 0 };
+  const f = { kind: "", from: "", to: "", q: "", offset: 0, sort: "", dir: "" };
   const PAGE = 50;
   const summary = h("p", { class: "small", role: "status" });
   const body = h("tbody");
@@ -27,7 +27,7 @@ export async function render(root, api) {
       h("div", {}, h("label", { for: "n-to" }, "To"), to),
       h("div", {}, h("label", { for: "n-q" }, "Search"), search)),
     h("div", { class: "tablewrap" }, h("table", {},
-      h("thead", {}, h("tr", {}, [["Date"], ["Kind"], ["Item"], ["Title"], ["Result"], ["Y/N/Ab", "num"], ["Evidence"]].map(([c, k]) => h("th", { class: k || "" }, c)))), body)),
+      sortHead([{ label: "Date", key: "date" }, { label: "Kind", key: "kind" }, { label: "Item", key: "item" }, { label: "Title", key: "title" }, { label: "Result", key: "result" }, { label: "Y/N/Ab", key: "yes", cls: "num" }, { label: "Evidence", key: "evidence" }], f, load), body)),
     pager);
 
   function counts(n) {

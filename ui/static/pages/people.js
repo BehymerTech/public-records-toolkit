@@ -1,12 +1,12 @@
 // People page: search people, businesses and addresses; open one for its facts grouped by field, with sources.
-import { h, qs, evLinks, pager } from "/app.js";
+import { h, qs, evLinks, pager, sortHead } from "/app.js";
 
 const FLAGS = { "": "Any", state_id: "Has an official ID", no_id: "Person without an ID", ambiguous: "Ambiguous-name bucket" };
 const PAGE = 50;
 
 export async function render(root, api, arg = "") {
   if (/^[0-9a-f-]{36}$/.test(arg)) return detail(root, api, arg);
-  const f = { q: "", type: "", flag: FLAGS[arg] !== undefined ? arg : "", offset: 0 };
+  const f = { q: "", type: "", flag: FLAGS[arg] !== undefined ? arg : "", offset: 0, sort: "", dir: "" };
   const summary = h("p", { class: "small", role: "status" }), body = h("tbody"), pg = h("div", { class: "pager" });
   let timer;
   const type = h("select", { id: "p-type", "aria-label": "Type" }, [["", "Any"], ["Person", "Person"], ["Business", "Business"], ["Address", "Address"]].map(([v, t]) => h("option", { value: v }, t)));
@@ -18,7 +18,7 @@ export async function render(root, api, arg = "") {
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { f.q = search.value.trim(); go(); }, 250); });
   root.append(h("h2", {}, "People"), summary,
     h("div", { class: "filters" }, h("div", {}, h("label", { for: "p-type" }, "Type"), type), h("div", {}, h("label", { for: "p-flag" }, "Show"), flag), h("div", {}, h("label", { for: "p-q" }, "Search"), search)),
-    h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Name", "Type", "Official ID", "Facts", "Sources", "Updated"].map((c) => h("th", {}, c)))), body)), pg);
+    h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "Name", key: "name" }, { label: "Type", key: "type" }, { label: "Official ID", key: "state_id" }, { label: "Facts", key: "facts" }, { label: "Sources", key: "sources" }, { label: "Updated", key: "updated" }], f, load), body)), pg);
 
   async function load() {
     const d = await api.get("/api/people" + qs({ ...f, limit: PAGE }));
