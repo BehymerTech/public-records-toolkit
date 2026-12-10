@@ -155,3 +155,40 @@ class BoardDocsTests(unittest.TestCase):
                 con.close()
         finally:
             shutil.rmtree(tmp)
+
+class LayoutTests(unittest.TestCase):
+    """A workspace that keeps evidence under investigation/evidence/items (the earlier layout) must keep working."""
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.case = self.tmp / "case"
+        (self.case / "investigation" / "evidence").mkdir(parents=True)
+        shutil.copytree(SAMPLE / "evidence" / "items", self.case / "investigation" / "evidence" / "items")
+        for f in ("people.csv", "actions.csv"):
+            shutil.copy(SAMPLE / f, self.case / f)
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_runner_continues_numbering_in_the_existing_layout(self):
+        ingest.build(self.case, self.case / "datastore" / "case.db")
+        out = runner.run(OH, self.case, {"state_id": "ZZ0000011", "fixture": FIXTURE})
+        self.assertEqual(out["ev_id"], "EV-0004")
+        self.assertIn("investigation/evidence/items/EV-0004", out["folder"].replace("\\", "/"))
+        self.assertFalse((self.case / "evidence").exists())            # no second evidence tree was created
+        con = sqlite3.connect(self.case / "datastore" / "case.db")
+        try:
+            self.assertEqual(con.execute("SELECT folder FROM evidence WHERE ev_id='EV-0004'").fetchone()[0].split("-")[0], "investigation/evidence/items/EV")
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM evidence").fetchone()[0], 4)
+        finally:
+            con.close()
+
+    def test_run_only_ingests_the_new_item(self):
+        con_path = self.case / "datastore" / "case.db"
+        ingest.build(self.case, con_path)
+        con = sqlite3.connect(con_path)
+        con.execute("UPDATE evidence SET title='SENTINEL' WHERE ev_id='EV-0001'"); con.commit(); con.close()
+        runner.run(OH, self.case, {"state_id": "ZZ0000011", "fixture": FIXTURE})
+        con = sqlite3.connect(con_path)
+        try:
+            self.assertEqual(con.execute("SELECT title FROM evidence WHERE ev_id='EV-0001'").fetchone()[0], "SENTINEL")   # untouched: not re-read
+        finally:
+            con.close()

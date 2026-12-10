@@ -97,15 +97,15 @@ flowchart TD
 
 | Path | What it is |
 |---|---|
-| `datastore/` | SQLite schema (`schema.sql`), helpers (`store.py`: IDs, identity matching, facts, board notes), `ingest.py` (case folder to database, manifest verification), and `actions.py` (Markdown tracker import into the actions table, status guessing, manual confirmation) |
+| `datastore/` | SQLite schema (`schema.sql`), helpers (`store.py`: IDs, identity matching, facts, board notes), `ingest.py` (case folder to database, manifest verification), `layout.py` (where evidence lives: `evidence/items` or the older `investigation/evidence/items`), and `actions.py` (Markdown tracker import into the actions table, status guessing, manual confirmation) |
 | `runner/` | `run.py` (the connector runner: gates restricted connectors, validates output, writes evidence folders, loads facts and board notes; `--config` runs a saved instance), `connector.py` (loads and validates `connector.yaml`), and `config.py` (discovers connectors, validates inputs, saves and loads instance configs) |
 | `connectors/` | Jurisdiction connectors, one folder each with a `connector.yaml` and a `fetch` entry point. Shipped: `educator-core` (Ohio licensure profile), `diligent-community` (public meeting schedule and document list: which meetings exist, what is posted, whether minutes are up) and `boarddocs` (meeting list plus detailed agenda text saved as searchable evidence; no vote parsing yet), each with a synthetic offline fixture and each checked once against a live public portal. `_template/` is the starting point |
 | `ui/` | The light web UI: `server.py` (stdlib server, all addresses, host and origin checks), `jobs.py` (background connector runs), `api/connectors.py` (list connectors, view and save configs), `api/runs.py` (Run button), `api/actions.py` (list, confirm statuses), `api/board_notes.py` (votes, events, notes), `api/_db.py` (shared datastore access), `static/` (shell `index.html`, `app.js` router, `theme.js` picker, `theme-init.js` no-flash loader, `themes.css` palettes, `themes.json`, `style.css` layout, `pages.json`, `pages/connectors.js`, `pages/actions.js`, `pages/board-notes.js`) |
-| `packaging/` | `systemd/`: the unit template `public-records-toolkit-ui.service.in` and `install.sh` |
+| `packaging/` | `systemd/`: the system unit template `public-records-toolkit-ui.service.in`, the per-user template `public-records-toolkit-ui.user.service.in`, and `install.sh` |
 | `docs/` | `screenshots/` (UI images for this README) and contracts: `contracts/evidence-item.md` (folder format) and `contracts/connector.md` (connector YAML, draft) |
 | `examples/` | `sample-case/`: a fully synthetic case (invented names, `ZZ` IDs, `example.org` URLs) used by the tests |
-| `tests/` | `test_datastore.py`: identity matching, idempotence, evidence integrity, plus the two repository guards. `test_actions.py`: tracker import and status confirmation. `test_themes.py`: theme completeness and contrast. `test_ui.py`: config API, validation, host/origin checks, static serving. `test_ui_data.py`: Actions, Board notes and Run APIs, restricted gating, all-address host rules. `test_systemd.py`: unit rendering, injection refusal, `systemd-analyze verify`. `test_runner.py`: all three connectors end to end, board-note upserts, dropped identifiers, restricted gating, undeclared facts, unsafe filenames, failed connectors |
-| `tools/` | `check_case_data.py` (blocks real case data) and `check_readme.py` (keeps this README current) and `render_systemd_unit.py` (fills in the systemd unit) |
+| `tests/` | `test_datastore.py`: identity matching, idempotence, evidence integrity, plus the two repository guards. `test_actions.py`: tracker import and status confirmation. `test_themes.py`: theme completeness and contrast. `test_ui.py`: config API, validation, host/origin checks, static serving. `test_ui_data.py`: Actions, Board notes and Run APIs, restricted gating, all-address host rules. `test_systemd.py`: unit rendering, injection refusal, `systemd-analyze verify`. `test_runner.py`: all three connectors end to end, both evidence layouts, targeted ingest, board-note upserts, dropped identifiers, restricted gating, undeclared facts, unsafe filenames, failed connectors |
+| `tools/` | `check_case_data.py` (blocks real case data) and `check_readme.py` (keeps this README current) and `render_systemd_unit.py` (fills in the system or user systemd unit) |
 
 ## Web UI
 
@@ -146,13 +146,25 @@ The UI is a stdlib server plus plain ES modules: no framework, no build step. A 
 ### Run at boot (systemd)
 `packaging/systemd/` holds the unit template (`public-records-toolkit-ui.service.in`) and `install.sh`. `tools/render_systemd_unit.py` fills in the user, paths and Python.
 
+System service (needs root; sandboxed to the case folder):
 ```bash
 sudo packaging/systemd/install.sh --user <you> --case /path/to/case     # writes the unit and /etc/default/public-records-toolkit-ui
 sudo systemctl enable --now public-records-toolkit-ui                    # start now and at every boot
 journalctl -u public-records-toolkit-ui -f                               # logs
 sudo packaging/systemd/install.sh --uninstall
 ```
-The installer does not enable or start anything by itself. Settings (`PRT_CASE`, `PRT_HOST`, `PRT_PORT`, `PRT_ALLOWED_HOSTS`) live in `/etc/default/public-records-toolkit-ui`; restart the service after editing. The unit runs as the user you name with a read-only system and home, writable only in the case folder.
+Per-user service (no root; `public-records-toolkit-ui.user.service.in`):
+```bash
+packaging/systemd/install.sh --user-service --case /path/to/case         # writes ~/.config/systemd/user/ and ~/.config/public-records-toolkit/ui.env
+systemctl --user enable --now public-records-toolkit-ui                  # start now and at every login
+loginctl enable-linger $USER                                             # also start at boot, before anyone logs in
+journalctl --user -u public-records-toolkit-ui -f
+packaging/systemd/install.sh --user-service --uninstall
+```
+The installer does not enable or start anything by itself. Settings (`PRT_CASE`, `PRT_HOST`, `PRT_PORT`, `PRT_ALLOWED_HOSTS`) live in the env file it writes; restart the service after editing. The system unit runs as the user you name with a read-only system and home, writable only in the case folder.
+
+### Using it on an existing workspace
+Point `--case` at the workspace folder. The datastore is read from `<case>/datastore/case.db` and evidence from either evidence layout. Anything source-specific (loaders for your own CSV or Markdown files) stays in your private workspace and imports `datastore.store` from this repository; the toolkit holds only the generic parts. Run-time state is written to `<case>/config/connectors/` and `<case>/runs/`.
 
 ### Themes
 

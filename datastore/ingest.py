@@ -7,7 +7,7 @@ Case folder layout (see docs/contracts/):
 """
 import csv, hashlib, json, re
 from pathlib import Path
-from . import store
+from . import layout, store
 
 TEXT_EXT = {".txt", ".md", ".csv", ".json", ".html", ".vtt"}
 METADATA = {"source.json", "manifest.csv", "chain-of-custody.md"}
@@ -43,14 +43,18 @@ def verify_manifest(item_dir):
             problems.append(f"{rel}: not in manifest")
     return problems
 
-def ingest_evidence(con, case_dir):
+def ingest_evidence(con, case_dir, only=None):
+    """Load evidence items into the evidence tables. `only` (a set of EV IDs such as {"EV-0304"}) limits the work to
+    those items; without it every item is read and hashed, which is slow for a large workspace."""
     case_dir = Path(case_dir)
     n = 0
-    for d in sorted((case_dir / "evidence" / "items").glob("EV-*")):
+    for d in sorted(layout.evidence_items_dir(case_dir).glob("EV-*")):
         m = re.match(r"(EV-\d{4})-?(.*)", d.name)
         if not (d.is_dir() and m):
             continue
         evid, slug = m.groups()
+        if only is not None and evid not in only:
+            continue
         sj = json.loads((d / "source.json").read_text()) if (d / "source.json").exists() else {}
         content = (d / "content.md").read_text() if (d / "content.md").exists() else ""
         title = next((re.sub(r"^#+\s*", "", l).strip() for l in content.split("\n") if l.startswith("#")), slug)

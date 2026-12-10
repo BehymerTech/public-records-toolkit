@@ -44,3 +44,29 @@ class UnitTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class UserScope(unittest.TestCase):
+    def test_user_unit_has_no_user_or_root_only_settings(self):
+        u = r.render_unit("", str(ROOT), "/srv/case", "/usr/bin/python3", scope="user")
+        self.assertNotIn("@", u)
+        self.assertNotIn("User=", u)
+        self.assertNotIn("ProtectSystem", u)
+        self.assertIn("WantedBy=default.target", u)
+        self.assertIn("EnvironmentFile=-%h/.config/public-records-toolkit/ui.env", u)
+        self.assertIn(f"WorkingDirectory={ROOT}", u)
+
+    def test_bad_scope_rejected(self):
+        with self.assertRaises(ValueError):
+            r.render_unit("u", str(ROOT), "/c", "/usr/bin/python3", scope="both")
+
+    @unittest.skipUnless(shutil.which("systemd-analyze"), "systemd-analyze not available")
+    def test_systemd_analyze_accepts_the_user_unit(self):
+        d = Path(tempfile.mkdtemp())
+        try:
+            u = d / "public-records-toolkit-ui.service"
+            u.write_text(r.render_unit("", str(ROOT), str(d), sys.executable, scope="user"))
+            p = subprocess.run(["systemd-analyze", "--user", "verify", str(u)], capture_output=True, text=True)
+            problems = [l for l in p.stderr.splitlines() if "public-records-toolkit-ui.service" in l]
+            self.assertEqual(problems, [], p.stderr)
+        finally:
+            shutil.rmtree(d)
