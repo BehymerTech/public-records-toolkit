@@ -56,11 +56,29 @@ def collect(ctx, body):
             files = [dict(x) for x in con.execute("SELECT id, path, role, size_bytes, sha256 FROM evidence_files WHERE ev_id=? AND role='original' ORDER BY path", (ev,))] if b.get("include_originals") else []
             total += sum(x["size_bytes"] for x in files)
             evidence.append({**dict(r), "files": files})
+        names = unique_names([f["path"] for ev in evidence for f in ev["files"]])
+        for f, n in zip([f for ev in evidence for f in ev["files"]], names):
+            f["bundle_name"] = n
         if total > MAX_BYTES:
             raise ValueError(f"the originals add up to {total // 1048576} MB; the limit is {MAX_BYTES // 1048576} MB. Leave some out or share the folder another way")
         return {"entities": list(ents.values()), "evidence": evidence, "bytes": total, "skipped_birth": skipped_birth}
     finally:
         con.close()
+
+def unique_names(paths):
+    """The original file name of each path, for recipients. A repeated name gets " (2)", " (3)" before the extension (case-insensitive)."""
+    taken, out = set(), []
+    for path in paths:
+        base = path.replace("\\", "/").split("/")[-1]
+        stem, dot, ext = base.rpartition(".")
+        stem, ext = (stem, "." + ext) if dot and stem else (base, "")
+        name, n = base, 1
+        while name.lower() in taken:
+            n += 1
+            name = f"{stem} ({n}){ext}"
+        taken.add(name.lower())
+        out.append(name)
+    return out
 
 def summary(sel):
     today = datetime.date.today().isoformat()
@@ -81,7 +99,7 @@ def summary(sel):
         out += ["## Evidence", ""]
         for ev in sel["evidence"]:
             out += [f"- **{ev['ev_id']}** {ev['title']} ({ev['type']}, tier {ev['tier'] or 'n/a'}). Source: {ev['source_location'] or 'not recorded'}. Collected {ev['collected'] or 'n/a'}."]
-            out += [f"  - original: `{x['path'].split('/')[-1]}` (sha256 {x['sha256'][:16] or 'n/a'}…)" for x in ev["files"]]
+            out += [f"  - original: `{x['bundle_name']}` (sha256 {x['sha256'][:16] or 'n/a'}…)" for x in ev["files"]]
         out.append("")
     return "\n".join(out)
 
@@ -110,7 +128,7 @@ def register(routes, ctx):
                     p = (ctx.case_dir / f["path"]).resolve()
                     if root not in p.parents or not p.is_file():          # a stored path must stay inside the case folder
                         continue
-                    name = f"originals/{ev['ev_id']}/{p.name}"
+                    name = f"originals/{f['bundle_name']}"
                     z.write(p, name)
                     w.writerow([name, ev["ev_id"], f["sha256"], f["size_bytes"]])
             z.writestr("MANIFEST.csv", manifest.getvalue())

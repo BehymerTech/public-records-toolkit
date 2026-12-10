@@ -704,7 +704,13 @@ class ShareApi(Base):
         self.assertEqual((s, ctype), (200, "application/zip"))
         z = zipfile.ZipFile(io.BytesIO(raw))
         self.assertIn("SUMMARY.md", z.namelist()); self.assertIn("MANIFEST.csv", z.namelist())
-        self.assertTrue(all(n.startswith("originals/EV-") or n in ("SUMMARY.md", "MANIFEST.csv") for n in z.namelist()))
+        self.assertTrue(all(n.startswith("originals/") or n in ("SUMMARY.md", "MANIFEST.csv") for n in z.namelist()))
+        self.assertFalse(any("EV-" in n for n in z.namelist() if n.startswith("originals/")))        # recipients see the original file names, not our ids
+
+    def test_repeated_file_names_are_kept_distinct(self):
+        from ui.api.share import unique_names
+        self.assertEqual(unique_names(["a/EV-1/scan.pdf", "b/EV-2/Scan.PDF", "c/scan.pdf", "d/notes", "e/notes", "f/.hidden"]),
+                         ["scan.pdf", "Scan (2).PDF", "scan (3).pdf", "notes", "notes (2)", ".hidden"])
 
     def test_birth_dates_excluded_unless_asked_and_bad_input_refused(self):
         pid, d = self.person_with_facts()

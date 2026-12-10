@@ -10,5 +10,5 @@
 5. Send it yourself: **Download bundle** and attach the zip, **Copy summary**, **Open in my email app** (the summary only; attach the zip by hand), or **Share from this device** on a phone or tablet.
 
 ## Check your work
-- The bundle holds `SUMMARY.md`, `MANIFEST.csv` (a SHA-256 for every file) and `originals/EV-NNNN/`. The recipient can re-hash the files to confirm nothing changed.
+- The bundle holds `SUMMARY.md`, `MANIFEST.csv` (a SHA-256 for every file) and `originals/`, where every file keeps its original name (a repeated name gets " (2)" before the extension). `MANIFEST.csv` shows which evidence item each file came from. The recipient can re-hash the files to confirm nothing changed.
 - Confirm the recipient should have this and that the sources allow redistribution. The toolkit sends nothing and cannot take it back.
