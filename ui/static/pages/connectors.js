@@ -5,6 +5,7 @@ export async function render(root, api, arg = "") {
   const [connectors, configs] = await Promise.all([api.get("/api/connectors"), api.get("/api/configs")]);
   const byId = Object.fromEntries(connectors.map((c) => [c.id, c]));
   const state = { selected: null, name: "", values: {}, schedule: "manual", at: "" };
+  const tokens = await api.get("/api/secrets").catch(() => []);
   const sched = Object.fromEntries((await api.get("/api/schedule")).map((x) => [x.name, x]));
   const left = h("div"), right = h("div", { class: "card" });
   root.append(h("div", { class: "cols" }, left, right));
@@ -16,16 +17,16 @@ export async function render(root, api, arg = "") {
 
   function drawLists() {
     left.replaceChildren(
-      h("h2", {}, "Available connectors"),
-      h("ul", { class: "list" }, connectors.map((c) =>
-        h("li", {}, h("button", { "aria-pressed": state.selected === c.id && !state.name, onclick: () => pick(c.id) },
-          c.title, h("div", { class: "small" }, `${c.id} · ${c.jurisdiction} · ${c.tier}`))))),
-      h("h2", { class: "gap" }, "Configured"),
+      h("h2", {}, "Configured"),
       configs.length
         ? h("ul", { class: "list" }, configs.map((c) =>
             h("li", {}, h("button", { "aria-pressed": state.name === c.name, onclick: () => pick(c.connector, c.name, { ...c.inputs }, c.schedule, c.at || "") },
               c.name, h("div", { class: "small" }, `${c.connector} · ${c.schedule || "manual"}${sched[c.name]?.due ? " · due" : ""}`)))))
-        : h("p", { class: "small" }, "None yet. Pick a connector to create one."));
+        : h("p", { class: "small" }, "None yet. Pick a connector to create one."),
+      h("h2", { class: "gap" }, "Available connectors"),
+      h("ul", { class: "list" }, connectors.map((c) =>
+        h("li", {}, h("button", { "aria-pressed": state.selected === c.id && !state.name, onclick: () => pick(c.id) },
+          c.title, h("div", { class: "small" }, `${c.id} · ${c.jurisdiction} · ${c.tier}`))))));
   }
 
   function drawForm() {
@@ -65,6 +66,8 @@ export async function render(root, api, arg = "") {
     right.replaceChildren(
       h("h2", {}, c.title),
       h("p", { class: "small" }, `${c.id} · ${c.jurisdiction} · source tier ${c.tier} · ${c.rate_limit || "no rate limit stated"}`),
+      ...(c.secrets || []).map((sx) => { const t = tokens.find((x) => x.name === sx.name); return h("div", { class: t && t.set ? "small" : "notice" },
+        `${sx.label}: ${t && t.set ? "set" : sx.required ? "not set; runs wait until you enter it" : "not set (optional)"}. `, h("a", { href: "#settings" }, "Settings, API tokens")); }),
       c.sensitivity === "restricted" ? h("div", { class: "notice" }, "Restricted connector. ", c.terms_note) : (c.terms_note ? h("p", { class: "small" }, c.terms_note) : ""),
       h("label", { for: "cfg-name", class: "req" }, "Config name"), nameInput,
       h("div", { class: "small" }, "Saved as config/connectors/<name>.yaml in the case workspace. Secrets are never stored."),
