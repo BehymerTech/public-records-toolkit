@@ -9,7 +9,7 @@
 4. Save. Press *Run now* once to see the first backup.
 
 ## What a backup holds
-A folder `backups/backup-YYYYMMDD-HHMMSS/` with the database (copied so it is consistent even while the web server is running, then checked), your settings (`config/`) and photos. Add `evidence` or `dropbox` to *include* to copy those as well; they can be very large. After a good backup the oldest copies beyond *keep* are removed. Only folders the connector made are ever removed.
+A folder `backups/backup-YYYYMMDD-HHMMSS/` with the database (copied so it is consistent even while the web server is running, then checked), your settings (`config/`) and photos. Add `evidence` or `dropbox` to *include* to copy those as well. They can be very large, so the first copy is slow; after that, files that have not changed since the previous backup are linked to it instead of copied, which keeps a nightly run quick and uses little extra disk. After a good backup the oldest copies beyond *keep* are removed. Only folders the connector made are ever removed.
 
 ## Restore
 Stop the web server, copy `case.db` from the backup over `datastore/case.db`, start the server again. Copy `config/` or `photos/` back the same way if you need them.
