@@ -77,6 +77,12 @@
   "description": "Configure and run data collectors."
  },
  {
+  "id": "activity",
+  "title": "Activity",
+  "module": "/pages/activity.js",
+  "description": "A log of which connectors ran and what the workflows processed."
+ },
+ {
   "id": "workflows",
   "title": "Workflows",
   "module": "/pages/workflows.js",

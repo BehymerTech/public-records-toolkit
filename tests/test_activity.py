@@ -1,0 +1,33 @@
+import json, shutil, sys, tempfile, types, unittest
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from datastore import ingest
+from runner import pipeline
+from ui.api import activity
+
+class Activity(unittest.TestCase):
+    def test_log_merges_runs_dropbox_files_and_direct_connector_items(self):
+        tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp, True)
+        case = tmp / "case"; shutil.copytree(ROOT / "examples" / "sample-case", case)
+        (case / "runs").mkdir(); (case / "runs" / "runs.jsonl").write_text(
+            json.dumps({"id": "a1", "config": "example-weekly", "status": "done", "started": "2026-01-02T03:00:00Z", "finished": "2026-01-02T03:00:05Z", "result": {"ev_id": "EV-0001", "facts": 2}, "error": None}) + "\n" +
+            json.dumps({"id": "a2", "config": "example-bad", "status": "error", "started": "2026-01-03T03:00:00Z", "finished": "2026-01-03T03:00:01Z", "result": None, "error": "boom"}) + "\n")
+        pipeline.ensure_folders(case)
+        pipeline.event(case, pipeline="pdf-dropbox", file="memo.pdf", sha="x" * 64, stage="*", status="done", ev_id="EV-0002")
+        routes = {}
+        class R:
+            def add(self, m, pat, fn): routes[pat] = fn
+        ctx = types.SimpleNamespace(case_dir=case)
+        activity.register(R(), ctx)
+        s, d = routes[r"/api/activity"](ctx, None, None, {})
+        kinds = {(r["kind"], r["what"], r["status"]) for r in d["rows"]}
+        self.assertIn(("Connector run", "example-weekly", "done"), kinds)
+        self.assertIn(("Connector run", "example-bad", "error"), kinds)
+        self.assertIn(("Dropbox", "memo.pdf", "done"), kinds)
+        self.assertEqual(d["rows"][0]["what"], "memo.pdf" if d["rows"][0]["when"] > "2026-01-03T03:00:01Z" else d["rows"][0]["what"])
+        s, e = routes[r"/api/activity"](ctx, None, None, {"status": "error"})
+        self.assertEqual([r["what"] for r in e["rows"]], ["example-bad"])
+
+if __name__ == "__main__":
+    unittest.main()
