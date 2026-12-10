@@ -14,7 +14,7 @@ DNS-rebinding pages while letting you browse to http://<any-of-this-host's-IPs>:
 import argparse, importlib, ipaddress, json, mimetypes, os, pkgutil, re, socket, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from .responses import Raw
 
@@ -22,6 +22,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 STATIC = HERE / "static"
 MAX_BODY = 64 * 1024
+MAX_UPLOAD = 12 * 1024 * 1024                  # images attached to entities
+RAW_TYPES = ("image/jpeg", "image/png", "image/gif", "image/webp")
 
 def reexec():
     """Replace this process with a fresh copy of itself (same PID, same arguments). Open sockets are not inherited, so the port is
@@ -118,7 +120,17 @@ def make_handler(ctx, routes):
                     origin = self.headers.get("Origin")
                     if origin and urlparse(origin).netloc != self.headers.get("Host"):
                         return self._send(403, {"error": "cross-origin write refused"})
-                if method in ("POST", "PUT"):
+                ctype_in = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                if method == "POST" and ctype_in in RAW_TYPES:                # an image upload: the bytes are the body
+                    origin = self.headers.get("Origin")
+                    if origin and urlparse(origin).netloc != self.headers.get("Host"):
+                        return self._send(403, {"error": "cross-origin write refused"})
+                    n = int(self.headers.get("Content-Length") or 0)
+                    if n > MAX_UPLOAD:
+                        self.close_connection = True
+                        return self._send(413, {"error": f"upload larger than {MAX_UPLOAD // 1048576} MB"})
+                    body = {"raw": self.rfile.read(n), "content_type": ctype_in, "filename": unquote(self.headers.get("X-Filename") or "")[:200]}
+                elif method in ("POST", "PUT"):
                     if "application/json" not in (self.headers.get("Content-Type") or ""):
                         return self._send(415, {"error": "content-type must be application/json"})
                     origin = self.headers.get("Origin")

@@ -1,5 +1,5 @@
 """API for the People page: search entities (people, businesses, addresses) and open one with its facts, grouped by field."""
-from datastore import merge, query, store, tags
+from datastore import merge, photos, query, store, tags
 from . import _db
 
 TYPES = ("Person", "Business", "Address", "Social")
@@ -56,8 +56,10 @@ def register(routes, ctx):
                            EXISTS (SELECT 1 FROM facts f WHERE f.entity_id=e.id AND f.field='bucket') AS ambiguous
                     FROM entities e {w} {order} LIMIT ? OFFSET ?""", args + [limit, offset])]
             tg = tags.of_entities(con, [r["id"] for r in rows])
+            main = {a: b for a, b in con.execute(f"SELECT entity_id, id FROM entity_photos WHERE is_primary=1 AND entity_id IN ({','.join('?' * len(rows))})", [r["id"] for r in rows])} if rows else {}
             for r in rows:
                 r["tags"] = tg[r["id"]]
+                r["photo"] = main.get(r["id"])
             return 200, {"datastore": True, "rows": rows, "total": total, "limit": limit, "offset": offset}
         finally:
             con.close()
@@ -96,7 +98,8 @@ def register(routes, ctx):
                           (SELECT value FROM facts WHERE entity_id=s.id AND field='profile_url' LIMIT 1) AS url
                    FROM links l JOIN entities s ON s.id=l.a_entity_id WHERE l.b_entity_id=? AND l.kind='account of' ORDER BY s.name""", (e["id"],))]
             return 200, {"entity": dict(e), "aliases": aliases, "facts": groups, "incoming": incoming, "actions": actions, "board_notes": notes,
-                         "owners": owners, "accounts": accounts, "tags": tags.of_entities(con, [e["id"]])[e["id"]]}
+                         "owners": owners, "accounts": accounts, "tags": tags.of_entities(con, [e["id"]])[e["id"]],
+                         "photos": photos.of_entities(con, [e["id"]])[e["id"]]}
         finally:
             con.close()
 

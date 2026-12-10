@@ -214,3 +214,11 @@ button.tag { cursor:pointer; } button.tag[aria-pressed="true"] { box-shadow:inse
 .tagbar { display:flex; flex-wrap:wrap; align-items:center; gap:2px 4px; margin:6px 0; }
 .tagcallouts { margin:8px 0; } .callout { margin:4px 0; padding:6px 10px; border-left:4px solid var(--line); background:var(--surface-2); border-radius:4px; }
 .callout.c-bad { border-left-color:var(--err); } .callout.c-warn { border-left-color:var(--warn); } .callout.c-good { border-left-color:var(--ok); } .callout.c-accent { border-left-color:var(--accent); }
+
+/* Photos */
+.avatar { width:56px; height:56px; border-radius:50%; object-fit:cover; vertical-align:middle; margin-right:10px; border:1px solid var(--line); }
+.thumb { width:28px; height:28px; border-radius:50%; object-fit:cover; vertical-align:middle; margin-right:8px; border:1px solid var(--line); }
+.photostrip { display:flex; flex-wrap:wrap; gap:14px; margin:8px 0; } .photostrip figure { margin:0; width:210px; }
+.photostrip img { width:210px; height:210px; object-fit:cover; border:1px solid var(--line); border-radius:8px; background:var(--surface-2); display:block; }
+.photostrip figcaption input { width:100%; box-sizing:border-box; margin-top:4px; }
+.dropzone { margin:8px 0; padding:14px; border:2px dashed var(--line); border-radius:8px; color:var(--muted); } .dropzone.over, .dropzone:focus { border-color:var(--accent); outline:none; }
