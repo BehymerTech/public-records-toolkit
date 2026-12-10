@@ -59,6 +59,12 @@
   "description": "Records requests, outreach, drafts and follow-ups; confirm statuses."
  },
  {
+  "id": "boards",
+  "title": "Boards",
+  "module": "/pages/boards.js",
+  "description": "Who votes with whom on a governing body: heat map, trends, member profiles and the motions behind them."
+ },
+ {
   "id": "board-notes",
   "title": "Board notes",
   "module": "/pages/board-notes.js",

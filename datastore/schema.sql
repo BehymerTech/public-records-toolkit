@@ -79,6 +79,8 @@ CREATE TABLE IF NOT EXISTS board_notes (
   source_evidence TEXT NOT NULL DEFAULT '',
   source_url      TEXT NOT NULL DEFAULT '',
   tier            TEXT NOT NULL DEFAULT '',
+  board_id        TEXT REFERENCES entities(id),             -- the board this belongs to (an entity with entity_kind=board); NULL until assigned
+  event_kind      TEXT NOT NULL DEFAULT '',                 -- for events: board | supt | case | ... (the chart's marker group)
   record_ref      TEXT NOT NULL,                            -- stable key from the source (vote:123, event:e01, note:...)
   updated         TEXT,
   loaded_from     TEXT NOT NULL DEFAULT '',
@@ -330,3 +332,14 @@ CREATE TABLE IF NOT EXISTS entity_photos (
 );
 CREATE INDEX IF NOT EXISTS idx_entity_photos_entity ON entity_photos(entity_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_entity_photos_hash ON entity_photos(entity_id, sha256);
+
+-- Periods of office shown as bands behind the vote charts (a president's term, say).
+CREATE TABLE IF NOT EXISTS board_bands (
+  id       TEXT PRIMARY KEY,
+  board_id TEXT NOT NULL REFERENCES entities(id),
+  label    TEXT NOT NULL,                                 -- short name shown on the band
+  role     TEXT NOT NULL DEFAULT '',
+  start    TEXT NOT NULL,
+  end      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_board_bands_board ON board_bands(board_id, start);

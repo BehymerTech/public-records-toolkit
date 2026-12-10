@@ -111,11 +111,19 @@ def _run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None,
                        record_ref=f.get("record_ref", ""), match_basis=basis, loaded_from=loaded_from)
         n += 1
     notes = 0
+    board_id = None
+    if doc.get("board"):                                           # the board these notes belong to, created and tied to its parent when new
+        from datastore import boards
+        b = doc["board"]
+        board_id = boards.create(con, b if isinstance(b, str) else b.get("name", ""), "" if isinstance(b, str) else b.get("parent", ""))[0]
     for b in doc.get("board_notes") or []:
         store.upsert_board_note(con, loaded_from, b["record_ref"], b["kind"], b["meeting_date"], b.get("title", ""), b.get("body_md", ""),
                                 b.get("meeting_type", ""), b.get("item_ref", ""), b.get("result", ""), evidence=ev_id,
+                                mover=b.get("mover", ""), seconder=b.get("seconder", ""),
+                                counts=(b.get("yes_n"), b.get("no_n"), b.get("abstain_n"), b.get("absent_n")),
+                                ballots_json=json.dumps(b["ballots"], sort_keys=True) if isinstance(b.get("ballots"), dict) else "",
                                 url=b.get("source_url") or doc["evidence"].get("source_location", ""),
-                                tier=doc["evidence"].get("tier") or spec["tier"])
+                                tier=doc["evidence"].get("tier") or spec["tier"], board_id=board_id, event_kind=b.get("event_kind", ""))
         notes += 1
     tag_note = ""
     try:                                                            # new facts may change who carries a tag; a broken tags.yaml must not fail the run
