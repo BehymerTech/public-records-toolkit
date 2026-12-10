@@ -9,7 +9,7 @@ A full suite of tools to gather, process, and create signals from public records
 You need Python 3.10+ and nothing else (one small dependency, PyYAML).
 
 ```bash
-git clone <this repository's clone URL (green Code button above)> && cd public-records-toolkit
+git clone https://github.com/BehymerTech/public-records-toolkit && cd public-records-toolkit
 pip install -r requirements.txt
 cp -r examples/sample-case ~/my-case                 # a synthetic case; later, start your own empty folder
 python3 -m datastore.ingest ~/my-case                # builds the database from the case folder
