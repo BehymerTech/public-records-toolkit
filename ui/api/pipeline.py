@@ -33,7 +33,14 @@ def register(routes, ctx):
             return 400, {"error": "that kind of file is not handled by any pipeline (PDF, image, text)"}
         if not body["raw"]:
             return 400, {"error": "the file is empty"}
-        stored = pipeline.accept(ctx.case_dir, name, body["raw"])
+        source = None
+        if (q or {}).get("connector"):                       # captured by hand for a manual connector: record where from, taken from its manifest
+            spec = specs().get(q["connector"])
+            if spec is None or spec.get("kind") != "manual":
+                return 400, {"error": "that is not a manual connector"}
+            ref = " ".join(str(q.get("ref", "")).split())[:300]
+            source = {"connector": spec["id"], "title": spec["title"], "url": (q.get("src") if spec["manual"].get("url_input") and re.match(r"^https://[^\s]+$", q.get("src", "")) else spec["manual"]["url"]), "ref": ref, "captured": __import__("datetime").date.today().isoformat()}
+        stored = pipeline.accept(ctx.case_dir, name, body["raw"], source)
         kick()
         return 200, {"stored": stored}
 
@@ -84,6 +91,9 @@ def register(routes, ctx):
                 keep = (cfg.get("inputs") or {}).get("keep", "3")
                 steps = [{"type": "records", "label": "This case", "sub": (cfg.get("inputs") or {}).get("include", "database, config, photos")},
                          steps[1], {"type": "backups", "label": "Backups", "sub": f"newest {keep} kept in {(cfg.get('inputs') or {}).get('dest', 'backups')}"}]
+            if (spec or {}).get("kind") == "manual":
+                steps = [{"type": "manual", "label": "You capture it", "sub": urlparse(spec["manual"]["url"]).netloc}, {"type": "dropbox", "label": "Dropbox", "sub": "upload what you saved"},
+                         {"type": "transform", "label": "Read and evidence", "sub": "OCR, pay records, original kept"}, {"type": "records", "label": "Evidence item", "sub": "with where it came from"}]
             out.append({"id": cfg["name"], "kind": "connector", "title": cfg["name"], "schedule": st.get("schedule", "manual"), "last_run": st.get("last_run"), "last_status": st.get("last_status"),
                         "last_error": st.get("last_error"), "next_due": st.get("next_due"), "blocked": st.get("blocked"),
                         "at": st.get("at", ""), "steps": steps})

@@ -1,0 +1,54 @@
+{
+ "layer_name": "Example County Parcels",
+ "fields": [
+  {
+   "name": "OBJECTID",
+   "type": "esriFieldTypeString",
+   "alias": "OBJECTID"
+  },
+  {
+   "name": "PARCELID",
+   "type": "esriFieldTypeString",
+   "alias": "PARCELID"
+  },
+  {
+   "name": "SITEADDRESS",
+   "type": "esriFieldTypeString",
+   "alias": "SITEADDRESS"
+  },
+  {
+   "name": "OWNER1",
+   "type": "esriFieldTypeString",
+   "alias": "OWNER1"
+  },
+  {
+   "name": "LANDUSE",
+   "type": "esriFieldTypeString",
+   "alias": "LANDUSE"
+  },
+  {
+   "name": "OWNER_PHONE",
+   "type": "esriFieldTypeString",
+   "alias": "OWNER_PHONE"
+  }
+ ],
+ "rows": [
+  {
+   "OBJECTID": 1,
+   "PARCELID": "000-00-001",
+   "SITEADDRESS": "1 EXAMPLE ST",
+   "OWNER1": "ROE JANE",
+   "LANDUSE": "Residential",
+   "OWNER_PHONE": "555-0100"
+  },
+  {
+   "OBJECTID": 2,
+   "PARCELID": "000-00-002",
+   "SITEADDRESS": "2 EXAMPLE ST",
+   "OWNER1": "SAMPLE HOLDINGS LLC",
+   "LANDUSE": "Commercial",
+   "OWNER_PHONE": null
+  }
+ ],
+ "more": false
+}

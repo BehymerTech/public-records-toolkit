@@ -1,0 +1,6 @@
+{"api_version": "1.0", "pagination": {"count": 2, "pages": 1, "per_page": 20},
+ "results": [
+  {"sub_id": "9990000000000001", "is_individual": true, "entity_type": "IND", "contributor_name": "ROE, JANE", "contributor_city": "TESTVILLE", "contributor_state": "ZZ", "contributor_street_1": "1 FAKE RD", "contributor_street_2": null, "contributor_zip": "000010000",
+   "contributor_employer": "EXAMPLE EMPLOYER", "contributor_occupation": "TEACHER", "contribution_receipt_amount": 250.0, "contribution_receipt_date": "2024-03-15", "committee_id": "C99999991", "committee_name": null, "committee": {"committee_id": "C99999991", "name": "EXAMPLE FRIENDS PAC"}, "election_type_full": "2024 PRIMARY", "two_year_transaction_period": 2024},
+  {"sub_id": "9990000000000002", "is_individual": false, "entity_type": "ORG", "contributor_name": "EXAMPLE CONTRACTORS LLC", "contributor_city": "SAMPLEBURG", "contributor_state": "ZZ", "contributor_street_1": "2 FAKE ST", "contributor_zip": "000020000",
+   "contribution_receipt_amount": 1000.0, "contribution_receipt_date": "2024-09-01", "committee_id": "C99999992", "committee_name": "EXAMPLE CANDIDATE FOR OFFICE", "committee": null, "two_year_transaction_period": 2024}]}

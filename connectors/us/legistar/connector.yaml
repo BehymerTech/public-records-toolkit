@@ -1,0 +1,24 @@
+id: us-legistar
+jurisdiction: US
+title: Granicus Legistar (city and county councils - meetings, legislation and per-member votes)
+tier: T1
+sensitivity: normal
+fetch: python3 fetch.py
+timeout: 1800
+inputs:
+  - {name: client, type: string, required: true, note: "the Legistar client slug, the part before .legistar.com, e.g. seattle"}
+  - {name: mode, type: string, required: true, note: "events | matters | votes"}
+  - {name: since, type: date, required: false, note: "only records on or after this date (events: meeting date; matters: last modified; votes: meeting date); default 90 days ago"}
+  - {name: body, type: string, required: false, note: "exact body name (e.g. City Council) or numeric body id"}
+  - {name: limit, type: integer, required: false, note: "votes mode: max meetings read, default 10 (cap 50); matters mode: max matters whose history is read, default 25 (cap 100)"}
+  - {name: fixture, type: path, required: false, note: "offline JSON; used by tests, makes no network call"}
+secrets:
+  - {name: LEGISTAR_TOKEN, label: "Legistar API token", help_url: "https://webapi.legistar.com/Help", required: false}
+emits:
+  evidence: {type: document}
+  board_notes:
+    - {kind: event}
+    - {kind: vote}
+polling: {recommended: weekly, minimum: daily}
+rate_limit: 1 req/s
+terms_note: "Public legislative records published by the city or county through the Legistar Web API. Some clients require a token or block anonymous calls (HTTP 401/403); enter one under Settings, API tokens if the agency issued you one. Contact fields in the source are dropped. Roll calls are as entered by the clerk and can differ from the minutes."

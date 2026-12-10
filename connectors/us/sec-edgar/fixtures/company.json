@@ -1,0 +1,9 @@
+{"company_tickers": {"0": {"cik_str": 9990001, "ticker": "EXCO", "title": "Example Contractors Inc"}, "1": {"cik_str": 9990002, "ticker": "EXHL", "title": "Example Holdings Corp"}, "2": {"cik_str": 9990003, "ticker": "SMPL", "title": "Sample Widgets Inc"}},
+ "submissions": {"cik": "0009990001", "entityType": "operating", "sic": "1700", "sicDescription": "Construction - Special Trade Contractors", "name": "Example Contractors Inc", "tickers": ["EXCO"], "exchanges": ["Nasdaq"], "stateOfIncorporation": "ZZ",
+  "filings": {"recent": {
+    "accessionNumber": ["0009990001-25-000003", "0009990001-25-000002", "0009990001-24-000001"],
+    "filingDate": ["2025-03-01", "2025-02-10", "2024-11-05"],
+    "reportDate": ["2024-12-31", "", "2024-09-30"],
+    "form": ["10-K", "8-K", "10-Q"],
+    "primaryDocument": ["exco-10k.htm", "exco-8k.htm", "exco-10q.htm"],
+    "primaryDocDescription": ["Annual report", "Current report", "Quarterly report"]}}}}

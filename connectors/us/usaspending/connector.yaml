@@ -1,0 +1,20 @@
+id: us-usaspending
+jurisdiction: US
+title: USAspending.gov federal awards by recipient name (contracts and grants)
+tier: T1
+sensitivity: normal
+fetch: python3 fetch.py
+inputs:
+  - {name: recipient, type: string, required: true, note: "recipient name or fragment, e.g. Example Contractors LLC (a text match, so similar names also come back)"}
+  - {name: years, type: number, required: false, note: "how many federal fiscal years back to search, counting the current one (default 3, at most 10)"}
+  - {name: award_type, type: string, required: false, note: "contracts | grants | all (default all)"}
+  - {name: max_results, type: number, required: false, note: "most awards to keep per award type, largest first (default 50, at most 200)"}
+  - {name: timeout, type: number, required: false, note: "seconds to wait for each request (default 60)"}
+  - {name: fixture, type: path, required: false, note: "offline JSON {\"contracts\": <response>, \"grants\": <response>}; used by tests (no network call is made)"}
+emits:
+  evidence: {type: records-api}
+  facts:
+    - {entity_type: Business, field: federal_award}
+polling: {recommended: monthly, minimum: weekly}
+rate_limit: 1 req/s
+terms_note: "Federal award records published by the U.S. Treasury at https://api.usaspending.gov (no key needed). The search is a text match on the recipient name: every recipient it returns gets its own Business entity named as USAspending spells it, so confirm that a recipient is the one you mean (address, UEI, awarding office) before relying on it. Amounts are the award's total obligated or face value, not a payment."

@@ -59,3 +59,26 @@ A connector may set `kind: transform` in `connector.yaml`. It is a pipeline step
 
 ## Secrets (API tokens)
 A connector that needs a token lists it in its manifest: `secrets: [{name: COURTLISTENER_API_TOKEN, label: ..., help_url: ..., required: true}]`. A person enters it under Settings, API tokens; it is stored in `<case>/secrets/secrets.yaml` (0600), never in a saved config or backup, and the runner passes it to that connector only, as the environment variable of that name (a server environment variable of the same name is the fallback). A run without a required token fails with a clear message, and a scheduled config waits (shown as blocked) instead of failing and backing off. Fixture runs need no token.
+
+## Manual connectors
+`kind: manual` is for a source a person has to capture: a login, a CAPTCHA, a fee, a form that bars automated use, or a page that only makes sense when someone looks at it. It has no `fetch` and nothing for the runner to execute. Instead it carries exact steps:
+
+```yaml
+id: oh-sos-business-search
+kind: manual
+jurisdiction: OH
+title: Ohio Secretary of State business filings (capture a filing by hand)
+tier: T1
+sensitivity: normal            # restricted shows a notice first
+inputs:
+  - {name: business, type: string, required: true}
+manual:
+  url: https://businesssearch.ohiosos.gov/      # where to go (or url_input: <an input holding the address>)
+  why_manual: "A form that needs a person to run it."
+  accepts: [pdf, png, jpg]                      # what to upload
+  save_as: "oh-sos-{business}-{date}"           # suggested file name; {input} and {date} are filled in
+  steps:                                         # at least three; {input} is replaced by what the person typed
+    - "Open the business search ..."
+```
+
+On the Connectors page the steps are shown with the person's inputs filled in, with the link to the source and an **Upload to the dropbox** button. The upload goes through the normal dropbox pipeline (text, OCR, pay records, evidence) and the evidence item's chain of custody records the connector, the source address and the search the person made. A manual connector can be saved as a named config to remember a search, but it can never be run or scheduled (the runner refuses).

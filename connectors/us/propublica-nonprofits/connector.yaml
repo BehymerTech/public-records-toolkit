@@ -1,0 +1,26 @@
+id: us-propublica-nonprofits
+jurisdiction: US
+title: ProPublica Nonprofit Explorer (nonprofit search and IRS Form 990 filings by EIN)
+tier: T1
+sensitivity: normal
+fetch: python3 fetch.py
+inputs:
+  - {name: mode, type: string, required: false, note: "search (default) | organization"}
+  - {name: query, type: string, required: false, note: "search mode: organization name or keywords"}
+  - {name: state, type: string, required: false, note: "search mode: optional two-letter state code, e.g. oh"}
+  - {name: ein, type: string, required: false, note: "organization mode: the EIN, with or without the dash (12-3456789)"}
+  - {name: timeout, type: number, required: false, note: "seconds to wait for each request (default 60)"}
+  - {name: fixture, type: path, required: false, note: "offline JSON; used by tests (no network call is made)"}
+emits:
+  evidence: {type: records-api}
+  facts:
+    - {entity_type: Business, field: ein}
+    - {entity_type: Business, field: ntee_code}
+    - {entity_type: Business, field: address}
+    - {entity_type: Business, field: revenue}
+    - {entity_type: Business, field: expenses}
+    - {entity_type: Business, field: assets}
+    - {entity_type: Business, field: officer_compensation}
+polling: {recommended: monthly, minimum: weekly}
+rate_limit: 1 req/s
+terms_note: "ProPublica's Nonprofit Explorer API republishes the IRS Exempt Organizations Business Master File and Form 990 data (https://projects.propublica.org/nonprofits/api). No key is needed. Search mode saves name matches only and records no facts. Organization mode saves the organization record and its filings (fiscal year, revenue, expenses, assets, officer compensation, links to the filing PDFs) and records one revenue, expenses and assets fact per filing year. Figures are as filed with the IRS; check the PDF before relying on one."

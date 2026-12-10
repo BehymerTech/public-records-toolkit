@@ -1,0 +1,20 @@
+id: us-civicclerk
+jurisdiction: US
+title: CivicClerk public portal (meetings with agenda, packet and minutes file links)
+tier: T1
+sensitivity: normal
+fetch: python3 fetch.py
+timeout: 1800
+inputs:
+  - {name: site, type: string, required: true, note: "the portal's site name: https://<site>.portal.civicclerk.com/ has its data at https://<site>.api.civicclerk.com/"}
+  - {name: since, type: date, required: true, note: "meetings starting on or after this date"}
+  - {name: category, type: string, required: false, note: "exact meeting category name, e.g. City Council"}
+  - {name: max_files, type: integer, required: false, note: "download this many agenda/packet/minutes PDFs as originals (default 10, 0 = list links only, cap 50)"}
+  - {name: fixture, type: path, required: false, note: "offline JSON; used by tests, makes no network call"}
+emits:
+  evidence: {type: document}
+  board_notes:
+    - {kind: event}
+polling: {recommended: weekly, minimum: daily}
+rate_limit: 1 req/s
+terms_note: "Public meeting list and published agenda, packet and minutes files from the agency's CivicClerk portal. Only files the agency has published to the public are listed or downloaded."

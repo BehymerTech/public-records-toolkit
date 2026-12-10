@@ -1,0 +1,23 @@
+id: oh-sos-campaign-finance
+kind: manual
+jurisdiction: OH
+title: Ohio campaign finance reports (Secretary of State, state-level committees)
+tier: T1
+sensitivity: normal
+inputs:
+  - {name: committee, type: string, required: true, note: "a committee, candidate or contributor name"}
+manual:
+  url: https://www.ohiosos.gov/campaign-finance/
+  url_note: "(the Secretary of State's campaign finance page; it links to the current search tools)"
+  why_manual: "The state's campaign finance search runs in a browser form and the state restricts automated access, so a person runs the search."
+  accepts: [pdf, png, csv]
+  save_as: "oh-campaign-finance-{committee}-{date}"
+  steps:
+    - "Open the campaign finance page and choose the public search (the state replaced its older system in late 2026; if a link has moved, look for Search Committees, Candidates or Contributions)."
+    - "Search for {committee}. Statewide, Court of Appeals and General Assembly campaigns, statewide PACs and parties file here. Local candidates (school board, township, city, county) file with the county board of elections instead: use the county's own 'local committee public disclosure' search for those."
+    - "Open the committee and note its registration (treasurer, address, date registered) and each filed report with its period and filing date."
+    - "To see money in or out, open a report and use Print, Save as PDF, or the site's export (CSV) if offered; for a contributor search, export or print the list of contributions with date, amount and recipient."
+    - "Capture the registration page and each report you rely on. Write the date you looked in your notes: the saved file name already has it."
+    - "Upload each saved file below."
+emits: {}
+terms_note: "Public reports filed by committees. A search result is a snapshot of the day you ran it; late and amended reports change the totals. Contributor addresses on reports are not needed for matching: use name, city and amount."

@@ -14,6 +14,17 @@ system. Pick a row marked **open**, run `python3 tools/new_connector.py`, and op
 | `us/courtlistener` | Federal court dockets, opinions, oral arguments, judges | search query and mode are inputs; needs a free API token |
 | `us/rdap` | Domain and IP registration records | a domain or IP is the input |
 | `us/irs-eo-bmf` | Tax-exempt organizations (EIN, address, classification, reported amounts) | a state and name fragments are inputs |
+| `us/propublica-nonprofits` | Form 990 filings: revenue, expenses, assets, officer pay | search or EIN; no key |
+| `us/usaspending` | Federal contracts and grants by recipient | recipient name, years |
+| `us/sec-edgar` | SEC filings by company | not yet verified live (needs a contact User-Agent) |
+| `us/fec` | Federal candidates, committees, contributions | free `FEC_API_KEY` |
+| `us/legistar` | Granicus city/county meetings, matters, per-member votes | `client` is an input; some clients need a token |
+| `us/civicclerk` | Meetings with agenda and minutes files | `site` is an input |
+| `us/arcgis-features` | County GIS parcel, owner, permit layers | layer address and a where/owner/address filter |
+| `us/socrata` | Open-data portals (checkbook, payroll, contracts) | domain and dataset |
+
+### Captured by hand (manual connectors)
+These need a person (login, CAPTCHA, fee or a form that bars automated use). Each gives exact steps and an upload that goes through the dropbox: `oh/sos-business-search`, `oh/sos-campaign-finance`, `oh/ethics-financial-disclosure`, `oh/auditor-of-state-audit-search`, `oh/checkbook`, `oh/montgomery-clerk-of-courts`, `oh/elicense-lookup`, `oh/attorney-registration`, `oh/voter-lookup` (restricted), `us/county-court-docket`, `us/county-recorder-deeds`, `us/county-auditor-property`, `us/pacer-docket`, `us/records-request-portal`, `us/web-page-capture`, `us/social-profile-capture`.
 
 ## Open: platforms (one connector covers many agencies)
 

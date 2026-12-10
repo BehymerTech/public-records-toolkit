@@ -1,0 +1,258 @@
+{
+ "client": "example",
+ "since": "2026-03-01",
+ "events": [
+  {
+   "EventId": 9001,
+   "EventGuid": "00000000-0000-0000-0000-000000009001",
+   "EventBodyId": 1,
+   "EventBodyName": "City Council",
+   "EventDate": "2026-03-10T00:00:00",
+   "EventTime": "6:00 PM",
+   "EventAgendaStatusName": "Final",
+   "EventMinutesStatusName": "Final",
+   "EventLocation": "Council Chamber, 1 Example Plaza",
+   "EventAgendaFile": "https://example.legistar.com/agenda9001.pdf",
+   "EventMinutesFile": "https://example.legistar.com/minutes9001.pdf",
+   "EventInSiteURL": "https://example.legistar.com/MeetingDetail.aspx?LEGID=9001",
+   "EventItems": []
+  },
+  {
+   "EventId": 9002,
+   "EventBodyId": 1,
+   "EventBodyName": "City Council",
+   "EventDate": "2026-03-24T00:00:00",
+   "EventTime": "6:00 PM",
+   "EventAgendaStatusName": "Draft",
+   "EventMinutesStatusName": "Not Viewable by the Public",
+   "EventLocation": "Council Chamber, 1 Example Plaza",
+   "EventAgendaFile": "https://example.legistar.com/agenda9002.pdf",
+   "EventMinutesFile": null,
+   "EventInSiteURL": "https://example.legistar.com/MeetingDetail.aspx?LEGID=9002",
+   "EventContactEmail": "clerk@example.org"
+  }
+ ],
+ "eventitems": {
+  "9001": [
+   {
+    "EventItemId": 70001,
+    "EventItemEventId": 9001,
+    "EventItemAgendaSequence": 1,
+    "EventItemAgendaNumber": "1.",
+    "EventItemActionName": null,
+    "EventItemPassedFlag": null,
+    "EventItemPassedFlagName": null,
+    "EventItemRollCallFlag": 0,
+    "EventItemTitle": "ROLL CALL",
+    "EventItemMover": null,
+    "EventItemSeconder": null,
+    "EventItemMatterId": null,
+    "EventItemMatterFile": null,
+    "EventItemMatterName": null
+   },
+   {
+    "EventItemId": 70002,
+    "EventItemEventId": 9001,
+    "EventItemAgendaSequence": 2,
+    "EventItemAgendaNumber": "2.",
+    "EventItemActionName": "Pass",
+    "EventItemPassedFlag": 1,
+    "EventItemPassedFlagName": "Pass",
+    "EventItemRollCallFlag": 0,
+    "EventItemTitle": "An ordinance relating to Example City parks fees",
+    "EventItemMover": "Jane Roe",
+    "EventItemSeconder": "Sam Sample",
+    "EventItemMatterId": 70002,
+    "EventItemMatterFile": "CB 100001",
+    "EventItemMatterName": "An ordinance relating to Example City parks fees"
+   },
+   {
+    "EventItemId": 70003,
+    "EventItemEventId": 9001,
+    "EventItemAgendaSequence": 3,
+    "EventItemAgendaNumber": "3.",
+    "EventItemActionName": "Fail",
+    "EventItemPassedFlag": 0,
+    "EventItemPassedFlagName": "Fail",
+    "EventItemRollCallFlag": 0,
+    "EventItemTitle": "A resolution naming a street",
+    "EventItemMover": "Pat Example",
+    "EventItemSeconder": "Jane Roe",
+    "EventItemMatterId": 70003,
+    "EventItemMatterFile": "Res 3100",
+    "EventItemMatterName": "A resolution naming a street"
+   },
+   {
+    "EventItemId": 70004,
+    "EventItemEventId": 9001,
+    "EventItemAgendaSequence": 4,
+    "EventItemAgendaNumber": "4.",
+    "EventItemActionName": "Pass",
+    "EventItemPassedFlag": 1,
+    "EventItemPassedFlagName": "Pass",
+    "EventItemRollCallFlag": 0,
+    "EventItemTitle": "Approval of the minutes",
+    "EventItemMover": null,
+    "EventItemSeconder": null,
+    "EventItemMatterId": 70004,
+    "EventItemMatterFile": "Min 1",
+    "EventItemMatterName": "Approval of the minutes"
+   }
+  ]
+ },
+ "votes": {
+  "70002": [
+   {
+    "VoteId": 700021,
+    "VotePersonId": 1,
+    "VotePersonName": "Jane Roe",
+    "VoteValueId": 1,
+    "VoteValueName": "In Favor",
+    "VoteSort": 0,
+    "VoteResult": 1,
+    "VoteEventItemId": 70002
+   },
+   {
+    "VoteId": 700022,
+    "VotePersonId": 2,
+    "VotePersonName": "Sam Sample",
+    "VoteValueId": 1,
+    "VoteValueName": "In Favor",
+    "VoteSort": 1,
+    "VoteResult": 1,
+    "VoteEventItemId": 70002
+   },
+   {
+    "VoteId": 700023,
+    "VotePersonId": 3,
+    "VotePersonName": "Pat Example",
+    "VoteValueId": 1,
+    "VoteValueName": "In Favor",
+    "VoteSort": 2,
+    "VoteResult": 1,
+    "VoteEventItemId": 70002
+   },
+   {
+    "VoteId": 700024,
+    "VotePersonId": 4,
+    "VotePersonName": "Alex Sampson",
+    "VoteValueId": 1,
+    "VoteValueName": "In Favor",
+    "VoteSort": 3,
+    "VoteResult": 1,
+    "VoteEventItemId": 70002
+   },
+   {
+    "VoteId": 700025,
+    "VotePersonId": 5,
+    "VotePersonName": "Robin Test",
+    "VoteValueId": 1,
+    "VoteValueName": "Excused",
+    "VoteSort": 4,
+    "VoteResult": 1,
+    "VoteEventItemId": 70002
+   }
+  ],
+  "70003": [
+   {
+    "VoteId": 700031,
+    "VotePersonId": 1,
+    "VotePersonName": "Jane Roe",
+    "VoteValueId": 1,
+    "VoteValueName": "Opposed",
+    "VoteSort": 0,
+    "VoteResult": 1,
+    "VoteEventItemId": 70003
+   },
+   {
+    "VoteId": 700032,
+    "VotePersonId": 2,
+    "VotePersonName": "Sam Sample",
+    "VoteValueId": 1,
+    "VoteValueName": "In Favor",
+    "VoteSort": 1,
+    "VoteResult": 1,
+    "VoteEventItemId": 70003
+   },
+   {
+    "VoteId": 700033,
+    "VotePersonId": 3,
+    "VotePersonName": "Pat Example",
+    "VoteValueId": 1,
+    "VoteValueName": "Opposed",
+    "VoteSort": 2,
+    "VoteResult": 1,
+    "VoteEventItemId": 70003
+   },
+   {
+    "VoteId": 700034,
+    "VotePersonId": 4,
+    "VotePersonName": "Alex Sampson",
+    "VoteValueId": 1,
+    "VoteValueName": "Opposed",
+    "VoteSort": 3,
+    "VoteResult": 1,
+    "VoteEventItemId": 70003
+   },
+   {
+    "VoteId": 700035,
+    "VotePersonId": 5,
+    "VotePersonName": "Robin Test",
+    "VoteValueId": 1,
+    "VoteValueName": "Abstain",
+    "VoteSort": 4,
+    "VoteResult": 1,
+    "VoteEventItemId": 70003
+   }
+  ]
+ },
+ "matters": [
+  {
+   "MatterId": 5001,
+   "MatterFile": "CB 100001",
+   "MatterName": "CB 100001",
+   "MatterTitle": "An ordinance relating to Example City parks fees. Contact: staff@example.org",
+   "MatterTypeName": "Council Bill",
+   "MatterStatusName": "Passed",
+   "MatterBodyId": 1,
+   "MatterBodyName": "City Council",
+   "MatterIntroDate": "2026-02-20T00:00:00",
+   "MatterPassedDate": "2026-03-10T00:00:00",
+   "MatterLastModifiedUtc": "2026-03-11T10:00:00",
+   "MatterRequester": "Parks Department",
+   "MatterText2": "staff@example.org"
+  },
+  {
+   "MatterId": 5002,
+   "MatterFile": "Res 3100",
+   "MatterName": "Res 3100",
+   "MatterTitle": "A resolution naming a street",
+   "MatterTypeName": "Resolution",
+   "MatterStatusName": "Failed",
+   "MatterBodyId": 1,
+   "MatterBodyName": "City Council",
+   "MatterIntroDate": "2026-03-01T00:00:00",
+   "MatterLastModifiedUtc": "2026-03-11T10:05:00"
+  }
+ ],
+ "histories": {
+  "5001": [
+   {
+    "MatterHistoryId": 1,
+    "MatterHistoryActionDate": "2026-02-20T00:00:00",
+    "MatterHistoryActionName": "Introduced",
+    "MatterHistoryActionBodyName": "City Council",
+    "MatterHistoryPassedFlagName": null
+   },
+   {
+    "MatterHistoryId": 2,
+    "MatterHistoryActionDate": "2026-03-10T00:00:00",
+    "MatterHistoryActionName": "Passed",
+    "MatterHistoryActionBodyName": "City Council",
+    "MatterHistoryPassedFlagName": "Pass",
+    "MatterHistoryTally": "4-0"
+   }
+  ],
+  "5002": []
+ }
+}

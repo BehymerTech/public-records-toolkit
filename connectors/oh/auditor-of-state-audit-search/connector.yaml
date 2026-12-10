@@ -1,0 +1,24 @@
+id: oh-auditor-audit-search
+kind: manual
+jurisdiction: OH
+title: Ohio Auditor of State audit reports (a school district, city, township or agency)
+tier: T1
+sensitivity: normal
+inputs:
+  - {name: entity, type: string, required: true, note: "the school district, city, county or agency"}
+  - {name: year, type: string, required: false, note: "the audit year"}
+manual:
+  url: https://ohioauditor.gov/AuditSearch/help.htm
+  url_note: "(the help page; use its link to Search Audits)"
+  why_manual: "The audit search is a form on the Auditor's site and returns reports as individual PDFs; a person picks the right entity and reports."
+  accepts: [pdf, png]
+  save_as: "oh-audit-{entity}-{year}-{date}"
+  steps:
+    - "Open the Audit Search from the help page (or go to ohioauditor.gov and choose Audit Search)."
+    - "Search by the name of the government ({entity}); narrow by type of government, county, report type or date. For a multiyear audit, search under the later year ({year})."
+    - "Open the matching reports. Note the report type (financial audit, performance audit, special audit, agreed-upon procedures) and whether it has a Findings for Recovery."
+    - "Download each report PDF you rely on; do not rename it (the upload step keeps the original and adds the date)."
+    - "For Findings for Recovery, also run the General & Certified search and save that results page as a PDF."
+    - "Upload the files below. A long audit is read by OCR if it has no text layer; this can take a few minutes."
+emits: {}
+terms_note: "Public audit reports. Reports before 2000 are not searchable by date and are requested from the Auditor on a form."

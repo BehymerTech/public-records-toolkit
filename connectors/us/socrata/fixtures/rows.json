@@ -1,0 +1,19 @@
+[
+ {
+  "name": "ROE, JANE",
+  "job_titles": "EXAMPLE ANALYST",
+  "department": "EXAMPLE DEPARTMENT",
+  "full_or_part_time": "F",
+  "salary_or_hourly": "SALARY",
+  "annual_salary": "90000",
+  "contact_email": "x@example.org"
+ },
+ {
+  "name": "SAMPLE, SAM",
+  "job_titles": "EXAMPLE CLERK",
+  "department": "EXAMPLE DEPARTMENT",
+  "full_or_part_time": "P",
+  "salary_or_hourly": "HOURLY",
+  "hourly_rate": "25.00"
+ }
+]

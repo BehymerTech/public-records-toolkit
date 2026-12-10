@@ -44,7 +44,7 @@ def main():
     for w in summary.get("warnings") or []:
         md.append(f"- Warning: {w}")
     md += ["", "OCR text can contain errors. Check the original before quoting it."]
-    print(json.dumps({"evidence": {"title": src.stem[:120], "type": "document", "tier": "T3", "source_location": f"dropbox: {src.name}", "collected": today,
+    print(json.dumps({"evidence": {"title": src.stem[:120], "type": "document", "tier": "T3", "source_location": a.get("source_url") or f"dropbox: {src.name}", "collected": today,
                                    "content_md": "\n".join(md) + "\n", "originals": [{"filename": src.name, "copy_from": str(src)}], "text": texts}, "facts": facts}))
 
 if __name__ == "__main__":

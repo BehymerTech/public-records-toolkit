@@ -20,6 +20,10 @@ def short(name):
 def load(con, board_id):
     """The board's votes as {votes, order, split, members, latest, sitting, events, bands}, cached on a cheap fingerprint of the table."""
     fp = con.execute("SELECT COUNT(*), MAX(updated), SUM(LENGTH(ballots_json)) FROM board_notes WHERE board_id=?", (board_id,)).fetchone()
+    try:
+        fp = fp + con.execute("SELECT COUNT(*), GROUP_CONCAT(id) FROM links WHERE b_entity_id=? AND kind IN ('board member of','former board member of')", (board_id,)).fetchone()
+    except Exception:
+        pass                                                   # an older database without the links table
     hit = _cache.get(board_id)
     if hit and hit[0] == fp:
         return hit[1]
@@ -63,6 +67,15 @@ def load(con, board_id):
         members[m]["slot"] = i % SLOTS + 1
     latest = order[-1]["date"] if order else None
     sitting = {m for m, e in members.items() if e["last"] == latest} if latest else set()
+    # who is sitting follows the board-member links (made by hand or derived from roll calls, see employment.py) when the board has any:
+    # a member who missed the latest meeting is still a member
+    from . import store as _store
+    try:
+        linked = {r[0] for r in con.execute("SELECT a_entity_id FROM links WHERE b_entity_id=? AND kind='board member of'", (board_id,))}
+    except Exception:
+        linked = set()
+    if linked:
+        sitting = {m for m in members if any(i in linked for i in _store.persons_named(con, m))}
     events = [{"id": r[0], "date": r[1], "kind": r[2] or "board", "label": r[3], "detail": r[4], "src": r[5]} for r in
               con.execute("SELECT id, meeting_date, event_kind, title, body_md, source_url FROM board_notes WHERE board_id=? AND kind='event' ORDER BY meeting_date", (board_id,))]
     bands = [{"label": r[0], "role": r[1], "start": r[2], "end": r[3]} for r in con.execute("SELECT label, role, start, end FROM board_bands WHERE board_id=? ORDER BY start", (board_id,))]

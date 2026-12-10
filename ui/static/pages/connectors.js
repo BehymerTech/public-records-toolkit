@@ -60,6 +60,7 @@ export async function render(root, api, arg = "") {
         draw();
       } catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
     } }, "Save config");
+    if (c.kind === "manual") { right.replaceChildren(...manualPanel(c, nameInput, fields, save, msg)); return; }
     right.replaceChildren(
       h("h2", {}, c.title),
       h("p", { class: "small" }, `${c.id} · ${c.jurisdiction} · source tier ${c.tier} · ${c.rate_limit || "no rate limit stated"}`),
@@ -75,6 +76,47 @@ export async function render(root, api, arg = "") {
       runPanel(c),
       h("h2", { class: "gap" }, "Emits"),
       h("pre", {}, JSON.stringify(c.emits, null, 1)));
+  }
+
+  // A manual connector: exact steps to capture the record by hand, then upload what was saved; the dropbox pipeline does the rest.
+  function manualPanel(c, nameInput, fields, save, msg) {
+    const today = new Date().toISOString().slice(0, 10);
+    const fill = (t, blank) => t.replace(/\{(\w+)\}/g, (all, k) => k === "date" ? today : (state.values[k] || (blank ? "" : `<${k}>`)));
+    const fileBase = (t) => fill(t, true).replace(/[^\w.\- ]+/g, "_").replace(/-{2,}/g, "-").replace(/-\./g, ".").replace(/[-_ ]+$/g, "");
+    const m = c.manual, steps = h("ol", { class: "manualsteps" });
+    const given = () => m.url_input ? String(state.values[m.url_input] || "").trim() : "";
+    const linkTo = m.url_input ? (/^https:\/\/[^\s]+$/.test(given()) ? given() : "") : m.url;
+    const showSteps = () => steps.replaceChildren(...m.steps.map((s) => h("li", {}, fill(s))));
+    showSteps();
+    for (const f of fields) for (const el of f) if (el && el.tagName === "INPUT") el.addEventListener("input", showSteps);
+    const fileInput = h("input", { type: "file", id: "man-file", accept: (m.accepts || []).map((x) => "." + x).join(",") });
+    const up = h("button", { class: "primary" }, "Upload to the dropbox"), note = h("div", { class: "msg", role: "status" });
+    up.addEventListener("click", async () => {
+      const f = fileInput.files[0];
+      note.className = "msg"; note.textContent = "";
+      if (!f) { note.className = "msg err"; note.textContent = "Choose the file you saved first."; return; }
+      up.disabled = true;
+      const ref = Object.entries(state.values).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("; ");
+      const name = m.save_as ? fileBase(m.save_as) + (f.name.includes(".") ? "." + f.name.split(".").pop().toLowerCase() : "") : f.name;
+      try {
+        const r = await fetch("/api/dropbox" + qs({ name, connector: c.id, ref, src: m.url_input ? given() : "" }), { method: "POST", headers: { "Content-Type": f.type || "application/octet-stream" }, body: f });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || r.statusText);
+        note.className = "msg ok"; note.textContent = `Uploaded as ${d.stored}. It is being read now; follow it on the Workflows page.`; fileInput.value = "";
+      } catch (e) { note.className = "msg err"; note.textContent = e.message; }
+      up.disabled = false;
+    });
+    return [h("h2", {}, c.title),
+      h("p", { class: "small" }, `${c.id} · ${c.jurisdiction} · source tier ${c.tier} · captured by hand`),
+      c.sensitivity === "restricted" ? h("div", { class: "notice" }, "Restricted source. Read the terms below before you capture anything.") : "",
+      h("div", { class: "notice" }, "Why this one is manual: " + m.why_manual),
+      c.terms_note ? h("p", { class: "small" }, c.terms_note) : "",
+      ...(fields.length ? [h("h2", { class: "gap" }, "What are you looking for?"), ...fields.flat(Infinity)] : []),
+      h("h2", { class: "gap" }, "Steps"), h("p", {}, linkTo ? h("a", { href: linkTo, target: "_blank", rel: "noopener noreferrer" }, "Open the source site") : h("span", { class: "small" }, m.url_input ? `Enter the ${m.url_input.replace(/_/g, " ")} above (https://…) to get the link. ` : ""), " " + (m.url_note || "")), steps,
+      m.save_as ? h("p", { class: "small" }, "Save the file as: ", h("code", {}, fileBase(m.save_as) + "." + ((m.accepts || ["pdf"])[0]))) : "",
+      h("h2", { class: "gap" }, "Upload what you saved"), h("p", { class: "small" }, "PDFs, screenshots and text files are read automatically (OCR if needed), kept unchanged as evidence, and tagged with where you captured them."),
+      fileInput, " ", up, note,
+      h("h2", { class: "gap" }, "Remember this search"), h("label", { for: "cfg-name" }, "Config name (optional)"), nameInput, save, msg];
   }
 
   // Run panel: only for a saved config. Starts a background run, polls until it finishes, lists recent runs.

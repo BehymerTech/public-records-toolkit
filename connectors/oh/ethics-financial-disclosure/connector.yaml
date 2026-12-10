@@ -1,0 +1,24 @@
+id: oh-ethics-financial-disclosure
+kind: manual
+jurisdiction: OH
+title: Ohio financial disclosure statements (request from the Ethics Commission)
+tier: T1
+sensitivity: normal
+inputs:
+  - {name: official, type: string, required: true, note: "the public official, employee or candidate"}
+  - {name: years, type: string, required: false, note: "the calendar years wanted, e.g. 2023-2025"}
+manual:
+  url: https://ethics.ohio.gov/fds/
+  url_note: "(the Commission's financial disclosure page; there is no public online search of filed statements)"
+  why_manual: "The Commission does not publish filed statements online. It supplies copies on request, so a person makes the request and saves what comes back."
+  accepts: [pdf, png, txt]
+  save_as: "oh-ethics-fds-{official}-{years}-{date}"
+  steps:
+    - "Decide who the filer files with: most public officials and employees file with the Ohio Ethics Commission; legislators file with the Joint Legislative Ethics Committee; judges file with the Supreme Court's Board of Professional Conduct. Community-school officials and employees are not covered by the disclosure law."
+    - "On the Commission's public records page, find the current way to request statements (a records email address and phone line are listed there). Use the Commission's own listed contact, not one copied from elsewhere."
+    - "Write the request (this toolkit never sends it): name {official}, the calendar years {years}, ask for the financial disclosure statements as electronic copies, and say you are making a public records request. Keep a copy of what you send and the date."
+    - "When the Commission replies, save the reply email as a PDF (so the date and sender are kept) and save every attachment unchanged."
+    - "A statement that has a Statement of Interest attached is confidential by statute and will not be released: note that in your case notes, it is not a refusal to answer."
+    - "Upload the reply and each attachment below."
+emits: {}
+terms_note: "Public records, supplied by request. The statements list sources of income, gifts and business interests as the filer reported them: they are the filer's own statement, not a verified record."

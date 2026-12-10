@@ -1,0 +1,21 @@
+id: oh-checkbook
+kind: manual
+jurisdiction: OH
+title: Ohio Checkbook spending records (state and participating local governments)
+tier: T1
+sensitivity: normal
+inputs:
+  - {name: payee, type: string, required: true, note: "a vendor or payee name, or an agency"}
+manual:
+  url: https://checkbook.ohio.gov/
+  why_manual: "The checkbook is an interactive search site; its results are exported by a person from the page."
+  accepts: [csv, pdf, png]
+  save_as: "oh-checkbook-{payee}-{date}"
+  steps:
+    - "Open the Ohio Checkbook and use the search box to search for {payee}."
+    - "Choose the type of spending (for example vendors or payments) and the fiscal year or range; note which governments are included, since only participating local governments appear."
+    - "Open the result list. If the site offers a download, export the list as CSV; also use Print, Save as PDF on the results page so the filters and the date are visible."
+    - "Open a single payment if you rely on it and capture that page as well."
+    - "Upload the CSV and the PDF below. A CSV is kept unchanged and its text is searchable."
+emits: {}
+terms_note: "Public spending data as published by the Treasurer of State. Payee names are as the paying government entered them: the same vendor can appear under several spellings."

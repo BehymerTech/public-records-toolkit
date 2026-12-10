@@ -39,8 +39,27 @@ def extract(path, dpi=200, have_ocr=None):
     have_ocr = shutil.which("tesseract") is not None if have_ocr is None else have_ocr
     suffix = path.suffix.lower()
     warnings = []
-    if suffix in (".txt", ".md"):
+    if suffix in (".txt", ".md", ".csv", ".tsv", ".json"):
         return [path.read_text(encoding="utf-8", errors="replace")], ["text"], warnings
+    if suffix in (".html", ".htm"):                               # a saved web page: the visible text, without scripts and styles
+        from html.parser import HTMLParser
+        class Plain(HTMLParser):
+            def __init__(self):
+                super().__init__(); self.out, self.skip = [], 0
+            def handle_starttag(self, tag, attrs):
+                self.skip += tag in ("script", "style", "noscript")
+                if tag in ("br", "p", "div", "tr", "li", "h1", "h2", "h3", "h4", "table"):
+                    self.out.append("\n")
+                elif tag in ("td", "th"):
+                    self.out.append(" | ")
+            def handle_endtag(self, tag):
+                self.skip -= (tag in ("script", "style", "noscript")) and self.skip > 0
+            def handle_data(self, d):
+                if not self.skip:
+                    self.out.append(d)
+        pl = Plain(); pl.feed(path.read_text(encoding="utf-8", errors="replace"))
+        import re as _re
+        return [_re.sub(r"\n\s*\n+", "\n\n", _re.sub(r"[ \t]+", " ", "".join(pl.out))).strip()], ["text"], warnings
     if suffix in IMAGES:
         if not have_ocr:
             return [""], ["unread"], ["tesseract is not installed, so this image was not read"]

@@ -99,6 +99,8 @@ def run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None, 
 
 def _run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None, timeout=None):
     spec = connector.load(connector_dir)
+    if spec.get("kind") == "manual":
+        raise ConnectorError(f"{spec['id']} is captured by hand: open Connectors, pick it and follow the steps, then upload what you saved")
     if spec["sensitivity"] == "restricted" and not accept_restricted:
         raise ConnectorError(f"{spec['id']} is a restricted connector: {spec.get('terms_note', '')} Re-run with --accept-restricted.")
     if timeout is None:                          # a connector that reads many records declares a longer limit (seconds, at most two hours)

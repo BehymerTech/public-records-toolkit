@@ -1,0 +1,23 @@
+id: us-sec-edgar
+jurisdiction: US
+title: SEC EDGAR company filings (recent filings list by company name or CIK)
+tier: T1
+sensitivity: normal
+fetch: python3 fetch.py
+inputs:
+  - {name: company, type: string, required: false, note: "company name or fragment, matched against the SEC's list of listed companies (company_tickers.json); an unlisted company needs its cik"}
+  - {name: cik, type: string, required: false, note: "Central Index Key, with or without leading zeros; used instead of company when given"}
+  - {name: forms, type: string, required: false, note: "optional comma-separated form types to keep, e.g. 10-K, 8-K, DEF 14A"}
+  - {name: max_filings, type: number, required: false, note: "most recent filings to list (default 40, at most 200)"}
+  - {name: user_agent, type: string, required: false, note: "optional User-Agent override; the SEC asks automated clients to identify themselves with contact details"}
+  - {name: timeout, type: number, required: false, note: "seconds to wait for each request (default 60)"}
+  - {name: fixture, type: path, required: false, note: "offline JSON {\"company_tickers\": ..., \"submissions\": ...}; used by tests (no network call is made)"}
+emits:
+  evidence: {type: records-api}
+  facts:
+    - {entity_type: Business, field: cik}
+    - {entity_type: Business, field: sic_code}
+    - {entity_type: Business, field: sec_filing}
+polling: {recommended: weekly, minimum: daily}
+rate_limit: 1 req/s
+terms_note: "Public filings index from the SEC (https://data.sec.gov/submissions/). The SEC requires automated clients to send a descriptive User-Agent and to stay under 10 requests a second; this connector sends 1 a second. A name search that matches several listed companies saves the candidate list and records no facts; pass the cik to choose one. Only companies listed in the SEC's ticker file can be found by name."

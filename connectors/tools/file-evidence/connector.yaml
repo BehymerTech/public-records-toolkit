@@ -8,6 +8,7 @@ inputs:
   - {name: file, type: path, required: true, note: "the file, inside the case's dropbox folder"}
   - {name: work_dir, type: path, required: false, note: "the pipeline's working folder holding the extracted text (text/ and summary.json)"}
   - {name: provided_by, type: string, required: false, note: "who or what supplied the file, for the chain of custody"}
+  - {name: source_url, type: string, required: false, note: "the page the file was captured from, when known (a manual capture records it)"}
 emits:
   evidence: {type: document}
   facts:

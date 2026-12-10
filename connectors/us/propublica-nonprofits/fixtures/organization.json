@@ -1,0 +1,7 @@
+{"organization": {"id": 990000001, "ein": 990000001, "name": "Example Charter School", "careofname": "% JANE ROE", "address": "1 Test Rd", "city": "Testville", "state": "ZZ", "zipcode": "00001-0000",
+  "subsection_code": 3, "ruling_date": "2015-06-01", "classification_codes": "2000", "tax_period": "2024-06-01", "asset_amount": 506910, "income_amount": 591097, "revenue_amount": 591097, "ntee_code": "B20", "sort_name": null, "have_pdfs": true},
+ "filings_with_data": [
+  {"tax_prd": 202406, "tax_prd_yr": 2024, "formtype": 0, "pdf_url": "https://projects.example.org/nonprofits/download-filing?path=IRS%2F990000001_202406_990.pdf", "totrevenue": 591097, "totfuncexpns": 355550, "totassetsend": 506910, "totliabend": 3071, "compnsatncurrofcr": 120000, "pct_compnsatncurrofcr": 0.2, "ein": 990000001},
+  {"tax_prd": 202306, "tax_prd_yr": 2023, "formtype": 0, "pdf_url": "https://projects.example.org/nonprofits/download-filing?path=IRS%2F990000001_202306_990.pdf", "totrevenue": 480000, "totfuncexpns": 410000, "totassetsend": 300000, "totliabend": 1000, "compnsatncurrofcr": 0, "ein": 990000001}],
+ "filings_without_data": [{"tax_prd": 202506, "tax_prd_yr": 2025, "formtype": 0, "formtype_str": "990", "pdf_url": "https://projects.example.org/nonprofits/download-filing?path=IRS%2F990000001_202506_990.pdf"}],
+ "api_version": 2}

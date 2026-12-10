@@ -1,0 +1,25 @@
+id: us-county-court-docket
+kind: manual
+jurisdiction: US
+title: A county or municipal court docket (any court with an online case search)
+tier: T1
+sensitivity: normal
+inputs:
+  - {name: search_url, type: string, required: true, note: "the court's case-search address (https)"}
+  - {name: party, type: string, required: false, note: "a party name"}
+  - {name: case_number, type: string, required: false, note: "a case number, if known"}
+manual:
+  url: https://www.uscourts.gov/
+  url_input: search_url
+  url_note: "(opens the court address you entered above)"
+  why_manual: "Court case-search sites are interactive, many have terms of use that bar automated access, and each court differs."
+  accepts: [pdf, png]
+  save_as: "court-docket-{party}{case_number}-{date}"
+  steps:
+    - "Open the court's case search at {search_url} (type the address in your browser)."
+    - "Search by case number ({case_number}) or by party ({party}). Try the name more than one way and write down every case that could be the person; a name match is not an identification."
+    - "Open each case you rely on. Use Print, Save as PDF on the docket page so the case number, parties, filings and the date you looked are kept."
+    - "Where a filing image is public, open it and save it as its own PDF. Do not try to open sealed or expunged records."
+    - "Upload each saved file below."
+emits: {}
+terms_note: "Public court records. Confirm identity before attaching a case to a person: use the middle name, birth year or address on the docket. Many courts prohibit scraping: this connector is for a person's own searches."
