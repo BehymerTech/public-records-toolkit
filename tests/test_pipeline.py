@@ -132,9 +132,10 @@ class PipelineApi(unittest.TestCase):
         import time
         for _ in range(60):
             s, st = self.call("GET", "/api/dropbox")
-            if st["counts"]["processed"] == 1:
+            if s == 200 and st["counts"]["processed"] == 1:         # a poll that lands mid-move can fail once; keep polling
                 break
             time.sleep(0.25)
+        self.assertEqual(s, 200, st)
         self.assertEqual((st["counts"]["processed"], st["counts"]["inbox"]), (1, 0))
         self.assertEqual([p["name"] for p in st["pipelines"]], ["pdf-dropbox"])
         self.assertEqual([x["kind"] for x in st["pipelines"][0]["stages"]], ["transform", "transform", "source"])
