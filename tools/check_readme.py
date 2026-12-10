@@ -11,7 +11,7 @@ missing = []
 for d in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
     if f"`{d.name}/`" not in readme:
         missing.append(f"directory {d.name}/")
-for pattern in ("datastore/*.py", "runner/*.py", "ui/*.py", "ui/api/*.py", "ui/static/pages/*.js", "tools/*.py", "connectors/**/connector.yaml"):
+for pattern in ("datastore/*.py", "runner/*.py", "ui/*.py", "ui/api/*.py", "ui/static/pages/*.js", "ui/static/*.js", "ui/static/*.css", "tools/*.py", "connectors/**/connector.yaml"):
     for p in sorted(root.glob(pattern)):
         if p.name == "__init__.py":
             continue

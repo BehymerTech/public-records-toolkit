@@ -1,0 +1,42 @@
+/* Theme palettes. Each theme defines the same tokens; style.css uses only tokens.
+   To add a theme: add a block here, an entry in themes.json. tests/test_themes.py checks completeness and WCAG AA text contrast. */
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg:#f5f6f8; --surface:#ffffff; --surface-2:#eef0f4; --fg:#15181e; --muted:#566070; --line:#dde1e8;
+  --accent:#1d4ed8; --btn-bg:#1d4ed8; --btn-fg:#ffffff;
+  --ok:#15803d; --err:#b42318; --warn:#8a4b00; --warn-bg:#fff4d6; --glow:none; --shadow:0 1px 2px rgb(16 24 40 / 8%), 0 1px 3px rgb(16 24 40 / 6%);
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg:#0e1116; --surface:#161b22; --surface-2:#1f2630; --fg:#e6e9ee; --muted:#9aa4b2; --line:#2b3340;
+  --accent:#79b0ff; --btn-bg:#79b0ff; --btn-fg:#0b1220;
+  --ok:#56d364; --err:#ff8a80; --warn:#f2cc60; --warn-bg:#2c2412; --glow:none; --shadow:0 1px 2px rgb(0 0 0 / 40%);
+}
+/* Solarized (Ethan Schoonover). Canonical base colors, with body text moved to the darker/lighter emphasis tones to reach AA contrast. */
+[data-theme="solarized-light"] {
+  color-scheme: light;
+  --bg:#fdf6e3; --surface:#fffbf0; --surface-2:#eee8d5; --fg:#073642; --muted:#4f6a72; --line:#d9d2bd;
+  --accent:#17658f; --btn-bg:#17658f; --btn-fg:#fdf6e3;
+  --ok:#5f6f00; --err:#c4251f; --warn:#8a5a00; --warn-bg:#f5e9c4; --glow:none; --shadow:0 1px 2px rgb(7 54 66 / 12%);
+}
+[data-theme="solarized-dark"] {
+  color-scheme: dark;
+  --bg:#002b36; --surface:#073642; --surface-2:#0e4552; --fg:#eee8d5; --muted:#a3b1b2; --line:#175765;
+  --accent:#7cc0ec; --btn-bg:#7cc0ec; --btn-fg:#002b36;
+  --ok:#a8bf1f; --err:#ff7a70; --warn:#e0b84a; --warn-bg:#2b3a1c; --glow:none; --shadow:0 1px 2px rgb(0 0 0 / 35%);
+}
+/* Monokai (Wimer Hazenberg). Comment grey lightened for contrast. */
+[data-theme="monokai"] {
+  color-scheme: dark;
+  --bg:#272822; --surface:#2f302a; --surface-2:#3a3b33; --fg:#f8f8f2; --muted:#b5b199; --line:#49483e;
+  --accent:#66d9ef; --btn-bg:#a6e22e; --btn-fg:#1b1c17;
+  --ok:#a6e22e; --err:#ff6188; --warn:#e6db74; --warn-bg:#3d3a1f; --glow:none; --shadow:0 1px 2px rgb(0 0 0 / 45%);
+}
+/* Neon Night: original cyberpunk palette. Near-black indigo, cyan and magenta neon, with a soft glow on focus and headings. */
+[data-theme="neon-night"] {
+  color-scheme: dark;
+  --bg:#080812; --surface:#0f0f24; --surface-2:#181838; --fg:#e9f2ff; --muted:#9aa6dc; --line:#2d2d66;
+  --accent:#00f0ff; --btn-bg:#ff2bd6; --btn-fg:#0a0414;
+  --ok:#39ff88; --err:#ff4d6d; --warn:#fcee0a; --warn-bg:#2a2606; --glow:0 0 8px rgb(0 240 255 / 55%); --shadow:0 0 0 1px rgb(0 240 255 / 12%), 0 4px 18px rgb(255 43 214 / 10%);
+}

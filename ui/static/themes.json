@@ -1,0 +1,8 @@
+[
+  {"id": "light", "label": "Light", "scheme": "light"},
+  {"id": "dark", "label": "Dark", "scheme": "dark"},
+  {"id": "solarized-light", "label": "Solarized Light", "scheme": "light"},
+  {"id": "solarized-dark", "label": "Solarized Dark", "scheme": "dark"},
+  {"id": "monokai", "label": "Monokai", "scheme": "dark"},
+  {"id": "neon-night", "label": "Neon Night (cyberpunk)", "scheme": "dark"}
+]
