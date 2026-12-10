@@ -35,6 +35,12 @@
   "description": "Pick people and dated facts and plot them on a timeline."
  },
  {
+  "id": "tables",
+  "title": "Tables",
+  "module": "/pages/tables.js",
+  "description": "CSV files from the case loaded as searchable, sortable tables."
+ },
+ {
   "id": "actions",
   "title": "Actions",
   "module": "/pages/actions.js",

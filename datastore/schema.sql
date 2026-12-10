@@ -178,3 +178,14 @@ CREATE TABLE IF NOT EXISTS claims (
   UNIQUE (loaded_from, ref)
 );
 CREATE INDEX IF NOT EXISTS idx_claims_status ON claims(status);
+
+-- Data tables: CSV files loaded as-is into their own tables (t_<name>) so they can be browsed and searched. Every column is text.
+CREATE TABLE IF NOT EXISTS data_tables (
+  name         TEXT PRIMARY KEY,                            -- table name without the t_ prefix
+  title        TEXT NOT NULL DEFAULT '',
+  description  TEXT NOT NULL DEFAULT '',
+  source_path  TEXT NOT NULL,                               -- relative to the case folder
+  rows         INTEGER NOT NULL DEFAULT 0,
+  columns_json TEXT NOT NULL,                               -- [{"name": sql column, "label": header as written, "numeric": bool}]
+  loaded_at    TEXT NOT NULL
+);
