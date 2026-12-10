@@ -11,7 +11,7 @@ By default it listens on every address of the machine (IPv6 "::" is dual-stack a
 The Host header must be an IP address, localhost, this machine's hostname, or a name given with --allow-host. That blocks
 DNS-rebinding pages while letting you browse to http://<any-of-this-host's-IPs>:8770/. There is no login.
 """
-import argparse, importlib, ipaddress, json, mimetypes, os, pkgutil, re, socket, sys
+import argparse, importlib, ipaddress, json, mimetypes, os, pkgutil, re, socket, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -23,8 +23,16 @@ ROOT = HERE.parent
 STATIC = HERE / "static"
 MAX_BODY = 64 * 1024
 
+def reexec():
+    """Replace this process with a fresh copy of itself (same PID, same arguments). Open sockets are not inherited, so the port is
+    released and re-bound by the new process. systemd sees nothing happen, so this needs no root and no unit change."""
+    os.execv(sys.executable, [sys.executable] + sys.orig_argv[1:])
+
 class Context:
     def __init__(self, case_dir, connectors_dir=None, allowed_hosts=()):
+        self.started = time.time()
+        self.scheduler = False                  # main() turns this on when the background scheduler runs
+        self.restart = reexec                   # replaceable so tests never exec
         self.case_dir = Path(case_dir)
         self.connectors_dir = Path(connectors_dir or ROOT / "connectors")
         names = {"localhost", socket.gethostname().lower(), socket.getfqdn().lower()}
@@ -158,10 +166,13 @@ def make_server(case_dir, host="::", port=8770, connectors_dir=None, allowed_hos
     handler = make_handler(ctx, build_routes(ctx))
     if host in ("::", ""):
         try:
-            return DualStackServer(("::", port), handler)
+            srv = DualStackServer(("::", port), handler)
         except OSError:          # no IPv6 on this machine
-            return V4Server(("0.0.0.0", port), handler)
-    return (DualStackServer if ":" in host else V4Server)((host, port), handler)
+            srv = V4Server(("0.0.0.0", port), handler)
+    else:
+        srv = (DualStackServer if ":" in host else V4Server)((host, port), handler)
+    srv.ctx = ctx
+    return srv
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -176,6 +187,7 @@ def main():
     a = ap.parse_args()
     srv = make_server(a.case, a.host, a.port, allowed_hosts=a.allow_host)
     print(f"serving on {a.host or 'all addresses'} port {a.port} (case: {a.case}); try http://{socket.gethostname()}:{a.port}/", flush=True)
+    srv.ctx.scheduler = not a.no_scheduler
     if not a.no_scheduler:
         from . import scheduler
         scheduler.start(a.case, ROOT / "connectors", log=lambda m: print(m, flush=True))

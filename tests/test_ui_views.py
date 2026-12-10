@@ -727,3 +727,41 @@ class ShareApi(Base):
         self.assertEqual(s, 200)
         names = zipfile.ZipFile(io.BytesIO(raw)).namelist()
         self.assertFalse(any("hostname" in n for n in names), names)
+
+
+class SettingsApi(Base):
+    def post(self, path, body=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        c.request("POST", path, json.dumps(body or {}), {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json"})
+        r = c.getresponse(); d = json.loads(r.read() or b"{}"); c.close()
+        return r.status, d
+
+    def test_info(self):
+        s, d = self.get("/api/settings")
+        self.assertEqual(s, 200)
+        self.assertTrue(d["python"] and d["case_dir"] and d["restart_enabled"] and d["uptime_seconds"] >= 0)
+
+    def test_restart_runs_the_hook_once_after_replying(self):
+        import os, time
+        from runner import run as runner
+        calls = []
+        self.srv.ctx.restart = lambda: calls.append(1)
+        try:
+            s, d = self.post("/api/settings/restart")
+            self.assertEqual((s, d), (202, {"restarting": True}))
+            time.sleep(1.6)
+            self.assertEqual(calls, [1])
+            with runner.RUN_LOCK:                                              # a run is writing evidence: refuse
+                s, d = self.post("/api/settings/restart")
+                self.assertEqual(s, 409)
+            os.environ["PRT_ALLOW_RESTART"] = "0"
+            self.assertEqual(self.post("/api/settings/restart")[0], 403)
+        finally:
+            os.environ.pop("PRT_ALLOW_RESTART", None)
+        time.sleep(0.2)
+        self.assertEqual(calls, [1])                                          # the refused calls never restarted
+
+    def test_restart_refuses_cross_origin(self):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        c.request("POST", "/api/settings/restart", "{}", {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json", "Origin": "http://evil.example"})
+        self.assertEqual(c.getresponse().status, 403); c.close()
