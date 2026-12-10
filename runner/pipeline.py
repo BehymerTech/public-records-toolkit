@@ -3,11 +3,11 @@
     <case>/config/pipelines/pdf-dropbox.yaml
         pipeline: pdf-dropbox
         title: PDFs and images to searchable evidence
-        match: ["*.pdf", "*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.txt", "*.md"]
+        match: ["*.pdf", "*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.txt", "*.md", "*.csv", "*.tsv", "*.json", "*.html", "*.htm"]
         stages:
           - {id: text,     connector: tool-pdf-ocr,       inputs: {file: "{file}", work_dir: "{work_dir}"}}
           - {id: pay,      connector: tool-pay-history,   inputs: {file: "{file}", work_dir: "{work_dir}"}}   # optional: pay records in HR lists
-          - {id: evidence, connector: tool-file-evidence, inputs: {file: "{file}", work_dir: "{work_dir}"}}
+          - {id: evidence, connector: tool-file-evidence, inputs: {file: "{file}", work_dir: "{work_dir}", provided_by: "{provided_by}", source_url: "{source_url}"}}
 
 Folders under <case>/dropbox/:  inbox/ (drop files here)  processing/  processed/ (named EV-NNNN--original name)  failed/ (with the reason)
 duplicates/ (a file with the same SHA-256 as one already done)  work/ (each file's extracted text, kept).
@@ -23,12 +23,12 @@ import yaml
 from . import config, run as runner
 
 FOLDERS = ("inbox", "processing", "processed", "failed", "duplicates", "work")
-DEFAULT_MATCH = ["*.pdf", "*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.txt", "*.md"]
+DEFAULT_MATCH = ["*.pdf", "*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.txt", "*.md", "*.csv", "*.tsv", "*.json", "*.html", "*.htm"]
 DEFAULT = {"pipeline": "pdf-dropbox", "title": "PDFs and images to searchable evidence",
            "match": DEFAULT_MATCH,
            "stages": [{"id": "text", "connector": "tool-pdf-ocr", "inputs": {"file": "{file}", "work_dir": "{work_dir}"}},
                       {"id": "pay", "connector": "tool-pay-history", "inputs": {"file": "{file}", "work_dir": "{work_dir}"}},
-                      {"id": "evidence", "connector": "tool-file-evidence", "inputs": {"file": "{file}", "work_dir": "{work_dir}"}}]}
+                      {"id": "evidence", "connector": "tool-file-evidence", "inputs": {"file": "{file}", "work_dir": "{work_dir}", "provided_by": "{provided_by}", "source_url": "{source_url}"}}]}
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,60}$")
 PIPE_LOCK = threading.Lock()
 
@@ -109,16 +109,19 @@ def unique(dirpath, name):
         i += 1
     return p
 
-def accept(case, name, data):
-    """Put an uploaded file in the inbox. Returns the stored name."""
+def accept(case, name, data, source=None):
+    """Put an uploaded file in the inbox. Returns the stored name. `source` (optional dict: connector, title, url, ref) says where a person captured
+    it; it is kept beside the file as <name>.source.json and ends up in the evidence item's chain of custody."""
     ensure_default(case)
     dest = unique(box(case) / "inbox", safe_name(name))
     dest.write_bytes(data)
+    if source:
+        dest.with_name(dest.name + ".source.json").write_text(json.dumps({k: str(source.get(k, ""))[:500] for k in ("connector", "title", "url", "ref", "captured")}))
     return dest.name
 
 def waiting(case, pipe):
     inbox = box(case) / "inbox"
-    return sorted(p for p in inbox.glob("*") if p.is_file() and not p.name.startswith(".") and any(fnmatch.fnmatch(p.name.lower(), m) for m in pipe["match"]))
+    return sorted(p for p in inbox.glob("*") if p.is_file() and not p.name.startswith(".") and not p.name.endswith(".source.json") and any(fnmatch.fnmatch(p.name.lower(), m) for m in pipe["match"]))
 
 def process_file(case, connectors_root, pipe, path):
     """Run one file through every stage. Returns {'status': done|failed|duplicate, ...}."""
@@ -128,13 +131,23 @@ def process_file(case, connectors_root, pipe, path):
     if sha in done_shas(case):
         dest = unique(box(case) / "duplicates", name)
         shutil.move(str(path), dest)
+        path.with_name(path.name + ".source.json").unlink(missing_ok=True)
         event(case, pipeline=pipe["name"], file=name, sha=sha, stage="*", status="duplicate", ev_id=done_shas(case)[sha], message="same content as a file already processed")
         return {"status": "duplicate", "file": name}
     work = box(case) / "work" / sha[:12]
     work.mkdir(parents=True, exist_ok=True)
     held = unique(box(case) / "processing", name)
     shutil.move(str(path), held)
-    ctx = {"file": str(held), "name": name, "sha": sha, "work_dir": str(work), "ev_id": ""}
+    side = path.with_name(path.name + ".source.json")
+    src = {}
+    if side.exists():
+        try:
+            src = json.loads(side.read_text())
+        except ValueError:
+            src = {}
+        shutil.move(str(side), work / "source.json")
+    provided = f"captured by hand per connector {src['connector']} ({src.get('title', '')}); source page {src.get('url', '')}; {src.get('ref', '')}".strip(" ;") if src.get("connector") else ""
+    ctx = {"file": str(held), "name": name, "sha": sha, "work_dir": str(work), "ev_id": "", "provided_by": provided, "source_url": src.get("url", "")}
     event(case, pipeline=pipe["name"], file=name, sha=sha, stage="*", status="running")
     stage_id = "*"
     try:
@@ -186,14 +199,14 @@ def counts(case):
     out = {}
     for f in FOLDERS:
         d = box(case) / f
-        out[f] = sum(1 for p in d.glob("*") if p.is_file() and not p.name.endswith(".error.txt")) if f != "work" else sum(1 for p in d.glob("*") if p.is_dir())
+        out[f] = sum(1 for p in d.glob("*") if p.is_file() and not p.name.endswith((".error.txt", ".source.json"))) if f != "work" else sum(1 for p in d.glob("*") if p.is_dir())
     return out
 
 def files(case, folder, limit=100):
     d = box(case) / folder
     rows = []
     for p in sorted(d.glob("*"), key=lambda x: x.stat().st_mtime, reverse=True)[:limit]:
-        if p.is_file() and not p.name.endswith(".error.txt"):
+        if p.is_file() and not p.name.endswith((".error.txt", ".source.json")):
             err = p.with_name(p.name + ".error.txt")
             rows.append({"name": p.name, "size": p.stat().st_size, "modified": datetime.datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M"),
                          **({"error": err.read_text().split("\n", 1)[1].strip()[:300]} if err.exists() else {})})

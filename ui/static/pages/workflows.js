@@ -4,7 +4,7 @@
 import { h, evLinks } from "/app.js";
 import { icon } from "/icons.js";
 
-const STEP_ICON = { source: "search", dropbox: "dropbox", connector: "connectors", transform: "documents", evidence: "evidence", records: "entities", tags: "tag", backups: "folder" };
+const STEP_ICON = { source: "search", manual: "person", dropbox: "dropbox", connector: "connectors", transform: "documents", evidence: "evidence", records: "entities", tags: "tag", backups: "folder" };
 const STATE_TEXT = { running: "working", done: "done", failed: "failed", duplicate: "already filed" };
 
 export async function render(root, api) {

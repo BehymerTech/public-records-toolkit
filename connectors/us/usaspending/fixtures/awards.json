@@ -1,0 +1,7 @@
+{"contracts": {"spending_level": "awards", "limit": 50, "results": [
+  {"internal_id": 1, "Award ID": "EX00000001", "Recipient Name": "EXAMPLE CONTRACTORS LLC", "Award Amount": 125000.5, "Awarding Agency": "Department of Example", "Awarding Sub Agency": "Office of Samples", "Start Date": "2024-01-15", "End Date": "2025-01-14", "Award Type": null, "Description": "GROUNDS MAINTENANCE SERVICES", "generated_internal_id": "CONT_AWD_EX00000001_0000_-NONE-_-NONE-"},
+  {"internal_id": 2, "Award ID": "EX00000002", "Recipient Name": "EXAMPLE CONTRACTORS LLC", "Award Amount": 8200.0, "Awarding Agency": "Department of Example", "Awarding Sub Agency": null, "Start Date": "2024-06-01", "End Date": "2024-09-30", "Award Type": null, "Description": "SUPPLIES", "generated_internal_id": "CONT_AWD_EX00000002_0000_-NONE-_-NONE-"}],
+  "page_metadata": {"page": 1, "hasNext": false}},
+ "grants": {"spending_level": "awards", "limit": 50, "results": [
+  {"internal_id": 3, "Award ID": "EXGRANT0001", "Recipient Name": "EXAMPLE CONTRACTORS LLC", "Award Amount": 50000.0, "Awarding Agency": "Department of Sample Affairs", "Awarding Sub Agency": "Bureau of Tests", "Start Date": "2023-10-01", "End Date": "2025-09-30", "Award Type": "PROJECT GRANT (B)", "Description": "WORKFORCE TRAINING PILOT", "generated_internal_id": "ASST_NON_EXGRANT0001_000"}],
+  "page_metadata": {"page": 1, "hasNext": false}}}

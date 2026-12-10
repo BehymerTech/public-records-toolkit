@@ -1,0 +1,25 @@
+id: us-county-recorder-deeds
+kind: manual
+jurisdiction: US
+title: County recorder documents (deeds, mortgages, liens, UCC filings)
+tier: T1
+sensitivity: normal
+inputs:
+  - {name: recorder_url, type: string, required: true, note: "the county recorder's search address (https)"}
+  - {name: name_or_parcel, type: string, required: true, note: "a grantor/grantee name or a parcel number"}
+manual:
+  url: https://www.usa.gov/local-governments
+  url_input: recorder_url
+  url_note: "(opens the recorder address you entered above)"
+  why_manual: "Recorder sites differ county by county, many require accepting terms or paying per image, and the document images are not available as data."
+  accepts: [pdf, png]
+  save_as: "recorder-{name_or_parcel}-{date}"
+  steps:
+    - "Open the recorder's search at {recorder_url}."
+    - "Search by name ({name_or_parcel}) as grantor and as grantee, or by parcel number. Use the date range that matches the question (a purchase date, a loan, a lien)."
+    - "Save the results list as a PDF (Print, Save as PDF) so the search terms and the date are kept."
+    - "Open each document you rely on (deed, mortgage, lien, release, UCC). Download the image if the site allows it; if it charges a fee, decide whether the document is worth it before paying."
+    - "Note the instrument number, recording date, parties and consideration shown. Names on deeds are as typed by the clerk: record spelling variants as variants, not as new people."
+    - "Upload every saved file below."
+emits: {}
+terms_note: "Public records. An address or parcel on a deed can be someone's home: keep it in the case notes and do not publish it."

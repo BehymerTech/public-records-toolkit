@@ -1,0 +1,22 @@
+id: us-arcgis-features
+jurisdiction: US
+title: ArcGIS REST layer query (county GIS parcel, owner and permit layers)
+tier: T1
+sensitivity: normal
+fetch: python3 fetch.py
+timeout: 900
+inputs:
+  - {name: layer_url, type: string, required: true, note: "https URL of one layer, ending in /<layer id>, e.g. https://gis.example.gov/arcgis/rest/services/Parcels/MapServer/0"}
+  - {name: where, type: string, required: false, note: "SQL where clause, e.g. PARCELID = '123-45'. One of where, address or owner is required: an unrestricted query is refused"}
+  - {name: address, type: string, required: false, note: "shortcut: street address text; matched (contains, case-insensitive) against the layer's address field"}
+  - {name: owner, type: string, required: false, note: "shortcut: owner name text; matched (contains, case-insensitive) against the layer's owner field"}
+  - {name: out_fields, type: string, required: false, note: "comma-separated field names, default *"}
+  - {name: max_records, type: integer, required: false, note: "default 200, cap 2000"}
+  - {name: fixture, type: path, required: false, note: "offline JSON; used by tests, makes no network call"}
+emits:
+  evidence: {type: document}
+  facts:
+    - {entity_type: Address, field: parcel_owner}
+polling: {recommended: monthly, minimum: weekly}
+rate_limit: 1 req/s
+terms_note: "Public GIS data published by the county or city. Ownership is as shown on the assessor's layer at the time of the query and can lag recorded deeds. The connector refuses queries with no where, address or owner restriction so that a whole county is never downloaded."

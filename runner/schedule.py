@@ -66,6 +66,8 @@ def check_schedule(spec, schedule):
     """Raise ConfigError unless this schedule is allowed for this connector."""
     if schedule not in SCHEDULES:
         raise config.ConfigError(f"schedule must be one of {', '.join(SCHEDULES)}")
+    if schedule != "manual" and spec.get("kind") == "manual":
+        raise config.ConfigError("a person captures this source by hand, so it cannot run on a schedule")
     if schedule != "manual":
         if spec["sensitivity"] == "restricted":
             raise config.ConfigError("restricted connectors cannot be scheduled: a person must accept their terms each time")

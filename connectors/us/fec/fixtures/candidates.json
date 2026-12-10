@@ -1,0 +1,2 @@
+{"api_version": "1.0", "pagination": {"count": 1, "pages": 1, "per_page": 20},
+ "results": [{"candidate_id": "H0ZZ00001", "name": "ROE, JANE", "party": "IND", "party_full": "INDEPENDENT", "office": "H", "office_full": "House", "state": "ZZ", "district": "01", "cycles": [2022, 2024], "election_years": [2024], "candidate_status": "C", "incumbent_challenge": "C"}]}

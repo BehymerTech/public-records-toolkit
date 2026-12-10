@@ -1,0 +1,20 @@
+id: oh-attorney-registration
+kind: manual
+jurisdiction: OH
+title: Ohio attorney registration and discipline (Supreme Court of Ohio attorney search)
+tier: T1
+sensitivity: normal
+inputs:
+  - {name: attorney, type: string, required: true, note: "the attorney's name or registration number"}
+manual:
+  url: https://www.supremecourt.ohio.gov/attorneysearch/
+  why_manual: "The search is an interactive form and the result is a record page for one attorney."
+  accepts: [pdf, png]
+  save_as: "oh-attorney-{attorney}-{date}"
+  steps:
+    - "Open the attorney search and search {attorney} by name or registration number."
+    - "Open the attorney's record. Save it as a PDF (Print, Save as PDF): registration number, status, admission date, firm address, and any public discipline or disability status."
+    - "If the record links to a disciplinary decision, open it and save it too."
+    - "Upload each saved file below."
+emits: {}
+terms_note: "Public records of the Supreme Court of Ohio. A name match is not an identification: compare the registration number and firm address."

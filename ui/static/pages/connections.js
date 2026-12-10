@@ -67,7 +67,7 @@ export async function render(root, api, arg = "") {
   const pre = arg.startsWith("@") ? arg.slice(1) : "";
   const seeds = pre ? [] : arg.split(",").filter((x) => /^[0-9a-f-]{36}$/.test(x));
   const onStatus = new Set(Object.keys(STATUS)), onGroup = new Set(), onKind = new Set(Object.keys(KINDS));
-  let data, nodes = [], edges = [], idx = new Map(), sel = /^[0-9a-f-]{36}$/.test(pre) ? pre : null, selEdge = null, minW = 0, found = "";
+  let data, nodes = [], edges = [], idx = new Map(), sel = /^[0-9a-f-]{36}$/.test(pre) ? pre : null, selEdge = null, minW = 0, maxConn = 50, found = "";
   const W = 2000;
   const status = h("p", { class: "small", role: "status" }), stage = h("div", { class: "tl-stage cmap" }), side = h("aside", { class: "panel cside", "aria-live": "polite" }), ledger = h("tbody");
   const bar = h("div", { class: "cbar" });
@@ -75,8 +75,13 @@ export async function render(root, api, arg = "") {
   const add = h("input", { id: "c-add", type: "search", placeholder: "add someone from the records", autocomplete: "off" }), results = h("ul", { class: "pickresults", hidden: true });
   const minRange = h("input", { id: "c-min", type: "range", min: 0, max: 12, step: 0.5, value: 0 });
   const minLabel = h("span", { class: "small" }, "0");
+  const maxRange = h("input", { id: "c-max", type: "range", min: 0, max: 100, step: 1, value: 50 });
+  const maxLabel = h("span", { class: "small" }, "50");
+  const hiddenNote = h("span", { class: "small", role: "status" });
   let timer;
   find.addEventListener("input", () => { found = find.value.trim().toLowerCase(); paint(); const m = nodes.filter((n) => found && n.name.toLowerCase().includes(found)); if (m.length === 1) select(m[0].id); });
+  maxRange.addEventListener("input", () => { maxConn = +maxRange.value; maxLabel.textContent = maxConn >= 100 ? "100 (hide none)" : maxConn; });
+  maxRange.addEventListener("change", () => { relayout(); });
   minRange.addEventListener("input", () => { minW = +minRange.value; minLabel.textContent = minW; paint(); });
   add.addEventListener("input", () => {
     clearTimeout(timer);
@@ -93,15 +98,23 @@ export async function render(root, api, arg = "") {
     nodes = data.nodes.map((n) => ({ ...n, group: n.groups[0] || (n.focus ? "Subject" : "Ungrouped"), r: n.focus ? 24 : Math.max(12, Math.min(30, 8 + Math.sqrt(n.weight) * 3.6)) }));
     idx = new Map(nodes.map((n) => [n.id, n]));
     edges = data.edges.map((e, i) => ({ ...e, i }));
+    const nbrs = new Map(nodes.map((n) => [n.id, new Set()]));
+    for (const e of edges) { nbrs.get(e.a)?.add(e.b); nbrs.get(e.b)?.add(e.a); }
+    for (const n of nodes) n.deg = nbrs.get(n.id).size;                                         // how many other nodes it connects to
     const H = Math.max(900, Math.min(2400, 600 + nodes.length * 14));
     if (sel && !idx.has(sel)) { location.replace("#connections/" + sel); return; }          // not in the tracker yet: show what the records tie to it
-    layout(nodes, edges, W, H);
+    layout(nodes.filter(visibleNode), edges.filter((e) => visibleNode(idx.get(e.a)) && visibleNode(idx.get(e.b))), W, H);
     for (const g of new Set(nodes.flatMap((n) => [n.group, ...n.groups]))) onGroup.add(g);
     draw(H);
   }
 
   const visibleEdge = (e) => onStatus.has(e.status) && onKind.has(e.kind) && visibleNode(idx.get(e.a)) && visibleNode(idx.get(e.b));
-  const visibleNode = (n) => n && onGroup.has(n.group) && (n.focus || n.weight >= minW);
+  const visibleNode = (n) => n && onGroup.has(n.group) && (n.focus || n.id === sel || (n.weight >= minW && (maxConn >= 100 || n.deg <= maxConn)));
+  function relayout() {                                           // hubs are hidden or shown: place what remains afresh so it stays readable
+    const H = Math.max(900, Math.min(2400, 600 + nodes.length * 14));
+    layout(nodes.filter(visibleNode), edges.filter((e) => visibleNode(idx.get(e.a)) && visibleNode(idx.get(e.b))), W, H);
+    draw(H);
+  }
 
   let focusOn = () => {}, fitView = () => {};
   const narrow = () => window.matchMedia("(max-width: 700px)").matches;
@@ -109,7 +122,9 @@ export async function render(root, api, arg = "") {
   function draw(H) {
     stage.replaceChildren();
     if (!nodes.length) { status.textContent = "Nothing recorded yet. Add someone from the records, then record connections from their panel."; side.replaceChildren(); ledger.replaceChildren(); stage.append(h("p", { class: "empty" }, "No connections to show.")); return; }
-    const x0 = Math.min(...nodes.map((n) => n.x)) - 130, x1 = Math.max(...nodes.map((n) => n.x)) + 130, y0 = Math.min(...nodes.map((n) => n.y)) - 90, y1 = Math.max(...nodes.map((n) => n.y)) + 100;
+    const shown = nodes.filter(visibleNode), box = shown.length ? shown : nodes;
+    hiddenNote.textContent = nodes.length - shown.length ? `${nodes.length - shown.length} hidden (more than ${maxConn} connections or filtered)` : "";
+    const x0 = Math.min(...box.map((n) => n.x)) - 130, x1 = Math.max(...box.map((n) => n.x)) + 130, y0 = Math.min(...box.map((n) => n.y)) - 90, y1 = Math.max(...box.map((n) => n.y)) + 100;
     const full = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
     const g = svg("svg", { viewBox: `${x0} ${y0} ${x1 - x0} ${y1 - y0}`, preserveAspectRatio: "xMidYMid meet", class: "cm", role: "group", "aria-label": "Connection map. Nodes are people and organizations; click one to see its connections." });
     gHulls = svg("g"); gEdges = svg("g"); gNodes = svg("g"); g.append(gHulls, gEdges, gNodes);
@@ -284,7 +299,7 @@ export async function render(root, api, arg = "") {
   const chip = (set, key, label, swatch, after) => { const b = h("button", { type: "button", class: "chip", "aria-pressed": "true" }, swatch, label); b.addEventListener("click", () => { set.has(key) ? set.delete(key) : set.add(key); b.setAttribute("aria-pressed", String(set.has(key))); paint(); }); return b; };
   root.append(h("h2", {}, "Connections"),
     h("p", { class: "small" }, seeds.length ? h("span", {}, "Showing what the records tie to the people you added. ", h("a", { href: "#connections" }, "Back to the tracker")) : "The tracker: every recorded connection, weighted by how strongly it ties to the subject. Thicker, solid lines are better documented."),
-    h("div", { class: "filters" }, h("div", {}, h("label", { for: "c-find" }, "Find"), find), h("div", { class: "pickwrap" }, h("label", { for: "c-add" }, "Add from the records"), add, results), h("div", {}, h("label", { for: "c-min" }, "Hide nodes lighter than ", minLabel), minRange)),
+    h("div", { class: "filters" }, h("div", {}, h("label", { for: "c-find" }, "Find"), find), h("div", { class: "pickwrap" }, h("label", { for: "c-add" }, "Add from the records"), add, results), h("div", {}, h("label", { for: "c-min" }, "Hide nodes lighter than ", minLabel), minRange), h("div", {}, h("label", { for: "c-max" }, "Hide nodes with more than ", maxLabel, " connections"), maxRange, hiddenNote)),
     bar, status, h("div", { class: "cwrap" }, stage, side),
     h("h2", { class: "gap" }, "Connection ledger"), h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "Connection", key: "who" }, { label: "Status", key: "weight" }, { label: "Basis" }], lsort, () => paint()), ledger)));
   bar.append(h("span", { class: "k" }, "Documented"), ...Object.entries(STATUS).map(([k, v]) => chip(onStatus, k, v.label, h("i", { class: "ln " + k })))); 

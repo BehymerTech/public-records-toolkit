@@ -1,0 +1,24 @@
+id: us-fec
+jurisdiction: US
+title: OpenFEC federal campaign finance (candidates, committees, individual contributions)
+tier: T1
+sensitivity: normal
+fetch: python3 fetch.py
+inputs:
+  - {name: mode, type: string, required: true, note: "candidates | committees | contributions"}
+  - {name: query, type: string, required: true, note: "candidates/committees: name to search; contributions: contributor name as filed, e.g. Roe, Jane"}
+  - {name: min_amount, type: number, required: false, note: "contributions: only receipts of at least this many dollars"}
+  - {name: cycle, type: number, required: false, note: "contributions: two-year cycle ending year, e.g. 2024 (default: the current cycle)"}
+  - {name: max_results, type: number, required: false, note: "most records to keep (default 50, at most 100)"}
+  - {name: timeout, type: number, required: false, note: "seconds to wait for the request (default 60)"}
+  - {name: fixture, type: path, required: false, note: "offline OpenFEC JSON response; used by tests (no network call is made)"}
+secrets:
+  - {name: FEC_API_KEY, label: "FEC API key", help_url: "https://api.open.fec.gov/developers/", required: true}
+emits:
+  evidence: {type: records-api}
+  facts:
+    - {entity_type: Person, field: political_contribution}
+    - {entity_type: Business, field: political_contribution}
+polling: {recommended: weekly, minimum: daily}
+rate_limit: 1 req/s
+terms_note: "Public campaign finance data from the Federal Election Commission's OpenFEC API (free key from https://api.open.fec.gov/developers/). Federal law bars using contributor names or addresses from these reports to solicit contributions or for commercial purposes (52 U.S.C. 30111(a)(4)); use it for investigation and reporting only. A contribution hit is a name match: confirm with city, employer or other detail before attributing it. Facts keep the amount, recipient committee, date, and the contributor's city and state only. Street address and ZIP code are removed from the saved record; employer and occupation stay in the saved original but are not made facts. Candidate and committee searches save results and record no facts."

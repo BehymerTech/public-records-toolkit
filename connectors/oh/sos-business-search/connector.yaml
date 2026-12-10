@@ -1,0 +1,23 @@
+id: oh-sos-business-search
+kind: manual
+jurisdiction: OH
+title: Ohio Secretary of State business filings (capture a filing by hand)
+tier: T1
+sensitivity: normal
+inputs:
+  - {name: business, type: string, required: true, note: "the business name, or the entity number if you have it"}
+manual:
+  url: https://businesssearch.ohiosos.gov/
+  url_note: "(opens the state's business search)"
+  why_manual: "The state's business search is a form that needs a person to run it (it limits automated use), and each filing is its own document."
+  accepts: [pdf, png, jpg]
+  save_as: "oh-sos-{business}-{date}"
+  steps:
+    - "Open the business search and choose to search by business name (or entity number)."
+    - "Enter {business}, press Search, and open the correct entity in the results. If several have similar names, capture each one separately."
+    - "Choose Filing History. Note the entity number, status, original filing date, the statutory agent and the officers or incorporators shown."
+    - "For each filing that matters (articles of incorporation, amendments, statutory agent changes, dissolutions), use View Image or Download to save the PDF."
+    - "Also use your browser's Print, Save as PDF on the entity summary page, so the status and dates on the day you looked are kept."
+    - "Upload each saved file below. Each becomes its own evidence item; the file name already carries the business and the date."
+emits: {}
+terms_note: "Public records from the Ohio Secretary of State. The record is only as current as the day you captured it: the date is in the file name."

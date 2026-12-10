@@ -1,0 +1,24 @@
+id: us-web-page-capture
+kind: manual
+jurisdiction: any
+title: Preserve a web page (PDF, saved page and an archive copy)
+tier: T3
+sensitivity: normal
+inputs:
+  - {name: page_url, type: string, required: true, note: "the address of the page (https)"}
+manual:
+  url: https://web.archive.org/save
+  url_input: page_url
+  url_note: "(opens the page you want to preserve)"
+  why_manual: "A page can change or vanish; preserving it as a person looking at it (with the date visible) is stronger than an automated fetch, and many sites block automated fetches."
+  accepts: [pdf, png, html, htm]
+  save_as: "web-{date}"
+  steps:
+    - "Open {page_url} in your browser and scroll the whole page so everything loads. Make sure the address bar and the date and time on your computer are visible in a screenshot."
+    - "Save the page as a PDF: Print, Save as PDF (turn on background graphics if offered). Name it so you recognise the page; the upload adds the date."
+    - "Save the page itself: your browser's Save Page As, 'Webpage, HTML only' (or complete); upload the .html file."
+    - "Ask the Internet Archive to keep a copy: open https://web.archive.org/save, paste {page_url}, press Save, and write down the archive.org address it gives you. It cannot save pages behind a login."
+    - "Take a full-window screenshot showing the address bar. It is the simplest proof of what you saw."
+    - "Upload the PDF, the HTML file and the screenshot below. Note the archive address in your case notes."
+emits: {}
+terms_note: "A capture shows what the page showed to you at that time. It is the page's own claim, not verified fact. Do not capture pages that need a login you are not entitled to use."

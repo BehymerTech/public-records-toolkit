@@ -1,0 +1,24 @@
+id: us-records-request-portal
+kind: manual
+jurisdiction: US
+title: Public records request portal record (NextRequest, GovQA, JustFOIA and similar)
+tier: T1
+sensitivity: normal
+inputs:
+  - {name: portal_url, type: string, required: true, note: "the agency's request portal address (https)"}
+  - {name: request_number, type: string, required: true, note: "your request number, e.g. 26-1234"}
+manual:
+  url: https://www.foia.gov/
+  url_input: portal_url
+  url_note: "(opens the portal address you entered above)"
+  why_manual: "Portals require your login and show your own request, its messages and the released documents; the toolkit does not take passwords."
+  accepts: [pdf, png, zip]
+  save_as: "prr-{request_number}-{date}"
+  steps:
+    - "Log in to the agency's portal at {portal_url} yourself (this toolkit never asks for or stores the password)."
+    - "Open request {request_number}. Save the request page as a PDF (Print, Save as PDF): the status, dates, the text of your request and every message."
+    - "Download every released document unchanged. If the portal bundles them as a ZIP, upload the individual files you can open; keep the ZIP in your own records."
+    - "Write down in your case notes: date submitted, date acknowledged, the statutory deadline, and any extension or denial reason quoted."
+    - "Upload the saved request page and each released document below. Each becomes evidence, with the portal address recorded as where it came from."
+emits: {}
+terms_note: "Your own request record and the documents the agency chose to release. Check what was withheld: the portal usually states the exemption cited."

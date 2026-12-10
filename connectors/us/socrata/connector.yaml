@@ -1,0 +1,22 @@
+id: us-socrata
+jurisdiction: US
+title: Socrata open-data portals (SODA API - checkbook, payroll, contracts, permits and other city datasets)
+tier: T1
+sensitivity: normal
+fetch: python3 fetch.py
+timeout: 900
+inputs:
+  - {name: domain, type: string, required: true, note: "the portal host, e.g. data.cityofchicago.org"}
+  - {name: dataset, type: string, required: true, note: "the dataset's four-by-four id, e.g. xzkq-xp2w"}
+  - {name: q, type: string, required: false, note: "full-text search across the dataset"}
+  - {name: where, type: string, required: false, note: "SoQL $where clause, e.g. annual_salary > 200000"}
+  - {name: order, type: string, required: false, note: "SoQL $order, e.g. annual_salary DESC"}
+  - {name: limit, type: integer, required: false, note: "rows to fetch, default 500, cap 5000"}
+  - {name: fixture, type: path, required: false, note: "offline JSON (a list of rows); used by tests, makes no network call"}
+secrets:
+  - {name: SOCRATA_APP_TOKEN, label: "Socrata app token", help_url: "https://dev.socrata.com/docs/app-tokens.html", required: false}
+emits:
+  evidence: {type: document}
+polling: {recommended: weekly, minimum: daily}
+rate_limit: 1 req/s
+terms_note: "Open data published by the agency on its Socrata portal. Rows are saved as published; columns whose names suggest an SSN, birth date, phone or e-mail are dropped. A dataset's own license and update schedule apply."

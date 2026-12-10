@@ -1,0 +1,21 @@
+id: oh-elicense-lookup
+kind: manual
+jurisdiction: OH
+title: Ohio eLicense professional license lookup (nurses, physicians, pharmacists, cosmetologists and others)
+tier: T1
+sensitivity: normal
+inputs:
+  - {name: licensee, type: string, required: true, note: "a person or business name, or the license number"}
+manual:
+  url: https://elicense.ohio.gov/OH_HomePage
+  why_manual: "The lookup is an interactive form, and each board's public record (status, discipline) is a page a person opens."
+  accepts: [pdf, png]
+  save_as: "oh-elicense-{licensee}-{date}"
+  steps:
+    - "Open eLicense Ohio and choose the license lookup (Lookup a License, then the board or profession)."
+    - "Search for {licensee}. Search the name more than one way and compare the license number, city and dates; do not treat a name match as the same person."
+    - "Open the licence record. Save it as a PDF (Print, Save as PDF): status, issue and expiry dates, and any discipline or action listed."
+    - "If a discipline entry links to an order or a notice, open it and save that document too."
+    - "Upload each saved file below."
+emits: {}
+terms_note: "Public licensure records. Educator licences are a separate system and are covered by the oh-educator-core connector."

@@ -1,0 +1,21 @@
+id: oh-voter-lookup
+kind: manual
+jurisdiction: OH
+title: Ohio voter registration lookup for one person (restricted use)
+tier: T1
+sensitivity: restricted
+inputs:
+  - {name: voter, type: string, required: true, note: "the person, with county, as you will search it"}
+manual:
+  url: https://voterlookup.ohiosos.gov/
+  why_manual: "The state's voter lookup asks for identifying details and is for checking a registration; it is not a bulk data source, and voter data has legal use limits."
+  accepts: [pdf, png]
+  save_as: "oh-voter-lookup-{voter}-{date}"
+  steps:
+    - "Confirm you have a lawful purpose for this lookup and that using voter data for it is allowed where you are. If unsure, stop: ask a lawyer before continuing."
+    - "Open the voter lookup and search for {voter} using the details the site asks for."
+    - "Capture only the registration facts you need (name as registered, county, registration status, party-affiliation field if shown). Take a screenshot with the address bar and date visible."
+    - "Do not capture or keep more than needed. Do not publish a home address."
+    - "Upload the screenshot below. Mark the evidence item sensitive in your notes."
+emits: {}
+terms_note: "RESTRICTED: voter registration data carries legal limits on use and disclosure. Use it only for a lawful, documented purpose, collect only what the question needs, and never publish it."

@@ -1,0 +1,24 @@
+id: us-social-profile-capture
+kind: manual
+jurisdiction: any
+title: Preserve a public social media profile or post (screenshots with address and date visible)
+tier: T3
+sensitivity: normal
+inputs:
+  - {name: profile_url, type: string, required: true, note: "the address of the profile or post (https)"}
+manual:
+  url: https://web.archive.org/save
+  url_input: profile_url
+  url_note: "(opens the profile or post you entered above)"
+  why_manual: "Social platforms need a login or block automated access, and what you see depends on your account; a person preserves what is publicly visible."
+  accepts: [png, jpg, pdf]
+  save_as: "social-{date}"
+  steps:
+    - "Use a browser window where you are signed out, or a clean profile, so the capture shows what the public sees. Do not log in as someone else and do not send friend or follow requests."
+    - "Open {profile_url}. Take a full-window screenshot so the address bar and your computer's clock are visible. Scroll and take overlapping screenshots until the whole profile (bio, links, photo, recent posts) is covered."
+    - "For a specific post, open the post's own address and screenshot it with its date, text, replies you rely on and the poster's name or handle."
+    - "Save the page as a PDF (Print, Save as PDF) as a second copy."
+    - "Try the Internet Archive's Save Page Now (https://web.archive.org/save) with the address; if it fails, say so in your notes."
+    - "Write down the handle, the numeric account id if the page shows it, and the exact time you captured. Upload everything below."
+emits: {}
+terms_note: "What was publicly visible when you looked. Handles change and accounts get deleted: the capture is the record. Do not capture private or follower-only content."

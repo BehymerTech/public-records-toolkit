@@ -1,0 +1,4 @@
+{"total_results": 2, "organizations": [
+  {"ein": 990000001, "strein": "99-0000001", "name": "Example Charter School", "sub_name": "Example Charter School", "city": "Testville", "state": "ZZ", "ntee_code": "B20", "raw_ntee_code": "B20", "subseccd": 3, "has_subseccd": true, "have_filings": true, "have_extracts": true, "have_pdfs": true, "score": 40.5},
+  {"ein": 990000002, "strein": "99-0000002", "name": "Example Charter School Foundation", "sub_name": "Example Charter School Foundation", "city": "Sampleburg", "state": "ZZ", "ntee_code": "B82", "raw_ntee_code": "B82", "subseccd": 3, "has_subseccd": true, "have_filings": null, "have_extracts": null, "have_pdfs": null, "score": 31.2}],
+  "num_pages": 1, "cur_page": 0, "page_offset": 0, "per_page": 25, "search_query": "example charter", "selected_state": "ZZ", "api_version": 2}

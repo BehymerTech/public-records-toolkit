@@ -1,0 +1,23 @@
+id: oh-montgomery-clerk-of-courts
+kind: manual
+jurisdiction: OH
+title: Montgomery County, Ohio court dockets (Clerk of Courts Public Records Online; Probate separately)
+tier: T1
+sensitivity: normal
+inputs:
+  - {name: party, type: string, required: false, note: "a party name, Last First"}
+  - {name: case_number, type: string, required: false, note: "a case number, if known"}
+manual:
+  url: https://pro.mcohio.org/
+  url_note: "(Clerk of Courts Public Records Online)"
+  why_manual: "The Clerk's search is an interactive site that asks for a person to run it and accept its terms; each docket is its own page."
+  accepts: [pdf, png]
+  save_as: "montgomery-oh-docket-{party}{case_number}-{date}"
+  steps:
+    - "Open Public Records Online, accept its terms, and choose the division: General (civil and criminal), Domestic Relations or Juvenile as needed. Probate has its own case search on the county's site (go.mcohio.org, Probate case search); search it separately for estates, guardianships and name changes."
+    - "Search by case number ({case_number}) or by party ({party}). Search the name more than one way (Last First, with and without a middle initial) and write down every case that could be the person; do not assume a same-name case is theirs."
+    - "Open each case you rely on and use Print, Save as PDF on the docket page so the case number, parties, filings and the date you looked are kept."
+    - "Where a document image is viewable and not sealed, open it and save it as a separate PDF."
+    - "Upload each saved file below."
+emits: {}
+terms_note: "Public court records. A name match is not an identification: confirm a case belongs to the person (date of birth year, address, middle name) before recording it as theirs. Sealed and expunged records do not appear and must not be pursued."

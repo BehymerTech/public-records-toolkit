@@ -1,0 +1,57 @@
+{
+ "site": "example",
+ "since": "2026-03-01",
+ "events": [
+  {
+   "id": 501,
+   "eventName": "Regular City Council Meeting",
+   "startDateTime": "2026-03-09T19:00:00Z",
+   "isPublished": "Published",
+   "agendaId": 11,
+   "agendaName": "3/9/2026 Council Meeting",
+   "categoryName": "City Council",
+   "eventCategoryName": "City Council",
+   "hasAgenda": true,
+   "eventLocation": {
+    "address1": "Council Chambers, 1 Example Plaza",
+    "city": null
+   },
+   "publishedFiles": [
+    {
+     "id": 0,
+     "fileId": 9101,
+     "type": "Agenda",
+     "name": "3/9/2026 Council Agenda",
+     "url": "stream/EXAMPLE/00000000-0000-0000-0000-000000000001.pdf",
+     "publishOn": "2026-03-02T13:00:00Z",
+     "fileType": 1
+    },
+    {
+     "id": 0,
+     "fileId": 9102,
+     "type": "Agenda Packet",
+     "name": "3/9/2026 Council Packet",
+     "url": "stream/EXAMPLE/00000000-0000-0000-0000-000000000002.pdf",
+     "publishOn": "2026-03-02T13:00:00Z",
+     "fileType": 2
+    }
+   ]
+  },
+  {
+   "id": 502,
+   "eventName": "Planning Commission Study Session",
+   "startDateTime": "2026-03-16T18:00:00Z",
+   "isPublished": "Published",
+   "categoryName": "Planning Commission",
+   "eventCategoryName": "Planning Commission",
+   "hasAgenda": false,
+   "eventLocation": {
+    "address1": "Virtual - Zoom"
+   },
+   "publishedFiles": []
+  }
+ ],
+ "files": {
+  "9101": "JVBERi0xLjQKJSBzeW50aGV0aWMgZXhhbXBsZSBhZ2VuZGEKJSVFT0YK"
+ }
+}

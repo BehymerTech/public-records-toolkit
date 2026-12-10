@@ -1,0 +1,25 @@
+id: us-county-auditor-property
+kind: manual
+jurisdiction: US
+title: County auditor / assessor property record (owner, value, tax, transfers)
+tier: T1
+sensitivity: normal
+inputs:
+  - {name: auditor_url, type: string, required: true, note: "the county auditor or assessor search address (https)"}
+  - {name: owner_or_address, type: string, required: true, note: "an owner name, an address or a parcel number"}
+manual:
+  url: https://www.usa.gov/local-governments
+  url_input: auditor_url
+  url_note: "(opens the auditor address you entered above)"
+  why_manual: "Auditor sites differ by county. Where a county publishes a map layer, the ArcGIS connector can query it; otherwise the property card is a web page a person captures."
+  accepts: [pdf, png]
+  save_as: "property-{owner_or_address}-{date}"
+  steps:
+    - "First check whether the county publishes a public map layer (look for 'GIS' or 'parcel viewer'); if its layer address ends in a number you can use the us-arcgis-features connector instead of this one."
+    - "Otherwise open the search at {auditor_url} and search {owner_or_address}."
+    - "Open the parcel. Save the property card or summary as a PDF (Print, Save as PDF): owner, mailing address, parcel number, assessed and market values, tax bills and the transfer history with dates and prices."
+    - "Also save the tax page (paid or delinquent) and any sketch or photo page you rely on."
+    - "Owner names appear as the county typed them. Record variants as variants."
+    - "Upload every saved file below."
+emits: {}
+terms_note: "Public records. Some states restrict home addresses of certain officials (judges, police, others): if the parcel is flagged confidential, stop and do not capture it."

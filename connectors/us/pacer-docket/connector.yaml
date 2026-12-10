@@ -1,0 +1,24 @@
+id: us-pacer-docket
+kind: manual
+jurisdiction: US
+title: A federal court docket or filing from PACER
+tier: T1
+sensitivity: normal
+inputs:
+  - {name: party, type: string, required: false, note: "a party name"}
+  - {name: case_number, type: string, required: false, note: "a case number such as 1:21-cv-00123, with the court"}
+manual:
+  url: https://pacer.uscourts.gov/
+  url_note: "(PACER: requires your own account; charges apply per page, waived under a small quarterly amount)"
+  why_manual: "PACER needs a personal account and charges per page, and its terms do not allow sharing a login. CourtListener (a separate connector) already covers filings other people bought and shared through RECAP."
+  accepts: [pdf]
+  save_as: "pacer-{party}{case_number}-{date}"
+  steps:
+    - "Before paying anything, run the CourtListener connector for {party}{case_number}: if the docket or filing is already in RECAP you do not need to buy it."
+    - "Log in to PACER with your own account and open the Case Locator (or the court's own CM/ECF) and search by party name or case number."
+    - "Open the docket report for the case. Save it as a PDF; the cost shown is part of the record of what you looked at."
+    - "Buy only the filings you need (complaint, order, judgment, plea agreement). Each opens as a PDF: save it with the document number in the file name, for example doc-12-order."
+    - "If you bought a filing that is not yet in RECAP, consider uploading it to the RECAP archive so others do not pay again."
+    - "Upload your saved PDFs below."
+emits: {}
+terms_note: "Federal court records. Do not share PACER login credentials with this toolkit or anyone. A party name hit in PACER is not an identification."
