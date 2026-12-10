@@ -5,7 +5,12 @@ const n = (x) => (x ?? 0).toLocaleString();
 
 export async function render(root, api) {
   const [d, pages, views] = await Promise.all([api.get("/api/dashboard"), fetch("/pages.json").then((r) => r.json()), api.get("/api/views")]);
-  root.append(h("h2", {}, "Dashboard"));
+  // Search box at the top: sends the words to the Search page (full text over the evidence and every configured index).
+  const q = h("input", { id: "d-q", type: "search", placeholder: 'Search everything: words, "exact phrase", prefix*', autocomplete: "off", "aria-label": "Search everything" });
+  const go = h("button", { class: "primary", type: "submit" }, "Search");
+  const form = h("form", { class: "dsearch", role: "search" }, q, go);
+  form.addEventListener("submit", (e) => { e.preventDefault(); const t = q.value.trim(); location.hash = "#search" + (t ? "/" + encodeURIComponent(t) : ""); });
+  root.append(form, h("h2", {}, "Dashboard"));
   if (!d.datastore) {
     root.append(h("p", { class: "small" }, "No datastore in this case yet. Build one with: python3 -m datastore.ingest <case folder>"));
   } else {

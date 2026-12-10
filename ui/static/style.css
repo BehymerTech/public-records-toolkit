@@ -195,3 +195,5 @@ svg.cm .elabel { font-size:14px; }
   main { padding-left:10px; padding-right:10px; }
   .filters { gap:8px; } .filters > div { flex:1 1 100%; } .filters input, .filters select { max-width:100%; width:100%; }
 }
+
+.dsearch { display:flex; gap:8px; margin:0 0 14px; } .dsearch input { flex:1; min-width:0; font-size:16px; padding:9px 12px; } .dsearch button { min-height:40px; }

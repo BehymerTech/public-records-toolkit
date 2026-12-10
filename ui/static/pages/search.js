@@ -11,11 +11,13 @@ function marked(snip) {            // the server wraps hits in \x02 ... \x03; bu
   });
 }
 
+const decodeArg = (a) => { try { return decodeURIComponent(a || ""); } catch { return a || ""; } };
+
 export async function render(root, api, arg = "") {
   const idx = await api.get("/api/search/indexes");
   const f = { q: arg, index: idx[0]?.id || "", ev: "", offset: 0 };
   const summary = h("p", { class: "small", role: "status" }), list = h("div", { class: "hits" }), pg = h("div", { class: "pager" });
-  const q = h("input", { id: "s-q", type: "search", placeholder: 'words, "exact phrase", prefix*', autocomplete: "off", value: arg });
+  const q = h("input", { id: "s-q", type: "search", placeholder: 'words, "exact phrase", prefix*', autocomplete: "off", value: decodeArg(arg) });
   const ev = h("input", { id: "s-ev", type: "text", placeholder: "EV-0001", size: 9 });
   const which = h("select", { id: "s-idx", "aria-label": "Index" }, idx.map((i) => h("option", { value: i.id }, i.title)));
   let timer;
