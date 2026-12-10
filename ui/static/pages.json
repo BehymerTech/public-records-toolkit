@@ -83,6 +83,12 @@
   "description": "The README, suggested workflows and reference pages, rendered from the Markdown files."
  },
  {
+  "id": "settings",
+  "title": "Settings",
+  "module": "/pages/settings.js",
+  "description": "What is running, and restart the server."
+ },
+ {
   "id": "view",
   "title": "View",
   "module": "/pages/view.js",
