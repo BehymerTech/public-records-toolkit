@@ -1,4 +1,4 @@
-# Contract: evidence item (v1, frozen from real-case practice)
+# Contract: evidence item (v1, frozen from first real-case practice)
 One folder per item: `evidence/items/EV-NNNN-slug/`. ID `EV-NNNN` is permanent and never reused.
 
 | File | Required | Purpose |
