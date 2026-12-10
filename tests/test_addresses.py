@@ -37,5 +37,24 @@ class Addr(unittest.TestCase):
         store.add_entity(con, "Address", "7 Test Ave, Springfield"); con.commit()
         self.assertEqual(addresses.tidy(con)["joined"], 1)               # two with no ZIP join each other; the ZIP ones stay apart
 
+class JoinCarriesDependents(unittest.TestCase):
+    def test_groups_tags_and_photos_follow_the_join_and_come_back_on_undo(self):
+        from datastore import merge
+        con = sqlite3.connect(":memory:"); con.executescript(SCHEMA.read_text()); con.execute("PRAGMA foreign_keys=ON"); self.addCleanup(con.close)
+        keep, lose = (store.add_entity(con, "Address", n) for n in ("3 Sample Rd 00001", "3 Sample Road, Springfield"))
+        cols = [r[1] for r in con.execute("PRAGMA table_info(tag_defs)")]
+        con.execute("INSERT INTO tag_defs(id,label) VALUES ('t1','T')") if cols[:2] == ["id", "label"] else self.skipTest("tag_defs shape")
+        con.execute("INSERT INTO entity_groups(entity_id,grp,rank) VALUES (?, 'g', 1)", (lose,))
+        con.execute("INSERT INTO entity_tags(entity_id,tag_id,source) VALUES (?, 't1', 'manual')", (lose,))
+        con.execute("INSERT INTO entity_photos(id,entity_id,path,mime,sha256,size_bytes) VALUES ('p1', ?, 'photos/a.jpg', 'image/jpeg', 'abc', 1)", (lose,))
+        con.commit()
+        r = merge.merge(con, keep, [lose])
+        for t in ("entity_groups", "entity_tags", "entity_photos"):
+            self.assertEqual(con.execute(f"SELECT COUNT(*) FROM {t} WHERE entity_id=?", (keep,)).fetchone()[0], 1, t)
+        merge.undo(con, r["merge_ids"][0])
+        for t in ("entity_groups", "entity_tags", "entity_photos"):
+            self.assertEqual(con.execute(f"SELECT COUNT(*) FROM {t} WHERE entity_id=?", (lose,)).fetchone()[0], 1, t)
+            self.assertEqual(con.execute(f"SELECT COUNT(*) FROM {t} WHERE entity_id=?", (keep,)).fetchone()[0], 0, t)
+
 if __name__ == "__main__":
     unittest.main()
