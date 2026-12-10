@@ -187,7 +187,11 @@ async function detail(root, api, id, all = false) {
     editPanel(api, e, () => detail(root, api, id, all)),
     d.aliases.length ? h("p", { class: "small" }, "Also known as: ", d.aliases.map((a, i) => h("span", { title: (a.source === "merge" ? "from a joined duplicate" : "added by hand") + (a.created ? ", " + a.created : "") }, (i ? "; " : "") + a.alias))) : "",
     h("dl", { class: "kv" }, h("dt", {}, "Sources"), h("dd", {}, evLinks(e.source_evidence)), h("dt", {}, "Last updated"), h("dd", {}, e.updated || "")));
-  for (const [field, g] of Object.entries(d.facts)) {
+  const byRecord = h("button", { class: "secondary", type: "button" }, sessionStorage.getItem("prt-fact-view") === "record" ? "Show facts by field" : "Show facts by record");
+  byRecord.addEventListener("click", () => { sessionStorage.setItem("prt-fact-view", sessionStorage.getItem("prt-fact-view") === "record" ? "field" : "record"); detail(root, api, id, all); });
+  root.append(h("p", {}, byRecord, " ", h("span", { class: "small" }, "By record groups the facts that came from one record (a court case, a finding, a filing) together.")));
+  if (sessionStorage.getItem("prt-fact-view") === "record") { root.append(recordCards(d.facts, e, api, () => detail(root, api, id, all))); }
+  else for (const [field, g] of Object.entries(d.facts)) {
     const block = h("div", { class: "fieldblock" }, h("h2", {}, `${field} (${g.count})`),
       h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Value", "Note", "Date", "Evidence", "Tier", "Matched by", ""].map((c) => h("th", {}, c)))),
         h("tbody", {}, g.rows.map((r) => h("tr", {}, h("td", { class: "cell-title" }, r.related_entity_id ? h("a", { href: "#entities/" + r.related_entity_id }, r.related_name || r.value) : r.value),
@@ -206,6 +210,10 @@ async function detail(root, api, id, all = false) {
     list("Board notes", d.board_notes, (r) => h("li", {}, `${r.meeting_date} ${r.kind}: ${r.title}`)),
     e.type === "Social" ? ownersBlock(api, id, d.owners || [], () => detail(root, api, id)) : "",
     e.type === "Person" || e.type === "Business" ? accountsBlock(api, e, d.accounts || [], () => detail(root, api, id)) : "",
+    boardBlock(d.board_activity || []),
+    connectionsBlock(d.connections || [], id),
+    findingsBlock(d.findings || [], d.claims || []),
+    evidenceBlock(d.evidence_cited || []),
     addFactForm(api, e, () => detail(root, api, id, all)),
     historyBlock(api, id),
     commentsPanel(api, "entity", id));
@@ -382,4 +390,53 @@ function photosBlock(api, e, list, refresh) {
   drop.addEventListener("paste", (ev) => { const f = [...(ev.clipboardData?.files || [])][0]; if (f) { ev.preventDefault(); send(f); } });
   box.append(strip, drop, h("p", { class: "small" }, "JPEG, PNG, GIF or WebP up to 12 MB. Stored in the case folder under photos/, so it stays private with the case. Note where it came from so it can be checked."), msg);
   return box;
+}
+
+// What this person did on a board, with a link to the Boards page.
+function boardBlock(rows) {
+  if (!rows.length) return "";
+  return h("div", { class: "fieldblock" }, h("h2", {}, "Board activity"), h("ul", { class: "runs" }, rows.map((r) =>
+    h("li", {}, h("a", { href: "#boards/" + r.board_id }, r.board), `: on ${r.roll_calls.toLocaleString()} roll calls (${r.first} to ${r.last}); moved ${r.moved}, seconded ${r.seconded}.`))));
+}
+
+// Relationships to other entities (not social accounts, which have their own block), with how well each is documented.
+function connectionsBlock(rows, id) {
+  if (!rows.length) return "";
+  return h("div", { class: "fieldblock" }, h("h2", {}, `Connections (${rows.length})`),
+    h("ul", { class: "runs" }, rows.map((c) => h("li", {}, c.direction === "out" ? "" : "← ", h("strong", {}, c.kind), " ", h("a", { href: "#entities/" + c.other_id }, c.other_name), ` (${c.other_type}, ${STATUS_TEXT[c.status] || c.status}) `, c.basis ? h("span", { class: "small" }, c.basis) : ""))),
+    h("a", { href: "#connections/@" + id }, "Open on the connection map"));
+}
+
+// Findings and claims recorded about this entity.
+function findingsBlock(findings, claims) {
+  if (!findings.length && !claims.length) return "";
+  const box = h("div", { class: "fieldblock" }, h("h2", {}, `Findings and claims (${findings.length + claims.length})`));
+  if (findings.length) box.append(h("ul", { class: "runs" }, findings.map((f) => h("li", {}, h("span", { class: "badge pending" }, f.category || "finding"), " ", f.status ? h("span", { class: "badge new" }, f.status) : "", " ", h("strong", {}, f.issue), f.role ? ` (${f.role})` : "",
+    f.detail ? h("div", { class: "small" }, f.detail) : "", f.notified ? h("div", { class: "small" }, "Told: " + f.notified) : "", h("div", { class: "small" }, evLinks(f.source_evidence))))));
+  if (claims.length) box.append(h("ul", { class: "runs" }, claims.map((c) => h("li", {}, h("a", { href: "#findings" }, c.ref), ` ${c.claim} `, h("span", { class: "badge " + (c.status === "supported" ? "complete" : "new") }, `${c.status}, ${c.confidence}`), h("div", { class: "small" }, evLinks(c.source_evidence))))));
+  return box;
+}
+
+// Every evidence item any of this entity's facts cites, with titles, so the sources are one click away.
+function evidenceBlock(rows) {
+  if (!rows.length) return "";
+  return h("details", { class: "gap" }, h("summary", {}, `Evidence cited (${rows.length})`), h("ul", { class: "runs" }, rows.map((r) => h("li", {}, evLinks(r.ev_id), ` ${r.title} `, h("span", { class: "small" }, `${r.type || ""}${r.tier ? ", tier " + r.tier : ""}${r.collected ? ", collected " + r.collected : ""}`)))));
+}
+
+// Facts regrouped by the record they came from (loaded_from + record_ref); facts with no record stay under "Other facts".
+function recordCards(facts, e, api, refresh) {
+  const groups = new Map();
+  for (const [field, g] of Object.entries(facts)) for (const r of g.rows) {
+    const key = r.record_ref ? `${r.loaded_from}\u0000${r.record_ref}` : "";
+    if (!groups.has(key)) groups.set(key, { ref: r.record_ref, from: r.loaded_from, rows: [] });
+    groups.get(key).rows.push({ field, ...r });
+  }
+  const card = (g, title) => h("div", { class: "fieldblock" }, h("h2", {}, title),
+    h("dl", { class: "kv" }, g.rows.sort((a, b) => a.field.localeCompare(b.field)).flatMap((r) => [h("dt", {}, r.field), h("dd", {}, r.related_entity_id ? h("a", { href: "#entities/" + r.related_entity_id }, r.related_name || r.value) : r.value,
+      r.note ? h("span", { class: "small" }, "  " + r.note) : "", r.date ? h("span", { class: "small" }, "  " + r.date) : "", " ", evLinks(r.source_evidence), " ", factButtons(api, e, r.field, r, refresh))])));
+  const out = h("div");
+  const other = groups.get("");
+  [...groups.entries()].filter(([k]) => k).sort((a, b) => (a[1].rows[0].date || "").localeCompare(b[1].rows[0].date || "")).forEach(([, g]) => out.append(card(g, `${g.from || "record"} · ${g.ref}`)));
+  if (other) out.append(card(other, "Other facts"));
+  return out;
 }
