@@ -21,16 +21,16 @@ class Sample(unittest.TestCase):
         self.assertEqual(self.counts, {"evidence": 3, "people": 7, "actions": 3})
 
     def test_state_id_splits_same_name(self):
-        self.assertEqual(len(self.q("SELECT id FROM entities WHERE name='Doe, Jordan'")), 2)
+        self.assertEqual(len(self.q("SELECT id FROM entities WHERE name='Jordan Doe'")), 2)
 
     def test_name_only_joins_unique_person(self):
         # Roe, Casey has one entity; the name-only row attaches to it
-        rows = self.q("SELECT id FROM entities WHERE name='Roe, Casey'")
+        rows = self.q("SELECT id FROM entities WHERE name='Casey Roe'")
         self.assertEqual(len(rows), 1)
         self.assertEqual(len(self.q("SELECT 1 FROM facts WHERE entity_id=? AND field='role'", rows[0][0])), 2)
 
     def test_state_id_adopted_by_single_name_only_person(self):
-        rows = self.q("SELECT id FROM entities WHERE name='Poe, Alex'")
+        rows = self.q("SELECT id FROM entities WHERE name='Alex Poe'")
         self.assertEqual(len(rows), 1)
         self.assertEqual(self.q("SELECT value FROM facts WHERE entity_id=? AND field='state_id'", rows[0][0]), [("ZZ0000009",)])
 

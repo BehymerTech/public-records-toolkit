@@ -2,6 +2,8 @@
 import re, sqlite3, uuid, datetime
 from pathlib import Path
 
+from .names import normalize_name
+
 HERE = Path(__file__).resolve().parent
 
 def connect(db_path):
@@ -9,7 +11,17 @@ def connect(db_path):
     con = sqlite3.connect(db_path)
     con.execute("PRAGMA foreign_keys=ON")
     con.executescript((HERE / "schema.sql").read_text())
+    _migrate(con)
     return con
+
+def _migrate(con):
+    """Bring a database made by an earlier version up to date (columns added later)."""
+    cols = {r[1] for r in con.execute("PRAGMA table_info(entities)")}
+    for c in ("raw_name", "name_key"):
+        if c not in cols:
+            con.execute(f"ALTER TABLE entities ADD COLUMN {c} TEXT NOT NULL DEFAULT ''")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_entities_key ON entities(type, name_key)")
+    con.commit()
 
 def new_id():
     return str(uuid.uuid4())
@@ -29,8 +41,10 @@ def _merge_ev(old, new):
 
 def add_entity(con, type_, name, description="", evidence=""):
     eid = new_id()
-    con.execute("INSERT INTO entities(id,type,name,description,source_evidence,updated) VALUES (?,?,?,?,?,?)",
-                (eid, type_, norm(name), description, evidence, today()))
+    raw = norm(name)
+    display, key = normalize_name(raw) if type_ == "Person" else (raw, "")
+    con.execute("INSERT INTO entities(id,type,name,raw_name,name_key,description,source_evidence,updated) VALUES (?,?,?,?,?,?,?,?)",
+                (eid, type_, display or raw, raw, key, description, evidence, today()))
     return eid
 
 def touch_entity(con, eid, evidence="", description=""):
@@ -42,6 +56,8 @@ def touch_entity(con, eid, evidence="", description=""):
 
 def add_fact(con, entity_id, field, value="", note="", date=None, evidence="", url="", tier="",
              related=None, record_ref="", match_basis="", loaded_from=""):
+    if field == "alias" and value and con.execute("SELECT type FROM entities WHERE id=?", (entity_id,)).fetchone()[0] == "Person":
+        value = normalize_name(str(value))[0] or value        # aliases of people are names: same display rules
     cur = con.execute("""INSERT OR IGNORE INTO facts(id,entity_id,field,value,note,date,source_evidence,source_url,tier,
                    related_entity_id,record_ref,match_basis,loaded_from) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (new_id(), entity_id, field, norm(str(value)) if value is not None else "", note, date or None,
@@ -54,13 +70,18 @@ def by_identifier(con, field, value):
     return r[0] if r else None
 
 def persons_named(con, name):
-    return [r[0] for r in con.execute("SELECT id FROM entities WHERE type='Person' AND name=?", (norm(name),))]
+    """Every Person whose name matches, ignoring case, punctuation, hyphens and "Last, First" order."""
+    key = normalize_name(norm(name))[1]
+    if not key:
+        return []
+    return [r[0] for r in con.execute("SELECT id FROM entities WHERE type='Person' AND name_key=?", (key,))]
 
 def person(con, name, state_id="", evidence="", description="", loaded_from=""):
     """Find or create a Person. Returns (entity_id, match_basis).
     state_id wins. Without one: exactly one same-name Person -> reuse (name-exact); none -> new name-only entity;
     several -> NEVER merge: attach to the entity flagged as the unassigned bucket for that name."""
-    name = norm(name)
+    raw = norm(name)
+    name = normalize_name(raw)[0] or raw
     state_id = norm(state_id)
     if state_id:
         eid = by_identifier(con, "state_id", state_id)
@@ -75,7 +96,7 @@ def person(con, name, state_id="", evidence="", description="", loaded_from=""):
             add_fact(con, eid, "state_id", state_id, evidence=evidence, match_basis="adopted-onto-name-only", loaded_from=loaded_from)
             touch_entity(con, eid, evidence)
             return eid, "state_id"
-        eid = add_entity(con, "Person", name, description, evidence)
+        eid = add_entity(con, "Person", raw, description, evidence)
         add_fact(con, eid, "state_id", state_id, evidence=evidence, match_basis="state_id", loaded_from=loaded_from)
         return eid, "state_id"
     al = {r[0] for r in con.execute("SELECT entity_id FROM facts WHERE field='alias' AND value=?", (name,))}
@@ -88,13 +109,13 @@ def person(con, name, state_id="", evidence="", description="", loaded_from=""):
         touch_entity(con, ids[0], evidence)
         return ids[0], "name-exact"
     if len(ids) == 0:
-        eid = add_entity(con, "Person", name, description or "Name only; identity not verified (no state ID).", evidence)
+        eid = add_entity(con, "Person", raw, description or "Name only; identity not verified (no state ID).", evidence)
         return eid, "name-only-new"
     # several people share this name: use/create the bucket
     for e in ids:
         if con.execute("SELECT 1 FROM facts WHERE entity_id=? AND field='bucket'", (e,)).fetchone():
             return e, "name-ambiguous"
-    eid = add_entity(con, "Person", name, "AMBIGUOUS NAME: several people share this name; facts here are unassigned.", evidence)
+    eid = add_entity(con, "Person", raw, "AMBIGUOUS NAME: several people share this name; facts here are unassigned.", evidence)
     add_fact(con, eid, "bucket", "unassigned", loaded_from=loaded_from)
     return eid, "name-ambiguous"
 

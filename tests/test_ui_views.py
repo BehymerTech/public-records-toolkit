@@ -175,3 +175,41 @@ class RefSort(Base):
         self.assertLess(refs.index("9"), refs.index("10"))
         self.assertLess(refs.index("C2"), refs.index("C10"))
         self.assertLess(refs.index("10"), refs.index("C2"))
+
+class MergeApi(Base):
+    def post(self, path, body):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        c.request("POST", path, json.dumps(body), {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json"})
+        r = c.getresponse(); data = json.loads(r.read() or b"{}"); c.close()
+        return r.status, data
+
+    def test_duplicates_flag_check_merge_and_undo(self):
+        con = store.connect(self.db)
+        a = store.add_entity(con, "Person", "SAMPLE, DUPLICATE"); b = store.add_entity(con, "Person", "Duplicate Sample")
+        store.add_fact(con, b, "role", "Clerk"); con.commit(); con.close()
+        rows = self.get("/api/people?flag=dupes&q=Duplicate")[1]["rows"]
+        self.assertEqual([r["same_name"] for r in rows], [2, 2])
+        self.assertTrue(self.get("/api/people/duplicates")[1]["groups"] >= 1)
+        s, chk = self.post("/api/people/merge-check", {"ids": [a, b]})
+        self.assertEqual((s, chk["conflicts"]), (200, []))
+        self.assertEqual(self.post("/api/people/merge", {"ids": [a, b], "keep": "nope"})[0], 400)
+        s, r = self.post("/api/people/merge", {"ids": [a, b], "keep": a})
+        self.assertEqual((s, r["merged"]), (200, 1))
+        self.assertEqual(self.get("/api/people?q=Duplicate")[1]["total"], 1)
+        hist = self.get("/api/merges")[1]
+        self.assertEqual(hist[0]["lost_name"], "Duplicate Sample")
+        self.assertEqual(self.post(f"/api/merges/{hist[0]['id']}/undo", {})[0], 200)
+        self.assertEqual(self.get("/api/people?q=Duplicate")[1]["total"], 2)
+        self.assertEqual(self.post(f"/api/merges/{hist[0]['id']}/undo", {})[0], 409)
+
+    def test_conflicting_ids_are_refused_with_409(self):
+        con = store.connect(self.db)
+        a = store.add_entity(con, "Person", "Clash, One"); b = store.add_entity(con, "Person", "One Clash")
+        store.add_fact(con, a, "state_id", "ZZ0000091"); store.add_fact(con, b, "state_id", "ZZ0000092"); con.commit(); con.close()
+        self.assertEqual(self.post("/api/people/merge-check", {"ids": [a, b]})[1]["conflicts"] != [], True)
+        self.assertEqual(self.post("/api/people/merge", {"ids": [a, b], "keep": a})[0], 409)
+        self.assertEqual(self.get("/api/people?q=Clash")[1]["total"], 2)
+
+    def test_bad_input(self):
+        self.assertEqual(self.post("/api/people/merge-check", {"ids": ["x"]})[0], 400)
+        self.assertEqual(self.post("/api/people/merge-check", {})[0], 400)

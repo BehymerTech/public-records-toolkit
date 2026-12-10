@@ -1,8 +1,10 @@
 """API for the People page: search entities (people, businesses, addresses) and open one with its facts, grouped by field."""
+from datastore import merge, store
 from . import _db
 
 TYPES = ("Person", "Business", "Address")
-SORTS = {"name": "e.name COLLATE NOCASE", "type": "e.type",
+SORTS = {"birth": "(SELECT value FROM facts f WHERE f.entity_id=e.id AND f.field IN ('birth_date','birth_year') ORDER BY f.field LIMIT 1)",
+         "name": "e.name COLLATE NOCASE", "type": "e.type",
          "state_id": "(SELECT value FROM facts f WHERE f.entity_id=e.id AND f.field='state_id' LIMIT 1)",
          "facts": "(SELECT COUNT(*) FROM facts f WHERE f.entity_id=e.id)", "sources": "e.source_evidence", "updated": "e.updated"}
 
@@ -21,6 +23,8 @@ def register(routes, ctx):
                 where.append("EXISTS (SELECT 1 FROM facts f WHERE f.entity_id=e.id AND f.field='bucket')")
             elif flag == "state_id":
                 where.append("EXISTS (SELECT 1 FROM facts f WHERE f.entity_id=e.id AND f.field='state_id')")
+            elif flag == "dupes":
+                where.append("e.type='Person' AND e.name_key!='' AND (SELECT COUNT(*) FROM entities x WHERE x.type='Person' AND x.name_key=e.name_key)>1")
             elif flag == "no_id":
                 where.append("e.type='Person' AND NOT EXISTS (SELECT 1 FROM facts f WHERE f.entity_id=e.id AND f.field='state_id')")
             if q.get("q"):
@@ -29,11 +33,14 @@ def register(routes, ctx):
             w = "WHERE " + " AND ".join(where) if where else ""
             total = con.execute(f"SELECT COUNT(*) FROM entities e {w}", args).fetchone()[0]
             limit, offset = _db.intval(q.get("limit"), 50, 1, 200), _db.intval(q.get("offset"), 0, 0, 10**9)
-            order = _db.order_by(q, SORTS, "e.name COLLATE NOCASE, e.id", "e.name COLLATE NOCASE, e.id")
+            dflt = "e.name_key, e.id" if flag == "dupes" else "e.name COLLATE NOCASE, e.id"
+            order = _db.order_by(q, SORTS, dflt, dflt)
             rows = [dict(r) for r in con.execute(
-                f"""SELECT e.id, e.type, e.name, e.description, e.source_evidence, e.updated,
+                f"""SELECT e.id, e.type, e.name, e.raw_name, e.name_key, e.description, e.source_evidence, e.updated,
                            (SELECT COUNT(*) FROM facts f WHERE f.entity_id=e.id) AS fact_count,
                            (SELECT value FROM facts f WHERE f.entity_id=e.id AND f.field='state_id' LIMIT 1) AS state_id,
+                           (SELECT value FROM facts f WHERE f.entity_id=e.id AND f.field IN ('birth_date','birth_year') ORDER BY f.field LIMIT 1) AS birth,
+                           CASE WHEN e.type='Person' AND e.name_key!='' THEN (SELECT COUNT(*) FROM entities x WHERE x.type='Person' AND x.name_key=e.name_key) ELSE 1 END AS same_name,
                            EXISTS (SELECT 1 FROM facts f WHERE f.entity_id=e.id AND f.field='bucket') AS ambiguous
                     FROM entities e {w} {order} LIMIT ? OFFSET ?""", args + [limit, offset])]
             return 200, {"datastore": True, "rows": rows, "total": total, "limit": limit, "offset": offset}
@@ -68,5 +75,75 @@ def register(routes, ctx):
         finally:
             con.close()
 
+    def ids_of(body):
+        ids = (body or {}).get("ids")
+        if not isinstance(ids, list) or not all(isinstance(i, str) and len(i) == 36 for i in ids) or len(ids) > 50:
+            raise merge.MergeError("send ids: a list of 2 to 50 person ids")
+        return ids
+
+    def merge_check(ctx, m, body, q=None):
+        if not _db.path(ctx).exists():
+            return 404, {"error": "no datastore"}
+        con = _db.ro(ctx)
+        try:
+            return 200, merge.check(con, ids_of(body))
+        except merge.MergeError as e:
+            return 400, {"error": str(e)}
+        finally:
+            con.close()
+
+    def merge_do(ctx, m, body, q=None):
+        if not _db.path(ctx).exists():
+            return 404, {"error": "no datastore"}
+        con = store.connect(_db.path(ctx))
+        try:
+            ids = ids_of(body)
+            keep = (body or {}).get("keep")
+            if keep not in ids:
+                return 400, {"error": "keep must be one of the selected people"}
+            res = merge.merge(con, keep, [i for i in ids if i != keep], how="ui")
+            return 200, {**res, "kept": keep}
+        except merge.MergeError as e:
+            return 409, {"error": str(e)}
+        finally:
+            con.close()
+
+    def merges_list(ctx, m, body, q=None):
+        con = _db.ro(ctx)
+        if con is None:
+            return 200, []
+        try:
+            return 200, [dict(r) for r in con.execute(
+                """SELECT m.id, m.merged_at, m.kept_id, m.lost_name, m.how, m.undone_at, k.name AS kept_name
+                   FROM merges m LEFT JOIN entities k ON k.id=m.kept_id ORDER BY m.merged_at DESC, m.rowid DESC LIMIT 100""")]
+        finally:
+            con.close()
+
+    def merge_undo(ctx, m, body, q=None):
+        con = store.connect(_db.path(ctx))
+        try:
+            return 200, merge.undo(con, m.group(1))
+        except merge.MergeError as e:
+            return 409, {"error": str(e)}
+        finally:
+            con.close()
+
+    def duplicates(ctx, m, body, q=None):
+        con = _db.ro(ctx)
+        if con is None:
+            return 200, {"groups": 0, "people": 0}
+        try:
+            g = con.execute("SELECT COUNT(*), COALESCE(SUM(n),0) FROM (SELECT COUNT(*) n FROM entities WHERE type='Person' AND name_key!='' GROUP BY name_key HAVING n>1)").fetchone()
+            return 200, {"groups": g[0], "people": g[1]}
+        finally:
+            con.close()
+
+    if _db.path(ctx).exists():                        # bring an older database up to the current schema once, at start
+        store.connect(_db.path(ctx)).close()
     routes.add("GET", r"/api/people", listing)
+    routes.add("POST", r"/api/people/merge-check", merge_check)
+    routes.add("POST", r"/api/people/merge", merge_do)
+    routes.add("GET", r"/api/people/duplicates", duplicates)
+    routes.add("GET", r"/api/merges", merges_list)
+    routes.add("POST", r"/api/merges/([0-9a-f-]{36})/undo", merge_undo)
     routes.add("GET", r"/api/people/([0-9a-f-]{36})", detail)

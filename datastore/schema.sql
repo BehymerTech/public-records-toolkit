@@ -4,7 +4,9 @@
 CREATE TABLE IF NOT EXISTS entities (
   id              TEXT PRIMARY KEY,                       -- uuid4, generated
   type            TEXT NOT NULL CHECK (type IN ('Person','Address','Business')),
-  name            TEXT NOT NULL,                          -- as written in the source ("Last, First" for people, to match existing files)
+  name            TEXT NOT NULL,                          -- people: normalized "First Last" (see names.py); others as written
+  raw_name        TEXT NOT NULL DEFAULT '',               -- the name exactly as the source wrote it
+  name_key        TEXT NOT NULL DEFAULT '',               -- people: case/punctuation-blind match key
   description     TEXT NOT NULL DEFAULT '',
   source_evidence TEXT NOT NULL DEFAULT '',               -- EV IDs, '; '-separated (first source that created the entity, plus later ones)
   updated         TEXT                                    -- ISO date of the last change to the entity or any of its facts
@@ -105,3 +107,15 @@ CREATE TABLE IF NOT EXISTS evidence_files (
   UNIQUE (ev_id, path)
 );
 CREATE INDEX IF NOT EXISTS idx_evfiles_ev ON evidence_files(ev_id, role);
+
+-- Merge log: every join of two or more people into one, with enough to undo it.
+CREATE TABLE IF NOT EXISTS merges (
+  id          TEXT PRIMARY KEY,                             -- uuid4
+  merged_at   TEXT NOT NULL,                                -- ISO timestamp
+  kept_id     TEXT NOT NULL,
+  lost_id     TEXT NOT NULL,
+  lost_name   TEXT NOT NULL,
+  how         TEXT NOT NULL DEFAULT '',                     -- ui | format-variant (automatic) | cli
+  snapshot    TEXT NOT NULL,                                -- JSON: the lost entity row, moved fact/action/note ids, dropped duplicate fact rows
+  undone_at   TEXT
+);
