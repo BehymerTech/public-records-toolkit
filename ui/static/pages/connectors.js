@@ -4,12 +4,13 @@ import { h, qs } from "/app.js";
 export async function render(root, api, arg = "") {
   const [connectors, configs] = await Promise.all([api.get("/api/connectors"), api.get("/api/configs")]);
   const byId = Object.fromEntries(connectors.map((c) => [c.id, c]));
-  const state = { selected: null, name: "", values: {} };
+  const state = { selected: null, name: "", values: {}, schedule: "manual" };
+  const sched = Object.fromEntries((await api.get("/api/schedule")).map((x) => [x.name, x]));
   const left = h("div"), right = h("div", { class: "card" });
   root.append(h("div", { class: "cols" }, left, right));
 
-  function pick(connectorId, name = "", values = {}) {
-    Object.assign(state, { selected: connectorId, name, values });
+  function pick(connectorId, name = "", values = {}, schedule = "manual") {
+    Object.assign(state, { selected: connectorId, name, values, schedule });
     draw();
   }
 
@@ -22,8 +23,8 @@ export async function render(root, api, arg = "") {
       h("h2", { class: "gap" }, "Configured"),
       configs.length
         ? h("ul", { class: "list" }, configs.map((c) =>
-            h("li", {}, h("button", { "aria-pressed": state.name === c.name, onclick: () => pick(c.connector, c.name, { ...c.inputs }) },
-              c.name, h("div", { class: "small" }, c.connector)))))
+            h("li", {}, h("button", { "aria-pressed": state.name === c.name, onclick: () => pick(c.connector, c.name, { ...c.inputs }, c.schedule) },
+              c.name, h("div", { class: "small" }, `${c.connector} · ${c.schedule || "manual"}${sched[c.name]?.due ? " · due" : ""}`)))))
         : h("p", { class: "small" }, "None yet. Pick a connector to create one."));
   }
 
@@ -34,16 +35,21 @@ export async function render(root, api, arg = "") {
     if (state.flash) { msg.className = "msg ok"; msg.textContent = state.flash; state.flash = ""; }
     const nameInput = h("input", { id: "cfg-name", value: state.name, placeholder: "e.g. board-2025", autocomplete: "off" });
     const fields = (c.inputs || []).map((i) => {
-      const type = i.type === "date" ? "date" : i.type === "integer" ? "number" : "text";
-      const input = h("input", { id: "in-" + i.name, type, value: state.values[i.name] ?? "", autocomplete: "off" });
+      const type = i.type === "integer" ? "number" : "text";             // dates are text so a relative date such as {today-30d} can be typed
+      const input = h("input", { id: "in-" + i.name, type, value: state.values[i.name] ?? "", autocomplete: "off", placeholder: i.type === "date" ? "YYYY-MM-DD or {today-30d}" : "" });
       input.addEventListener("input", () => (state.values[i.name] = input.value));
       return [h("label", { for: "in-" + i.name, class: i.required ? "req" : "" }, i.name), input, i.note ? h("div", { class: "small" }, i.note) : ""];
     });
+    const pol = c.polling || { recommended: "weekly", minimum: "daily" }, order = ["manual", "monthly", "weekly", "daily"];
+    const scheduleSel = h("select", { id: "cfg-schedule" }, order.map((v) => h("option", { value: v, selected: v === state.schedule, disabled: c.sensitivity === "restricted" && v !== "manual" || order.indexOf(v) > order.indexOf(pol.minimum) },
+      v === "manual" ? "Manual (only when I press Run)" : v[0].toUpperCase() + v.slice(1) + (v === pol.recommended ? " (recommended)" : ""))));
+    scheduleSel.addEventListener("change", () => (state.schedule = scheduleSel.value));
+    const st = sched[state.name];
     const save = h("button", { class: "primary", onclick: async () => {
       msg.className = "msg"; msg.textContent = "";
       const name = nameInput.value.trim();
       try {
-        const saved = await api.put("/api/configs/" + encodeURIComponent(name), { connector: c.id, inputs: state.values });
+        const saved = await api.put("/api/configs/" + encodeURIComponent(name), { connector: c.id, inputs: state.values, schedule: state.schedule });
         const i = configs.findIndex((x) => x.name === saved.name);
         i >= 0 ? (configs[i] = saved) : configs.push(saved);
         state.name = saved.name;
@@ -57,7 +63,12 @@ export async function render(root, api, arg = "") {
       c.sensitivity === "restricted" ? h("div", { class: "notice" }, "Restricted connector. ", c.terms_note) : (c.terms_note ? h("p", { class: "small" }, c.terms_note) : ""),
       h("label", { for: "cfg-name", class: "req" }, "Config name"), nameInput,
       h("div", { class: "small" }, "Saved as config/connectors/<name>.yaml in the case workspace. Secrets are never stored."),
-      h("h2", { class: "gap" }, "Inputs"), ...fields.flat(Infinity), save, msg,
+      h("h2", { class: "gap" }, "Inputs"), ...fields.flat(Infinity),
+      h("h2", { class: "gap" }, "How often"), h("label", { for: "cfg-schedule" }, "Run automatically"), scheduleSel,
+      h("div", { class: "small" }, c.sensitivity === "restricted" ? "Restricted connectors are never run automatically." : `Runs while the server is up; this source should be asked no more often than ${pol.minimum}. Use relative dates (for example from {today-30d}, to {today+90d}) so each run asks for a current window.`),
+      st && st.schedule !== "manual" ? h("div", { class: "small" }, st.blocked ? "Not scheduled: " + st.blocked : `Last run: ${st.last_run ? st.last_run.replace("T", " ").replace("Z", " UTC") + " (" + st.last_status + ")" : "never"}. Next: ${st.next_due ? st.next_due.replace("T", " ").replace("Z", " UTC") : "-"}${st.due ? " (due now)" : ""}.`) : "",
+      st && st.last_status === "error" ? h("div", { class: "msg err" }, "Last run failed: " + st.last_error) : "",
+      save, msg,
       runPanel(c),
       h("h2", { class: "gap" }, "Emits"),
       h("pre", {}, JSON.stringify(c.emits, null, 1)));
@@ -110,6 +121,6 @@ export async function render(root, api, arg = "") {
   draw();
   // deep link: #connectors/<connector id> or #connectors/<config name>
   const cfg = configs.find((x) => x.name === arg);
-  if (cfg) pick(cfg.connector, cfg.name, { ...cfg.inputs });
+  if (cfg) pick(cfg.connector, cfg.name, { ...cfg.inputs }, cfg.schedule);
   else if (byId[arg]) pick(arg);
 }

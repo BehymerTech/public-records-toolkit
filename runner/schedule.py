@@ -1,0 +1,169 @@
+"""Scheduled connector runs. Standard library plus PyYAML.
+
+A saved config can say how often it should run:
+
+    # <case>/config/connectors/board-agendas.yaml
+    connector: us-boarddocs
+    schedule: weekly            # manual (default) | daily | weekly | monthly
+    inputs: {site: ..., committee: ..., from: "{today-30d}", to: "{today+90d}"}
+
+Date inputs may be relative so a scheduled run always asks for a current window: {today}, {today-30d}, {today+2w}, {today-1m}
+(d = days, w = weeks, m = 30 days). A connector can declare how often its source should be asked in connector.yaml:
+
+    polling: {recommended: weekly, minimum: daily}
+
+A config may not poll more often than the connector's minimum (default: daily; nothing runs more often than daily). Restricted
+connectors are never scheduled: they need a person to accept their terms each time.
+
+Nothing runs by itself unless something calls run_due(): the web server does it every few minutes while it is up (unless started
+with --no-scheduler), and you can run it from cron or a systemd timer instead:
+
+    python3 -m runner.schedule CASE_DIR [--dry-run]
+
+A failed run is retried after 6 hours, then 12, then 24, and never sooner than the next scheduled time would be; the failure shows
+in the run history and on the Connectors page.
+"""
+import argparse, datetime, json, re, sys
+from pathlib import Path
+
+from . import config, connector
+
+INTERVALS = {"daily": datetime.timedelta(days=1), "weekly": datetime.timedelta(days=7), "monthly": datetime.timedelta(days=30)}
+SCHEDULES = ("manual",) + tuple(INTERVALS)
+RANK = {"manual": 0, "monthly": 1, "weekly": 2, "daily": 3}        # higher = more often
+BACKOFF = (6, 12, 24)                                              # hours after the 1st, 2nd, 3rd and later failed attempt
+TOKEN = re.compile(r"^\{today(?:([+-])(\d{1,4})([dwm]))?\}$")
+
+def utcnow():
+    return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+
+def parse_time(s):
+    try:
+        return datetime.datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+def resolve_date(value, today=None):
+    """'{today-30d}' -> '2026-11-09'. Anything else is returned unchanged."""
+    m = TOKEN.match(str(value).strip())
+    if not m:
+        return value
+    today = today or utcnow().date()
+    if not m.group(1):
+        return today.isoformat()
+    n = int(m.group(2)) * {"d": 1, "w": 7, "m": 30}[m.group(3)]
+    return (today + datetime.timedelta(days=n if m.group(1) == "+" else -n)).isoformat()
+
+def resolve_inputs(inputs, today=None):
+    return {k: resolve_date(v, today) for k, v in (inputs or {}).items()}
+
+def polling(spec):
+    p = spec.get("polling") or {}
+    rec, mn = p.get("recommended", "weekly"), p.get("minimum", "daily")
+    return {"recommended": rec if rec in INTERVALS else "weekly", "minimum": mn if mn in INTERVALS else "daily"}
+
+def check_schedule(spec, schedule):
+    """Raise ConfigError unless this schedule is allowed for this connector."""
+    if schedule not in SCHEDULES:
+        raise config.ConfigError(f"schedule must be one of {', '.join(SCHEDULES)}")
+    if schedule != "manual":
+        if spec["sensitivity"] == "restricted":
+            raise config.ConfigError("restricted connectors cannot be scheduled: a person must accept their terms each time")
+        if RANK[schedule] > RANK[polling(spec)["minimum"]]:
+            raise config.ConfigError(f"{spec['id']} should not be asked more often than {polling(spec)['minimum']} (its source asks for that)")
+
+def history(case_dir):
+    p = Path(case_dir) / "runs" / "runs.jsonl"
+    rows = {}
+    if p.exists():
+        for line in p.read_text().splitlines():
+            try:
+                j = json.loads(line)
+                rows[j["id"]] = j
+            except (ValueError, KeyError):
+                pass
+    return sorted(rows.values(), key=lambda j: j.get("started", ""))
+
+def status_of(cfg, spec, runs, now=None):
+    """Schedule state for one config: when it last ran, whether that worked, and when it is next due."""
+    now = now or utcnow()
+    schedule = cfg.get("schedule", "manual")
+    mine = [j for j in runs if j.get("config") == cfg["name"] and j.get("status") in ("done", "error")]
+    last = mine[-1] if mine else None
+    ok = [j for j in mine if j["status"] == "done"]
+    out = {"name": cfg["name"], "connector": cfg["connector"], "schedule": schedule, "last_run": last and (last.get("finished") or last.get("started")),
+           "last_status": last and last["status"], "last_error": last and last.get("error"), "last_ok": ok and (ok[-1].get("finished") or ok[-1].get("started")) or None,
+           "next_due": None, "due": False, "blocked": None}
+    if schedule == "manual":
+        return out
+    if spec is None:
+        out["blocked"] = "unknown connector"
+        return out
+    try:
+        check_schedule(spec, schedule)
+    except config.ConfigError as e:
+        out["blocked"] = str(e)
+        return out
+    interval = INTERVALS[schedule]
+    base = parse_time(out["last_ok"]) if out["last_ok"] else None
+    due_at = (base + interval) if base else now
+    fails = 0
+    for j in reversed(mine):                                        # consecutive failures since the last success
+        if j["status"] == "done":
+            break
+        fails += 1
+    if fails:
+        t = parse_time(last.get("finished") or last.get("started"))
+        due_at = max(due_at if base else now, (t or now) + datetime.timedelta(hours=BACKOFF[min(fails, len(BACKOFF)) - 1]))
+    out["next_due"] = due_at.strftime("%Y-%m-%dT%H:%M:%SZ")
+    out["due"] = due_at <= now
+    return out
+
+def statuses(case_dir, connectors_root, now=None):
+    specs = config.discover(connectors_root)
+    runs = history(case_dir)
+    return [status_of(c, specs.get(c["connector"]), runs, now) for c in config.list_configs(case_dir)]
+
+def due_configs(case_dir, connectors_root, now=None):
+    return [s["name"] for s in statuses(case_dir, connectors_root, now) if s["due"]]
+
+def run_due(case_dir, connectors_root, now=None, dry_run=False, log=print):
+    """Run every config that is due, one at a time, appending to the run history. Returns a list of (name, outcome)."""
+    from . import run as runner
+    out = []
+    for name in due_configs(case_dir, connectors_root, now):
+        if dry_run:
+            out.append((name, "due")); continue
+        job = {"id": __import__("uuid").uuid4().hex[:12], "config": name, "status": "running", "started": utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+               "finished": None, "result": None, "error": None, "trigger": "schedule"}
+        try:
+            job["result"] = runner.run_config(case_dir, name, connectors_root, False)
+            job["status"] = "done"
+        except Exception as e:                                       # one bad source must not stop the others
+            job["status"], job["error"] = "error", f"{type(e).__name__}: {e}"
+        job["finished"] = utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+        p = Path(case_dir) / "runs" / "runs.jsonl"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with open(p, "a") as f:
+            f.write(json.dumps(job) + "\n")
+        out.append((name, job["status"] if job["status"] == "done" else job["error"]))
+        log(f"{name}: {out[-1][1]}")
+    return out
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("case_dir")
+    ap.add_argument("--connectors", default=str(Path(__file__).resolve().parents[1] / "connectors"))
+    ap.add_argument("--dry-run", action="store_true", help="list what is due without running it")
+    ap.add_argument("--status", action="store_true", help="show every config's schedule and next run")
+    a = ap.parse_args()
+    if a.status:
+        for s in statuses(a.case_dir, a.connectors):
+            print(f"{s['name']:<28} {s['schedule']:<8} last {s['last_run'] or 'never':<21} next {s['next_due'] or '-':<21}{' DUE' if s['due'] else ''}{'  ' + s['blocked'] if s['blocked'] else ''}")
+        return 0
+    res = run_due(a.case_dir, a.connectors, dry_run=a.dry_run)
+    print(f"{len(res)} due" if a.dry_run else f"{len(res)} run")
+    return 1 if any(o not in ("done", "due") for _, o in res) else 0
+
+if __name__ == "__main__":
+    sys.exit(main())

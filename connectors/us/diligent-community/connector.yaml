@@ -13,5 +13,6 @@ emits:
   evidence: {type: document}
   board_notes:
     - {kind: event}
+polling: {recommended: daily, minimum: daily}
 rate_limit: 1 req/s
 terms_note: "Public meeting schedule and document list published by the public body. Only the schedule and document listing are collected; document files are not downloaded in v0.1."

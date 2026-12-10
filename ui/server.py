@@ -171,9 +171,14 @@ def main():
     ap.add_argument("--port", type=int, default=int(env("PRT_PORT", "8770")))
     ap.add_argument("--allow-host", action="append", default=[x for x in env("PRT_ALLOWED_HOSTS", "").split(",") if x],
                     help="extra hostname accepted in the Host header (repeatable)")
+    ap.add_argument("--no-scheduler", action="store_true", default=env("PRT_SCHEDULER", "1") == "0",
+                    help="do not run scheduled connector configs while the server is up")
     a = ap.parse_args()
     srv = make_server(a.case, a.host, a.port, allowed_hosts=a.allow_host)
     print(f"serving on {a.host or 'all addresses'} port {a.port} (case: {a.case}); try http://{socket.gethostname()}:{a.port}/", flush=True)
+    if not a.no_scheduler:
+        from . import scheduler
+        scheduler.start(a.case, ROOT / "connectors", log=lambda m: print(m, flush=True))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

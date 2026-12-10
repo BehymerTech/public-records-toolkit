@@ -15,5 +15,6 @@ emits:
   evidence: {type: document}
   board_notes:
     - {kind: event}
+polling: {recommended: weekly, minimum: daily}
 rate_limit: 1 req/s
 terms_note: "Public meeting agendas published by the public body. Agenda text is saved as evidence; vote parsing is not done by this connector."

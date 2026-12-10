@@ -17,5 +17,6 @@ emits:
     - {entity_type: Person, field: assignment}
     - {entity_type: Person, field: public_discipline}
     - {entity_type: Person, field: license_gap}
+polling: {recommended: monthly, minimum: weekly}
 rate_limit: 1 req/s
 terms_note: "Public licensure record from the state's public profile page. SSN and contact details are dropped. Birth date is kept for deconfliction of same-name people (never used as an automatic matching key)."

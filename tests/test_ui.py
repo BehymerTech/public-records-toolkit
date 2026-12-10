@@ -43,9 +43,20 @@ class UITests(unittest.TestCase):
         code, saved = self.call("PUT", "/api/configs/board-2025", body)
         self.assertEqual(code, 200, saved)
         on_disk = yaml.safe_load((self.tmp / "config" / "connectors" / "board-2025.yaml").read_text())
-        self.assertEqual(on_disk, body)
+        self.assertEqual(on_disk, {**body, "schedule": "manual"})
         self.assertEqual(self.call("GET", "/api/configs/board-2025")[1]["inputs"]["committee"], "C1")
         self.assertIn("board-2025", [c["name"] for c in self.call("GET", "/api/configs")[1]])
+
+    def test_schedule_saved_validated_and_reported(self):
+        body = {"connector": "us-boarddocs", "schedule": "weekly", "inputs": {"site": "https://example.org/b/Board.nsf", "committee": "C1", "from": "{today-30d}", "to": "{today+90d}"}}
+        self.assertEqual(self.call("PUT", "/api/configs/weekly-agenda", body)[0], 200)
+        self.assertEqual(self.call("GET", "/api/configs/weekly-agenda")[1]["schedule"], "weekly")
+        s = next(x for x in self.call("GET", "/api/schedule")[1] if x["name"] == "weekly-agenda")
+        self.assertEqual((s["schedule"], s["due"]), ("weekly", True))             # never run: due now
+        self.assertEqual(self.call("PUT", "/api/configs/x2", {**body, "schedule": "hourly"})[0], 400)
+        self.assertEqual(self.call("PUT", "/api/configs/x3", {**body, "connector": "oh-educator-core", "schedule": "daily", "inputs": {"state_id": "ZZ1"}})[0], 400)   # too often for that source
+        bd = next(c for c in self.call("GET", "/api/connectors")[1] if c["id"] == "us-boarddocs")
+        self.assertEqual(bd["polling"], {"recommended": "weekly", "minimum": "daily"})
 
     def test_validation_errors(self):
         good = {"site": "https://example.org/b", "committee": "C", "from": "2025-01-01", "to": "2025-02-01"}
