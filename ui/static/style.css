@@ -115,11 +115,11 @@ label.check { display:flex; align-items:center; gap:6px; align-self:end; padding
 
 /* timeline */
 .tl-stage { position:relative; margin:8px 0 14px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:8px; overflow-x:auto; }
-svg.tl { width:100%; min-width:760px; height:auto; display:block; }
+svg.tl { width:100%; min-width:760px; height:auto; display:block; min-height:420px; }
 svg.tl .grid { stroke:var(--line); stroke-width:1; }
 svg.tl .lane { stroke:var(--line); stroke-width:2; }
-svg.tl text { fill:var(--muted); font-size:12px; }
-svg.tl .lanelabel { fill:var(--fg); font-weight:600; }
+svg.tl text { fill:var(--muted); font-size:14px; }
+svg.tl .lanelabel { fill:var(--fg); font-weight:600; font-size:15px; }
 svg.tl .hit { fill:transparent; cursor:pointer; outline:none; }
 svg.tl .hit:hover, svg.tl .hit:focus-visible { stroke:var(--accent); stroke-width:2; }
 .pt { stroke:var(--surface); stroke-width:1.5; } .pt.line { stroke-width:2.5; fill:none; } .pt.ring { fill:none; stroke-width:2.5; }
@@ -154,3 +154,5 @@ img.docimg { max-width:100%; height:auto; border:1px solid var(--line); border-r
 /* comments */
 .comments textarea { width:100%; max-width:70ch; display:block; margin:6px 0; } .commentbody { white-space:pre-wrap; max-width:80ch; margin:2px 0 10px; }
 details > .comments { margin-top:8px; }
+
+.presets { display:flex; gap:6px; flex-wrap:wrap; }

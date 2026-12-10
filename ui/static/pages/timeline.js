@@ -10,7 +10,7 @@ const svg = (tag, attrs = {}, ...kids) => {
 };
 const SHAPES = ["circle", "square", "diamond", "triangle", "cross", "ring"];   // shape and colour both say which series, so colour is never the only cue
 const day = (iso) => Date.parse(iso + "T00:00:00Z") / 86400000;
-const LANE = 52, LEFT = 170, RIGHT = 24, TOP = 30;
+const LANE = 120, LEFT = 200, RIGHT = 24, TOP = 40, MIN_H = 460, STEPS = [0, -22, 22, -44, 44];   // lane height, and the vertical offsets used to separate marks that would overlap
 
 function mark(shape, x, y, cls) {
   const r = 6;
@@ -48,10 +48,18 @@ export async function render(root, api, arg = "") {
     }, 250);
   });
   from.addEventListener("change", draw); to.addEventListener("change", draw);
+  // zoom presets count back from the latest plotted event, so a recent cluster can be pulled apart in one click
+  const zoom = (years) => () => {
+    if (!data?.events.length) return;
+    const last = data.events.reduce((m, e) => (e.sort > m ? e.sort : m), "");
+    const d = new Date(last + "T00:00:00Z"); d.setUTCFullYear(d.getUTCFullYear() - years);
+    from.value = years ? d.toISOString().slice(0, 10) : ""; to.value = ""; draw();
+  };
+  const presets = h("div", {}, h("label", {}, "Zoom"), h("div", { class: "presets" }, [["All", 0], ["Last 5 years", 5], ["Last 2 years", 2], ["Last year", 1]].map(([t, y]) => { const b = h("button", { type: "button", class: "secondary" }, t); b.addEventListener("click", zoom(y)); return b; })));
 
   root.append(h("h2", {}, "Timeline"),
     h("p", { class: "small" }, "Add people, choose which dated facts to plot, and hover or click a mark for its source. Untick a row below to take one event off the chart."),
-    h("div", { class: "filters" }, h("div", { class: "pickwrap" }, h("label", { for: "t-q" }, "People"), pick, results), h("div", {}, h("label", { for: "t-from" }, "From"), from), h("div", {}, h("label", { for: "t-to" }, "To"), to)),
+    h("div", { class: "filters" }, h("div", { class: "pickwrap" }, h("label", { for: "t-q" }, "People"), pick, results), h("div", {}, h("label", { for: "t-from" }, "From"), from), h("div", {}, h("label", { for: "t-to" }, "To"), to), presets),
     chips, h("h2", { class: "gap" }, "Facts to plot"), fieldBox, status, legend, stage, tip,
     h("h2", { class: "gap" }, "Events"),
     h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Show", "Date", "Who", "What", "Detail", "Evidence"].map((c) => h("th", {}, c)))), table)));
@@ -104,7 +112,7 @@ export async function render(root, api, arg = "") {
     if (evs.length) {
       const d0 = Math.min(...evs.map((e) => day(e.sort))), d1 = Math.max(...evs.map((e) => day(e.sort)));
       const span = Math.max(d1 - d0, 30), pad = span * 0.04;
-      const W = 1100, H = TOP + lanes.length * LANE + 24;
+      const W = 1100, H = Math.max(MIN_H, TOP + lanes.length * LANE + 30);
       const x = (iso) => LEFT + ((day(iso) - (d0 - pad)) / (span + 2 * pad)) * (W - LEFT - RIGHT);
       const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "tl", role: "img", "aria-label": "Timeline of selected events, one row per person" });
       // axis: yearly ticks, or monthly when the range is short
@@ -121,19 +129,19 @@ export async function render(root, api, arg = "") {
         if (monthly) tick.setUTCMonth(tick.getUTCMonth() + 1); else tick.setUTCFullYear(tick.getUTCFullYear() + 1);
       }
       lanes.forEach((l, li) => {
-        const cy = TOP + li * LANE + LANE / 2;
+        const laneH = (H - TOP - 30) / lanes.length, cy = TOP + li * laneH + laneH / 2;
         g.append(svg("line", { x1: LEFT, x2: W - RIGHT, y1: cy, y2: cy, class: "lane" }));
-        const lab = svg("text", { x: 8, y: cy + 4, class: "lanelabel" }); lab.textContent = l.name.length > 24 ? l.name.slice(0, 23) + "…" : l.name;
+        const lab = svg("text", { x: 8, y: cy + 4, class: "lanelabel" }); lab.textContent = l.name.length > 28 ? l.name.slice(0, 27) + "…" : l.name;
         g.append(lab);
         const placed = [];
         for (const e of evs.filter((v) => v.lane === l.id)) {
           const px = x(e.sort);
-          const near = placed.filter((p) => Math.abs(p - px) < 12).length;           // stagger marks that would sit on top of each other
+          const near = placed.filter((p) => Math.abs(p - px) < 16).length;           // stagger marks that would sit on top of each other
           placed.push(px);
-          const py = cy + (near % 3 === 0 ? 0 : near % 3 === 1 ? -14 : 14);
+          const py = cy + STEPS[near % STEPS.length];
           const k = series.indexOf(e.series) % 6;
           const m = mark(SHAPES[k], px, py, "s" + k);
-          const hit = svg("circle", { cx: px, cy: py, r: 11, class: "hit", tabindex: 0, role: "img", "aria-label": `${e.date}: ${e.series}, ${e.label}` });
+          const hit = svg("circle", { cx: px, cy: py, r: 12, class: "hit", tabindex: 0, role: "img", "aria-label": `${e.date}: ${e.series}, ${e.label}` });
           const show = (ev) => {
             tip.replaceChildren(h("strong", {}, e.label || e.series), h("div", {}, `${e.date}${e.approx ? " (approximate)" : ""} · ${e.series}`), e.note ? h("div", { class: "small" }, e.note) : "", e.source_evidence ? h("div", { class: "small" }, "Evidence: ", evLinks(e.source_evidence)) : "");
             tip.hidden = false;
