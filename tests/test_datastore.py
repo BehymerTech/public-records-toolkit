@@ -152,3 +152,13 @@ class LinksMigration(unittest.TestCase):
         self.assertEqual(dict(c.execute("SELECT id, status FROM links")), {"1": "confirmed", "2": "self_reported", "3": "unverified"})
         self.assertEqual(c.execute("SELECT basis FROM links WHERE id='1'").fetchone()[0], "n1")
         self.assertNotIn("confidence", [r[1] for r in c.execute("PRAGMA table_info(links)")])
+
+
+class GuardAllowlist(unittest.TestCase):
+    def test_allowed_strings_are_excused_but_nothing_else_on_the_line(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import check_case_data as g
+        allowed = ["https://example.org/Acme-Corp/tool"]
+        self.assertEqual(g.scrub("clone https://example.org/Acme-Corp/tool now", allowed).split(), ["clone", "now"])
+        self.assertIn("acme-corp", g.scrub("https://example.org/Acme-Corp/tool and Acme-Corp elsewhere", allowed).lower())
+        self.assertEqual(g.scrub("nothing here", allowed), "nothing here")

@@ -8,6 +8,11 @@ Two layers:
       $PRT_BLOCKLIST, else ~/.config/public-records-toolkit/blocklist.txt
     A blocklist inside a public repo would itself leak the names, so it is never committed.
 
+ 3. An allowlist of literal strings that are fine even though they contain a blocked term or look like an email address: this
+    checkout's own git remote URLs (https and ssh forms, read from `git remote`), plus any lines in
+      $PRT_ALLOWLIST, else ~/.config/public-records-toolkit/allowlist.txt
+    The allowed strings are removed from the text before it is checked; nothing else in the same line is excused.
+
 usage: check_case_data.py [--staged] [--message COMMIT_MSG_FILE] [--history [RANGE|all]] [--require-blocklist]
 --history checks the messages and every file version of commits about to be pushed (pre-push hook), so a name committed and
 then removed is still caught before it reaches the public remote.
@@ -33,7 +38,32 @@ def blocklist():
         return None
     return [t.strip().lower() for t in p.read_text().splitlines() if t.strip() and not t.startswith("#")]
 
-def history_hits(rng, terms):
+def allowlist():
+    """Literal strings to ignore: this checkout's git remote URLs in every form, plus the private allowlist file."""
+    out = set()
+    p = Path(os.environ.get("PRT_ALLOWLIST") or Path.home() / ".config" / "public-records-toolkit" / "allowlist.txt")
+    if p.exists():
+        out |= {t.strip() for t in p.read_text().splitlines() if t.strip() and not t.startswith("#")}
+    try:
+        urls = subprocess.run(["git", "remote", "-v"], capture_output=True, text=True).stdout.split()
+    except OSError:
+        urls = []
+    for u in urls:
+        if "://" in u or re.match(r"^[\w.-]+@[\w.-]+:", u):
+            base = u[:-4] if u.endswith(".git") else u
+            m = re.match(r"^(?:ssh://)?(?:[\w.-]+@)?([\w.-]+)[:/](.+)$", base.replace("https://", "").replace("http://", "")) if "@" in base or "://" in base else None
+            out |= {u, base, base + ".git"}
+            if m and m.group(1) and "/" in m.group(2) and "@" not in u.split("://")[-1].split("/")[0].replace("git@", ""):
+                host, path = m.group(1), m.group(2)
+                out |= {f"https://{host}/{path}", f"https://{host}/{path}.git", f"git@{host}:{path}", f"git@{host}:{path}.git", f"{host}/{path}"}
+    return sorted((x for x in out if len(x) > 8), key=len, reverse=True)           # longest first so a short form never hides part of a long one
+
+def scrub(text, allowed):
+    for a in allowed:
+        text = re.sub(re.escape(a), " ", text, flags=re.I)
+    return text
+
+def history_hits(rng, terms, allowed=()):
     """Hits in commit messages and in every file version introduced by the commits in a range."""
     def git(*args):
         return subprocess.run(["git", *args], capture_output=True, text=True, errors="replace").stdout
@@ -47,13 +77,13 @@ def history_hits(rng, terms):
     out = []
     for c in git("rev-list", *revs).split():
         short = c[:8]
-        msg = git("show", "-s", "--format=%B", c)
+        msg = scrub(git("show", "-s", "--format=%B", c), allowed)
         if any(t in msg.lower() for t in terms) or any(p.search(msg) for p in PATTERNS.values()):
             out.append(f"commit {short}: message contains a blocklisted term or matches a pattern")
         for line in git("show", "--format=", "--name-only", c).splitlines():
             if Path(line).suffix.lower() in SKIP_EXT or Path(line).name == "LICENSE":
                 continue
-            text = git("show", f"{c}:{line}")
+            text = scrub(git("show", f"{c}:{line}"), allowed)
             low = text.lower()
             if any(t in low for t in terms):
                 out.append(f"commit {short}: {line} contains a blocklisted term (term not shown)")
@@ -76,10 +106,11 @@ def main():
         if a.require_blocklist:
             return 2
     hits = []
+    allowed = allowlist()
     if a.history:
-        hits += history_hits(a.history, terms or [])
+        hits += history_hits(a.history, terms or [], allowed)
     elif a.message:
-        text = Path(a.message).read_text(errors="replace")
+        text = scrub(Path(a.message).read_text(errors="replace"), allowed)
         low = text.lower()
         hits += [f"commit message: contains a blocklisted term (term not shown)" for t in terms or [] if t in low]
         hits += [f"commit message: matches pattern '{n}'" for n, pat in PATTERNS.items() if pat.search(text)]
@@ -87,7 +118,7 @@ def main():
         if f.suffix.lower() in SKIP_EXT or not f.is_file() or f.name == "LICENSE":
             continue
         try:
-            text = f.read_text(errors="replace")
+            text = scrub(f.read_text(errors="replace"), allowed)
         except OSError:
             continue
         low = text.lower()
