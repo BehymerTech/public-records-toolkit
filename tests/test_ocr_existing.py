@@ -1,0 +1,38 @@
+import json, shutil, sys, tempfile, unittest, hashlib
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "tests"))
+from datastore import ingest, layout
+from runner import run as runner
+from test_pipeline import tiny_pdf
+
+JOB = ROOT / "connectors" / "tools" / "ocr-existing"
+
+class OcrExisting(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.case = self.tmp / "case"; shutil.copytree(ROOT / "examples" / "sample-case", self.case)
+        items = layout.evidence_items_dir(self.case)
+        self.item = items / "EV-9001-scan-without-text"
+        (self.item / "originals").mkdir(parents=True)
+        pdf = tiny_pdf("Example filing text that was never extracted from this original")
+        (self.item / "originals" / "scan.pdf").write_bytes(pdf)
+        (self.item / "chain-of-custody.md").write_text("# custody\n"); (self.item / "content.md").write_text("# c\n")
+        h = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
+        rows = [f"{rel},{h(self.item / rel)}" for rel in ("originals/scan.pdf", "chain-of-custody.md", "content.md")]
+        (self.item / "manifest.csv").write_text("file,sha256\n" + "\n".join(rows) + "\n")
+        ingest.build(self.case, self.case / "datastore" / "case.db")
+
+    def test_adds_text_to_an_item_that_had_none_and_keeps_the_manifest_valid(self):
+        before = (self.item / "originals" / "scan.pdf").read_bytes()
+        r = runner.run_job(JOB, self.case, {})
+        self.assertEqual(r["read"], ["EV-9001"])
+        self.assertIn("never extracted", next((self.item / "text").glob("*.txt")).read_text())
+        self.assertEqual(ingest.verify_manifest(self.item), [])
+        self.assertEqual((self.item / "originals" / "scan.pdf").read_bytes(), before)
+        self.assertIn("tool-ocr-existing", (self.item / "chain-of-custody.md").read_text())
+        again = runner.run_job(JOB, self.case, {})
+        self.assertEqual((again["read"], again["waiting"]), ([], 0))      # tried once, so not read every run
+
+if __name__ == "__main__":
+    unittest.main()
