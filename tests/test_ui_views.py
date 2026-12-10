@@ -380,6 +380,10 @@ class FindingsClaims(Base):
         self.assertNotEqual(d["ref"], d2["ref"])
         self.assertEqual(self.put(f"/api/claims/{uuid.uuid4()}", {"status": "draft"})[0], 404)
 
+    def test_claim_text_up_to_ten_thousand_characters(self):
+        self.assertEqual(self.post("/api/claims", {"claim": "x" * 10000})[0], 200)
+        self.assertEqual(self.post("/api/claims", {"claim": "x" * 10001})[0], 400)
+
 class Timeline(Base):
     def setUp(self):
         self.poe = self.get("/api/entities?q=Poe")[1]["rows"][0]["id"]

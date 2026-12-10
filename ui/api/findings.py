@@ -84,8 +84,8 @@ def register(routes, ctx):
         text = str(b.get("claim", "")).strip()
         status, conf = b.get("status", "draft"), b.get("confidence", "unrated")
         basis, ev = str(b.get("basis", "")), str(b.get("source_evidence", ""))
-        if not text or len(text) > 4000:
-            return 400, {"error": "claim text is required (up to 4000 characters)"}
+        if not text or len(text) > 10000:
+            return 400, {"error": "claim text is required (up to 10000 characters)"}
         if status not in CLAIM_STATUS or conf not in CONFIDENCE:
             return 400, {"error": "unknown status or confidence"}
         if ev and not re.fullmatch(r"EV-\d{4}(;\s*EV-\d{4})*", ev.strip()):
