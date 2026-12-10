@@ -12,6 +12,8 @@ inputs:
   - {name: state_id, type: string, required: true}
 emits:
   evidence: {type: document}
+  board_notes:             # optional: the note kinds the connector may emit (vote | event | note)
+    - {kind: event}
   facts:                    # the ONLY (entity_type, field) pairs the connector may emit
     - {entity_type: Person, field: credential}
 rate_limit: 1 req/s
@@ -37,6 +39,8 @@ terms_note: "Public record; see the source site's terms."
   ]
 }
 ```
+Optional `board_notes`: `[{"kind": "event", "meeting_date": "YYYY-MM-DD", "record_ref": "stable key", "title": "", "body_md": "", "meeting_type": "", "item_ref": "", "result": ""}]`. Notes are upserted on `(connector, record_ref)`, so re-running a connector updates a meeting's note in place (for example when minutes get posted) instead of duplicating it.
+
 Each original has exactly one of `text` or `content_b64`. Filenames are plain names (no `/`, no `..`). Person facts go through the identity-matching rules; Business and Address facts match on exact name.
 
 ## Rules for connector authors

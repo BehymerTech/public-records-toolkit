@@ -1,4 +1,4 @@
-"""Connector runner. Standard library plus PyYAML.
+"""Connector runner. Standard library plus PyYAML. Loads facts and board notes.
 
 The runner, not the connector, writes evidence folders and datastore rows, so hashing, IDs and provenance are uniform.
 A connector is a subprocess: it receives its inputs as JSON on stdin and prints one JSON document on stdout.
@@ -32,6 +32,12 @@ def validate(spec, doc):
             raise ConnectorError(f"unsafe original filename: {o.get('filename')!r}")
         if ("text" in o) == ("content_b64" in o):
             raise ConnectorError("each original needs exactly one of text or content_b64")
+    allowed_notes = {n["kind"] for n in (spec["emits"].get("board_notes") or [])}
+    for n in doc.get("board_notes") or []:
+        if n.get("kind") not in allowed_notes:
+            raise ConnectorError(f"board note kind {n.get('kind')!r} is not declared in connector.yaml emits")
+        if not (n.get("meeting_date") and n.get("record_ref")):
+            raise ConnectorError("every board note needs meeting_date and record_ref")
     for f in doc.get("facts") or []:
         key = (f.get("entity_type"), f.get("field"))
         if key not in spec["_allowed_facts"]:
@@ -96,9 +102,16 @@ def run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None, 
                        url=doc["evidence"].get("source_location", ""), tier=doc["evidence"].get("tier") or spec["tier"],
                        record_ref=f.get("record_ref", ""), match_basis=basis, loaded_from=loaded_from)
         n += 1
+    notes = 0
+    for b in doc.get("board_notes") or []:
+        store.upsert_board_note(con, loaded_from, b["record_ref"], b["kind"], b["meeting_date"], b.get("title", ""), b.get("body_md", ""),
+                                b.get("meeting_type", ""), b.get("item_ref", ""), b.get("result", ""), evidence=ev_id,
+                                url=b.get("source_url") or doc["evidence"].get("source_location", ""),
+                                tier=doc["evidence"].get("tier") or spec["tier"])
+        notes += 1
     con.commit()
     con.close()
-    return {"ev_id": ev_id, "folder": str(folder), "facts": n}
+    return {"ev_id": ev_id, "folder": str(folder), "facts": n, "board_notes": notes}
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])

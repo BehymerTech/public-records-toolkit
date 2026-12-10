@@ -1,0 +1,17 @@
+id: us-diligent-community
+jurisdiction: US
+title: Diligent Community public meeting schedule and documents
+tier: T1
+sensitivity: normal
+fetch: python3 fetch.py
+inputs:
+  - {name: base_url, type: string, required: true, note: "portal root, e.g. https://<org>.community.diligentoneplatform.com"}
+  - {name: from, type: date, required: true}
+  - {name: to, type: date, required: true}
+  - {name: fixture, type: path, required: false, note: "offline JSON; used by tests"}
+emits:
+  evidence: {type: document}
+  board_notes:
+    - {kind: event}
+rate_limit: 1 req/s
+terms_note: "Public meeting schedule and document list published by the public body. Only the schedule and document listing are collected; document files are not downloaded in v0.1."

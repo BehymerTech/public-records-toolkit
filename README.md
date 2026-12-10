@@ -17,7 +17,7 @@ flowchart LR
   subgraph Connectors["connectors/"]
     C1[Connector subprocess:<br/>JSON in, JSON out]
   end
-  RUN["runner/run.py<br/>validates output, assigns EV ID,<br/>hashes and writes evidence,<br/>adds facts with provenance"]
+  RUN["runner/run.py<br/>validates output, assigns EV ID,<br/>hashes and writes evidence,<br/>adds facts and board notes with provenance"]
   subgraph Case["Private case workspace (never in this repo)"]
     EV[(evidence/items<br/>EV-NNNN folders)]
     DB[(case.db<br/>SQLite)]
@@ -99,10 +99,10 @@ flowchart TD
 |---|---|
 | `datastore/` | SQLite schema (`schema.sql`), helpers (`store.py`: IDs, identity matching, facts), and `ingest.py` (case folder to database, manifest verification) |
 | `runner/` | `run.py` (the connector runner: gates restricted connectors, validates output, writes evidence folders, loads facts) and `connector.py` (loads and validates `connector.yaml`) |
-| `connectors/` | Jurisdiction connectors, one folder each with a `connector.yaml` and a `fetch` entry point. Shipped: `educator-core` (Ohio licensure profile, with a synthetic offline fixture). `_template/` is the starting point |
+| `connectors/` | Jurisdiction connectors, one folder each with a `connector.yaml` and a `fetch` entry point. Shipped: `educator-core` (Ohio licensure profile) and `diligent-community` (public meeting schedule and document list: which meetings exist, what is posted, whether minutes are up), each with a synthetic offline fixture. `_template/` is the starting point |
 | `docs/` | Contracts: `contracts/evidence-item.md` (folder format) and `contracts/connector.md` (connector YAML, draft) |
 | `examples/` | `sample-case/`: a fully synthetic case (invented names, `ZZ` IDs, `example.org` URLs) used by the tests |
-| `tests/` | `test_datastore.py`: identity matching, idempotence, evidence integrity, plus the two repository guards. `test_runner.py`: connector end to end, dropped identifiers, restricted gating, undeclared facts, unsafe filenames, failed connectors |
+| `tests/` | `test_datastore.py`: identity matching, idempotence, evidence integrity, plus the two repository guards. `test_runner.py`: both connectors end to end, board-note upserts, dropped identifiers, restricted gating, undeclared facts, unsafe filenames, failed connectors |
 | `tools/` | `check_case_data.py` (blocks real case data) and `check_readme.py` (keeps this README current) |
 
 ## How a connector run works
@@ -123,7 +123,7 @@ sequenceDiagram
   C-->>R: evidence and facts as JSON on stdout
   R->>R: validate: declared facts only, safe filenames
   R->>W: write EV folder (originals, content.md, source.json, manifest.csv)
-  R->>W: add entities and facts, citing the new EV ID
+  R->>W: add entities, facts and board notes, citing the new EV ID
   R-->>U: EV ID and fact count
 ```
 

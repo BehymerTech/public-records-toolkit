@@ -106,3 +106,16 @@ def named(con, type_, name, description="", evidence=""):
         touch_entity(con, r[0], evidence)
         return r[0]
     return add_entity(con, type_, name, description, evidence)
+
+def upsert_board_note(con, loaded_from, record_ref, kind, meeting_date, title="", body_md="", meeting_type="", item_ref="",
+                      result="", counts=(None, None, None, None), ballots_json="", evidence="", url="", tier="", entity_id=None,
+                      mover="", seconder=""):
+    """One row per (loaded_from, record_ref); reruns update the row in place."""
+    con.execute("""INSERT INTO board_notes(id,kind,meeting_date,meeting_type,item_ref,title,body_md,mover,seconder,result,yes_n,no_n,
+                   abstain_n,absent_n,ballots_json,entity_id,source_evidence,source_url,tier,record_ref,updated,loaded_from)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(loaded_from,record_ref) DO UPDATE SET title=excluded.title, body_md=excluded.body_md,
+                   result=excluded.result, source_evidence=excluded.source_evidence, source_url=excluded.source_url,
+                   updated=CASE WHEN body_md!=excluded.body_md OR title!=excluded.title THEN excluded.updated ELSE updated END""",
+                (new_id(), kind, meeting_date, meeting_type, item_ref, title, body_md, mover, seconder, result, *counts,
+                 ballots_json, entity_id, evidence, url, tier, record_ref, today(), loaded_from))
