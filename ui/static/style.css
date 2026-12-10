@@ -174,7 +174,13 @@ svg.cm .elabel { font-size:14px; }
 
 /* Help */
 .helpwrap { display: grid; grid-template-columns: 16rem minmax(0, 1fr); gap: 1.5rem; align-items: start; }
-.helpnav { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow: auto; }
+/* a <nav>, so the header menu rules (flex row, wrapping) would apply; this one is a plain vertical list that scrolls under the sticky header */
+.helpnav { display: block; flex: none; position: sticky; top: 5rem; max-height: calc(100vh - 6rem); overflow: auto; padding-right: .5rem; }
+.helpnav ul { list-style: none; margin: 0; padding: 0; }
+.helpnav li { margin: 0 0 .15rem; }
+.helpnav a { display: block; padding: .3rem .5rem; color: var(--fg); }
+.helpnav a .small { color: var(--muted); font-weight: 400; }
+.helpnav a[aria-current="page"] { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
 .helpnav h3 { margin: .8rem 0 .3rem; font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 .helpnav a[aria-current="page"] { font-weight: 700; }
 .helpnav a.muted { opacity: .6; }
@@ -185,7 +191,7 @@ svg.cm .elabel { font-size:14px; }
 .markdown img { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
 .markdown blockquote { margin: .8rem 0; padding: .1rem 1rem; border-left: 3px solid var(--line); color: var(--muted); }
 .markdown details.diagram { margin: .8rem 0; }
-@media (max-width: 800px) { .helpwrap { grid-template-columns: 1fr; } .helpnav { position: static; max-height: none; } }
+@media (max-width: 800px) { .helpwrap { grid-template-columns: 1fr; } .helpnav { position: static; max-height: none; padding-right: 0; } }
 
 /* small screens: the menu scrolls sideways in one row instead of widening the page */
 @media (max-width: 700px) {
