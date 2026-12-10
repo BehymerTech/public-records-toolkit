@@ -4,7 +4,7 @@
 import { h, evLinks } from "/app.js";
 import { icon } from "/icons.js";
 
-const STEP_ICON = { source: "search", dropbox: "dropbox", connector: "connectors", transform: "documents", evidence: "evidence", records: "entities", tags: "tag" };
+const STEP_ICON = { source: "search", dropbox: "dropbox", connector: "connectors", transform: "documents", evidence: "evidence", records: "entities", tags: "tag", backups: "folder" };
 const STATE_TEXT = { running: "working", done: "done", failed: "failed", duplicate: "already filed" };
 
 export async function render(root, api) {
@@ -67,7 +67,7 @@ export async function render(root, api) {
       return h("section", { class: "flowcard" },
         h("h3", {}, w.title, " ", h("span", { class: "badge" }, w.kind === "pipeline" ? "pipeline" : w.schedule), w.last_status ? h("span", { class: "badge " + state }, w.last_status === "error" ? "last run failed" : w.last_status) : ""),
         chain,
-        h("p", { class: "small" }, w.last_run ? `Last run ${String(w.last_run).replace("T", " ").replace("Z", "")}.` : "Has not run yet.", w.next_due ? ` Next due ${w.next_due.replace("T", " ").replace("Z", "")}.` : "", w.blocked ? ` Blocked: ${w.blocked}.` : "", w.last_error ? ` ${w.last_error}` : ""));
+        h("p", { class: "small" }, w.last_run ? `Last run ${String(w.last_run).replace("T", " ").replace("Z", "")}.` : "Has not run yet.", w.next_due ? ` Next due ${w.next_due.replace("T", " ").replace("Z", "")} UTC${w.at ? ` (daily at ${w.at} local)` : ""}.` : "", w.blocked ? ` Blocked: ${w.blocked}.` : "", w.last_error ? ` ${w.last_error}` : ""));
     }));
   }
 

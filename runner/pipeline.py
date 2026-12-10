@@ -5,8 +5,8 @@
         title: PDFs and images to searchable evidence
         match: ["*.pdf", "*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.txt", "*.md"]
         stages:
-          - {id: text,     connector: us-pdf-ocr,       inputs: {file: "{file}", work_dir: "{work_dir}"}}
-          - {id: evidence, connector: us-file-evidence, inputs: {file: "{file}", work_dir: "{work_dir}"}}
+          - {id: text,     connector: tool-pdf-ocr,       inputs: {file: "{file}", work_dir: "{work_dir}"}}
+          - {id: evidence, connector: tool-file-evidence, inputs: {file: "{file}", work_dir: "{work_dir}"}}
 
 Folders under <case>/dropbox/:  inbox/ (drop files here)  processing/  processed/ (named EV-NNNN--original name)  failed/ (with the reason)
 duplicates/ (a file with the same SHA-256 as one already done)  work/ (each file's extracted text, kept).
@@ -25,8 +25,8 @@ FOLDERS = ("inbox", "processing", "processed", "failed", "duplicates", "work")
 DEFAULT_MATCH = ["*.pdf", "*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.txt", "*.md"]
 DEFAULT = {"pipeline": "pdf-dropbox", "title": "PDFs and images to searchable evidence",
            "match": DEFAULT_MATCH,
-           "stages": [{"id": "text", "connector": "us-pdf-ocr", "inputs": {"file": "{file}", "work_dir": "{work_dir}"}},
-                      {"id": "evidence", "connector": "us-file-evidence", "inputs": {"file": "{file}", "work_dir": "{work_dir}"}}]}
+           "stages": [{"id": "text", "connector": "tool-pdf-ocr", "inputs": {"file": "{file}", "work_dir": "{work_dir}"}},
+                      {"id": "evidence", "connector": "tool-file-evidence", "inputs": {"file": "{file}", "work_dir": "{work_dir}"}}]}
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,60}$")
 PIPE_LOCK = threading.Lock()
 

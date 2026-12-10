@@ -4,13 +4,13 @@ import { h, qs } from "/app.js";
 export async function render(root, api, arg = "") {
   const [connectors, configs] = await Promise.all([api.get("/api/connectors"), api.get("/api/configs")]);
   const byId = Object.fromEntries(connectors.map((c) => [c.id, c]));
-  const state = { selected: null, name: "", values: {}, schedule: "manual" };
+  const state = { selected: null, name: "", values: {}, schedule: "manual", at: "" };
   const sched = Object.fromEntries((await api.get("/api/schedule")).map((x) => [x.name, x]));
   const left = h("div"), right = h("div", { class: "card" });
   root.append(h("div", { class: "cols" }, left, right));
 
-  function pick(connectorId, name = "", values = {}, schedule = "manual") {
-    Object.assign(state, { selected: connectorId, name, values, schedule });
+  function pick(connectorId, name = "", values = {}, schedule = "manual", at = "") {
+    Object.assign(state, { selected: connectorId, name, values, schedule, at });
     draw();
   }
 
@@ -23,7 +23,7 @@ export async function render(root, api, arg = "") {
       h("h2", { class: "gap" }, "Configured"),
       configs.length
         ? h("ul", { class: "list" }, configs.map((c) =>
-            h("li", {}, h("button", { "aria-pressed": state.name === c.name, onclick: () => pick(c.connector, c.name, { ...c.inputs }, c.schedule) },
+            h("li", {}, h("button", { "aria-pressed": state.name === c.name, onclick: () => pick(c.connector, c.name, { ...c.inputs }, c.schedule, c.at || "") },
               c.name, h("div", { class: "small" }, `${c.connector} · ${c.schedule || "manual"}${sched[c.name]?.due ? " · due" : ""}`)))))
         : h("p", { class: "small" }, "None yet. Pick a connector to create one."));
   }
@@ -41,15 +41,18 @@ export async function render(root, api, arg = "") {
       return [h("label", { for: "in-" + i.name, class: i.required ? "req" : "" }, i.name), input, i.note ? h("div", { class: "small" }, i.note) : ""];
     });
     const pol = c.polling || { recommended: "weekly", minimum: "daily" }, order = ["manual", "monthly", "weekly", "daily"];
+    const atInput = h("input", { id: "cfg-at", type: "time", value: state.at || "", "aria-label": "Time of day for a daily run" });
+    atInput.addEventListener("change", () => (state.at = atInput.value));
+    const atRow = h("div", { class: "small", hidden: state.schedule !== "daily" }, h("label", { for: "cfg-at" }, "At (this computer's time, leave empty for any time)"), " ", atInput);
     const scheduleSel = h("select", { id: "cfg-schedule" }, order.map((v) => h("option", { value: v, selected: v === state.schedule, disabled: c.sensitivity === "restricted" && v !== "manual" || order.indexOf(v) > order.indexOf(pol.minimum) },
       v === "manual" ? "Manual (only when I press Run)" : v[0].toUpperCase() + v.slice(1) + (v === pol.recommended ? " (recommended)" : ""))));
-    scheduleSel.addEventListener("change", () => (state.schedule = scheduleSel.value));
+    scheduleSel.addEventListener("change", () => { state.schedule = scheduleSel.value; atRow.hidden = scheduleSel.value !== "daily"; if (scheduleSel.value !== "daily") { state.at = ""; atInput.value = ""; } });
     const st = sched[state.name];
     const save = h("button", { class: "primary", onclick: async () => {
       msg.className = "msg"; msg.textContent = "";
       const name = nameInput.value.trim();
       try {
-        const saved = await api.put("/api/configs/" + encodeURIComponent(name), { connector: c.id, inputs: state.values, schedule: state.schedule });
+        const saved = await api.put("/api/configs/" + encodeURIComponent(name), { connector: c.id, inputs: state.values, schedule: state.schedule, at: state.at });
         const i = configs.findIndex((x) => x.name === saved.name);
         i >= 0 ? (configs[i] = saved) : configs.push(saved);
         state.name = saved.name;
@@ -64,7 +67,7 @@ export async function render(root, api, arg = "") {
       h("label", { for: "cfg-name", class: "req" }, "Config name"), nameInput,
       h("div", { class: "small" }, "Saved as config/connectors/<name>.yaml in the case workspace. Secrets are never stored."),
       h("h2", { class: "gap" }, "Inputs"), ...fields.flat(Infinity),
-      h("h2", { class: "gap" }, "How often"), h("label", { for: "cfg-schedule" }, "Run automatically"), scheduleSel,
+      h("h2", { class: "gap" }, "How often"), h("label", { for: "cfg-schedule" }, "Run automatically"), scheduleSel, atRow,
       h("div", { class: "small" }, c.sensitivity === "restricted" ? "Restricted connectors are never run automatically." : `Runs while the server is up; this source should be asked no more often than ${pol.minimum}. Use relative dates (for example from {today-30d}, to {today+90d}) so each run asks for a current window.`),
       st && st.schedule !== "manual" ? h("div", { class: "small" }, st.blocked ? "Not scheduled: " + st.blocked : `Last run: ${st.last_run ? st.last_run.replace("T", " ").replace("Z", " UTC") + " (" + st.last_status + ")" : "never"}. Next: ${st.next_due ? st.next_due.replace("T", " ").replace("Z", " UTC") : "-"}${st.due ? " (due now)" : ""}.`) : "",
       st && st.last_status === "error" ? h("div", { class: "msg err" }, "Last run failed: " + st.last_error) : "",
@@ -86,7 +89,7 @@ export async function render(root, api, arg = "") {
     const history = h("ul", { class: "runs" });
     const accept = h("input", { type: "checkbox", id: "accept-terms" });
     const run = h("button", { class: "primary" }, "Run now");
-    const fmt = (j) => j.status === "done" ? `done: ${j.result.ev_id}, ${j.result.facts} facts, ${j.result.board_notes ?? 0} board notes`
+    const fmt = (j) => j.status === "done" ? (j.result.summary ? `done: ${j.result.summary}` : `done: ${j.result.ev_id}, ${j.result.facts} facts, ${j.result.board_notes ?? 0} board notes`)
       : j.status === "error" ? "failed: " + j.error : j.status + "…";
     const stamp = (j) => (j.finished || j.started || "").replace("T", " ").replace("Z", " UTC");
     async function refreshHistory() {
@@ -121,6 +124,6 @@ export async function render(root, api, arg = "") {
   draw();
   // deep link: #connectors/<connector id> or #connectors/<config name>
   const cfg = configs.find((x) => x.name === arg);
-  if (cfg) pick(cfg.connector, cfg.name, { ...cfg.inputs }, cfg.schedule);
+  if (cfg) pick(cfg.connector, cfg.name, { ...cfg.inputs }, cfg.schedule, cfg.at || "");
   else if (byId[arg]) pick(arg);
 }

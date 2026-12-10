@@ -167,6 +167,25 @@ def run_transform(connector_dir, case_dir, inputs, timeout=None):
     except json.JSONDecodeError as e:
         raise ConnectorError(f"{spec['id']} output is not JSON: {e}")
 
+def run_job(connector_dir, case_dir, inputs, timeout=None):
+    """Run a `kind: job` connector: a maintenance task (such as a backup) that works on the case itself and records no evidence.
+    It is given case_dir in its inputs, so only connectors that ship with the toolkit or that you wrote and placed in connectors/ should be jobs.
+    Returns its short JSON summary."""
+    spec = connector.load(connector_dir)
+    if spec.get("kind") != "job":
+        raise ConnectorError(f"{spec['id']} is not a job connector")
+    if timeout is None:
+        timeout = max(60, min(int(spec.get("timeout") or 300), 7200))
+    with RUN_LOCK:                                   # nothing else writes to the case while a job copies it
+        proc = subprocess.run(shlex.split(spec["fetch"]), cwd=spec["_dir"], input=json.dumps({**inputs, "case_dir": str(Path(case_dir).resolve())}), capture_output=True, text=True, timeout=timeout)
+    if proc.returncode != 0:
+        raise ConnectorError(f"{spec['id']} exited {proc.returncode}: {(proc.stderr.strip() or proc.stdout.strip())[:500]}")
+    try:
+        out = json.loads(proc.stdout)
+    except json.JSONDecodeError as e:
+        raise ConnectorError(f"{spec['id']} output is not JSON: {e}")
+    return {"summary": out.get("summary", ""), **out}
+
 def run_config(case_dir, name, connectors_root, accept_restricted=False):
     """Run a saved connector instance (see runner/config.py)."""
     from . import config
@@ -176,6 +195,10 @@ def run_config(case_dir, name, connectors_root, accept_restricted=False):
         raise ConnectorError(f"config {name!r} names unknown connector {cfg['connector']!r}")
     from . import schedule
     inputs = config.validate_inputs(specs[cfg["connector"]], schedule.resolve_inputs(cfg["inputs"]))     # relative dates ({today-30d}) become real dates now
+    if specs[cfg["connector"]].get("kind") == "job":
+        return run_job(specs[cfg["connector"]]["_dir"], case_dir, inputs)
+    if specs[cfg["connector"]].get("kind") == "transform":
+        raise ConnectorError(f"{cfg['connector']} is a pipeline step, not something to run on its own")
     return run(specs[cfg["connector"]]["_dir"], case_dir, inputs, accept_restricted)
 
 def main():
