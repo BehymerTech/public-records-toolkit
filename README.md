@@ -378,7 +378,7 @@ sqlite3 /tmp/sample.db "select name, count(*) from entities group by name"
 - `datastore/store.py` never merges same-name people without an ID.
 - `ui/server.py` refuses requests whose Host header is not an IP literal, localhost, this hostname or an allowed name (DNS rebinding), refuses cross-origin writes, requires JSON for writes, caps body size, and serves only files under `ui/static/`. The config API validates names and inputs and never stores secrets.
 - `runner/run.py` refuses restricted connectors without `--accept-restricted`, rejects facts a connector did not declare, rejects path-traversal filenames, and writes nothing if a connector fails.
-- Connectors drop SSNs and contact details before output. Birth date is kept as a fact for deconfliction of same-name people; it is never a matching key.
+- Connectors drop SSNs and contact details before output. Only the birth year is kept, as a fact for telling same-name people apart (the full date is not imported); it is never a matching key.
 - `datastore/ingest.py` verifies evidence manifests (`verify_manifest`) so stale hashes are caught.
 
 ## License
