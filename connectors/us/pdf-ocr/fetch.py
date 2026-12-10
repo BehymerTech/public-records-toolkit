@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Text extraction step. stdin: {"file", "work_dir", "dpi"?}; stdout: a short JSON summary (the text itself is written under work_dir/text/).
+For a PDF: each page's text layer is read with pdftotext; a page with almost no text (a scan) is rendered with pdftoppm and read with
+tesseract. For an image: tesseract. Plain text and Markdown are passed through. Needs the poppler tools and tesseract for scans; without
+tesseract, scanned pages are reported as unread instead of failing the file. Standard library only."""
+import json, re, shutil, subprocess, sys, tempfile
+from pathlib import Path
+
+MIN_CHARS = 25                       # a page with fewer characters than this is treated as a scan
+IMAGES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".gif", ".webp"}
+
+def run(cmd, timeout=300):
+    return subprocess.run(cmd, capture_output=True, timeout=timeout)
+
+def page_count(pdf):
+    out = run(["pdfinfo", str(pdf)]).stdout.decode("utf-8", "replace")
+    m = re.search(r"^Pages:\s+(\d+)", out, re.M)
+    return int(m.group(1)) if m else 0
+
+def layer_text(pdf, n):
+    r = run(["pdftotext", "-layout", "-f", str(n), "-l", str(n), str(pdf), "-"])
+    return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else ""
+
+def ocr_image(img, ocr_cmd="tesseract"):
+    r = run([ocr_cmd, str(img), "stdout"], timeout=600)
+    return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else ""
+
+def ocr_page(pdf, n, dpi, tmp):
+    stem = Path(tmp) / f"p{n}"
+    run(["pdftoppm", "-r", str(dpi), "-f", str(n), "-l", str(n), "-png", str(pdf), str(stem)])
+    imgs = sorted(Path(tmp).glob(f"p{n}-*.png"))
+    text = ocr_image(imgs[0]) if imgs else ""
+    for i in imgs:
+        i.unlink()
+    return text
+
+def extract(path, dpi=200, have_ocr=None):
+    """(list of page texts, list of methods per page, warnings). Methods: text, ocr, unread."""
+    have_ocr = shutil.which("tesseract") is not None if have_ocr is None else have_ocr
+    suffix = path.suffix.lower()
+    warnings = []
+    if suffix in (".txt", ".md"):
+        return [path.read_text(encoding="utf-8", errors="replace")], ["text"], warnings
+    if suffix in IMAGES:
+        if not have_ocr:
+            return [""], ["unread"], ["tesseract is not installed, so this image was not read"]
+        return [ocr_image(path)], ["ocr"], warnings
+    if suffix != ".pdf":
+        raise SystemExit(f"cannot read a {suffix or 'file without an extension'} file")
+    if not shutil.which("pdftotext"):
+        raise SystemExit("pdftotext (poppler) is not installed")
+    n = page_count(path)
+    if n == 0:
+        raise SystemExit("this does not look like a readable PDF (no pages)")
+    pages, methods = [], []
+    with tempfile.TemporaryDirectory() as tmp:
+        for i in range(1, n + 1):
+            t = layer_text(path, i)
+            if len(t.strip()) >= MIN_CHARS:
+                pages.append(t); methods.append("text")
+            elif have_ocr:
+                pages.append(ocr_page(path, i, dpi, tmp)); methods.append("ocr")
+            else:
+                pages.append(t); methods.append("unread")
+    if "unread" in methods:
+        warnings.append(f"{methods.count('unread')} scanned page(s) were not read because tesseract is not installed")
+    return pages, methods, warnings
+
+def main():
+    a = json.load(sys.stdin)
+    src, work = Path(a["file"]), Path(a["work_dir"])
+    if not src.is_file():
+        raise SystemExit(f"no such file: {src}")
+    pages, methods, warnings = extract(src, int(a.get("dpi") or 200))
+    (work / "text").mkdir(parents=True, exist_ok=True)
+    body = "\n".join(f"\n\f--- page {i} ---\n{t}" if len(pages) > 1 else t for i, t in enumerate(pages, 1))
+    out = work / "text" / (src.stem + ".txt")
+    out.write_text(body, encoding="utf-8")
+    summary = {"file": src.name, "pages": len(pages), "text_pages": methods.count("text"), "ocr_pages": methods.count("ocr"), "unread_pages": methods.count("unread"),
+               "characters": sum(len(t) for t in pages), "text_file": out.name, "warnings": warnings}
+    (work / "summary.json").write_text(json.dumps(summary, indent=1))
+    print(json.dumps(summary))
+
+if __name__ == "__main__":
+    main()

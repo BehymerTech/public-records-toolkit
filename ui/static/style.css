@@ -250,3 +250,14 @@ svg.linechart { width:100%; height:auto; max-width:1100px; } .linechart .v-grid 
 .callout, .tagcallouts { overflow-wrap:anywhere; }
 
 .plat { display:inline-flex; align-items:center; justify-content:center; border-radius:6px; vertical-align:middle; flex:none; margin-right:6px; outline:1px solid var(--line); }
+
+/* Workflows: dropbox and generated flow pictures */
+.dropzone.big { padding:22px; text-align:center; border:2px dashed var(--line); border-radius:10px; margin:8px 0; } .dropzone.over { border-color:var(--accent); background:var(--surface-2); }
+.flowcard { border:1px solid var(--line); border-radius:10px; padding:10px 14px; margin:10px 0; background:var(--surface); }
+.flowcard h3 { margin:0 0 8px; font-size:15px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.flow { list-style:none; display:flex; flex-wrap:wrap; align-items:stretch; gap:6px; margin:0; padding:0; }
+.flow .step { border:1px solid var(--line); border-radius:8px; padding:8px 10px; min-width:130px; max-width:220px; background:var(--surface-2); }
+.flow .steplabel { font-weight:600; font-size:13px; overflow-wrap:anywhere; } .flow .stepicon { color:var(--accent); }
+.flow .arrow { align-self:center; color:var(--muted); font-size:18px; }
+.flow .s-transform, .flow .s-connector { border-color:var(--accent); } .flow .s-evidence { border-style:double; }
+@media (max-width:700px) { .flow { flex-direction:column; } .flow .arrow { transform:rotate(90deg); align-self:flex-start; margin-left:30px; } .flow .step { max-width:none; } }

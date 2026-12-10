@@ -23,7 +23,8 @@ ROOT = HERE.parent
 STATIC = HERE / "static"
 MAX_BODY = 64 * 1024
 MAX_UPLOAD = 12 * 1024 * 1024                  # images attached to entities
-RAW_TYPES = ("image/jpeg", "image/png", "image/gif", "image/webp")
+RAW_TYPES = ("image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf", "application/octet-stream", "image/tiff", "text/plain", "text/markdown")
+MAX_DROPBOX = 300 * 1024 * 1024                # one file dropped into the dropbox (PDF, scan, text)
 
 def reexec():
     """Replace this process with a fresh copy of itself (same PID, same arguments). Open sockets are not inherited, so the port is
@@ -126,9 +127,9 @@ def make_handler(ctx, routes):
                     if origin and urlparse(origin).netloc != self.headers.get("Host"):
                         return self._send(403, {"error": "cross-origin write refused"})
                     n = int(self.headers.get("Content-Length") or 0)
-                    if n > MAX_UPLOAD:
+                    if n > (MAX_DROPBOX if path == "/api/dropbox" else MAX_UPLOAD):
                         self.close_connection = True
-                        return self._send(413, {"error": f"upload larger than {MAX_UPLOAD // 1048576} MB"})
+                        return self._send(413, {"error": f"upload larger than {(MAX_DROPBOX if path == '/api/dropbox' else MAX_UPLOAD) // 1048576} MB"})
                     body = {"raw": self.rfile.read(n), "content_type": ctype_in, "filename": unquote(self.headers.get("X-Filename") or "")[:200]}
                 elif method in ("POST", "PUT"):
                     if "application/json" not in (self.headers.get("Content-Type") or ""):

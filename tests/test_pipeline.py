@@ -1,0 +1,134 @@
+import importlib.util, json, shutil, sys, tempfile, unittest
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from datastore import ingest, layout
+from runner import pipeline, run as runner
+
+CONN = ROOT / "connectors"
+
+def tiny_pdf(text):
+    """A one-page PDF with a text layer, written by hand so the tests need no PDF library."""
+    objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>"]
+    stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET"
+    objs += [f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    out, offs = b"%PDF-1.4\n", []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out)); out += f"{i} 0 obj\n{o}\nendobj\n".encode()
+    x = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode() + b"".join(f"{o:010d} 00000 n \n".encode() for o in offs)
+    return out + f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n".encode()
+
+class Pipeline(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()); self.case = self.tmp / "case"
+        shutil.copytree(ROOT / "examples" / "sample-case", self.case)
+        ingest.build(self.case, self.case / "datastore" / "case.db")
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    @unittest.skipUnless(shutil.which("pdftotext"), "poppler is not installed")
+    def test_dropped_pdf_becomes_evidence_with_text_and_moves_to_processed(self):
+        pipeline.accept(self.case, "Budget memo.pdf", tiny_pdf("Example budget memo for the board"))
+        res = pipeline.run_all(self.case, CONN, log=lambda m: None)
+        self.assertEqual([r["status"] for r in res], ["done"])
+        ev = res[0]["ev_id"]
+        folder = next(layout.evidence_items_dir(self.case).glob(f"{ev}-*"))
+        self.assertEqual(ingest.verify_manifest(folder), [])
+        self.assertTrue((folder / "originals" / "Budget memo.pdf").read_bytes().startswith(b"%PDF"))                 # the original, byte for byte
+        self.assertIn("Example budget memo for the board", (folder / "text" / "Budget memo.txt").read_text())
+        self.assertIn("1 page(s): 1 read from the text layer", (folder / "content.md").read_text())
+        self.assertTrue((self.case / "dropbox" / "processed" / f"{ev}--Budget memo.pdf").exists())
+        self.assertEqual(list((self.case / "dropbox" / "inbox").glob("*")), [])
+        steps = [(e["stage"], e["status"]) for e in pipeline.events(self.case) if e["file"] == "Budget memo.pdf"]
+        self.assertEqual(steps, [("*", "running"), ("text", "running"), ("text", "done"), ("evidence", "running"), ("evidence", "done"), ("*", "done")])
+
+    @unittest.skipUnless(shutil.which("pdftotext"), "poppler is not installed")
+    def test_same_content_is_a_duplicate_and_a_broken_file_fails_with_a_reason(self):
+        data = tiny_pdf("Example text that is long enough to count as a text layer")
+        pipeline.accept(self.case, "a.pdf", data); pipeline.run_all(self.case, CONN, log=lambda m: None)
+        pipeline.accept(self.case, "a copy.pdf", data); pipeline.accept(self.case, "broken.pdf", b"this is not a pdf")
+        res = {r["file"]: r for r in pipeline.run_all(self.case, CONN, log=lambda m: None)}
+        self.assertEqual(res["a copy.pdf"]["status"], "duplicate")
+        self.assertEqual(res["broken.pdf"]["status"], "failed")
+        self.assertTrue((self.case / "dropbox" / "failed" / "broken.pdf").exists())
+        self.assertIn("readable PDF", (self.case / "dropbox" / "failed" / "broken.pdf.error.txt").read_text())
+        self.assertEqual(pipeline.counts(self.case)["duplicates"], 1)
+
+    def test_files_that_do_not_match_are_left_alone_and_names_are_made_safe(self):
+        name = pipeline.accept(self.case, "../../etc/evil name?.exe", b"x")
+        self.assertEqual(Path(name).parent, Path("."))
+        self.assertEqual(pipeline.run_all(self.case, CONN, log=lambda m: None), [])
+        self.assertTrue((self.case / "dropbox" / "inbox" / name).exists())
+
+    def test_copy_from_outside_the_dropbox_is_refused(self):
+        outside = self.tmp / "secret.txt"; outside.write_text("x")
+        spec = {"emits": {}, "_allowed_facts": set()}
+        with self.assertRaises(runner.ConnectorError):
+            runner.validate(spec, {"evidence": {"title": "t", "originals": [{"filename": "a.txt", "copy_from": str(outside)}]}}, self.case)
+
+    def test_ocr_decision_per_page(self):
+        spec = importlib.util.spec_from_file_location("pdf_ocr_fetch", CONN / "us" / "pdf-ocr" / "fetch.py")
+        m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+        m.page_count = lambda p: 3
+        m.layer_text = lambda p, n: ["A page with plenty of real text on it.", "", "  "][n - 1]
+        m.ocr_page = lambda p, n, dpi, tmp: "scanned words"
+        pdf = self.tmp / "x.pdf"; pdf.write_bytes(b"%PDF")
+        pages, methods, warn = m.extract(pdf, have_ocr=True)
+        self.assertEqual((methods, pages[1], warn), (["text", "ocr", "ocr"], "scanned words", []))
+        pages, methods, warn = m.extract(pdf, have_ocr=False)
+        self.assertEqual(methods, ["text", "unread", "unread"]); self.assertIn("2 scanned page(s)", warn[0])
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class PipelineApi(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import http.client, threading
+        from ui import server
+        cls.http = http.client
+        cls.tmp = Path(tempfile.mkdtemp()); cls.case = cls.tmp / "case"
+        shutil.copytree(ROOT / "examples" / "sample-case", cls.case)
+        ingest.build(cls.case, cls.case / "datastore" / "case.db")
+        cls.srv = server.make_server(cls.case, host="127.0.0.1", port=0)
+        cls.port = cls.srv.server_address[1]
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown(); cls.srv.server_close(); shutil.rmtree(cls.tmp)
+
+    def call(self, method, path, body=None, headers=None):
+        c = self.http.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        h = {"Host": f"127.0.0.1:{self.port}", **(headers or {})}
+        if isinstance(body, dict):
+            body, h["Content-Type"] = json.dumps(body), "application/json"
+        c.request(method, path, body=body, headers=h)
+        r = c.getresponse(); d = json.loads(r.read() or b"{}"); c.close()
+        return r.status, d
+
+    @unittest.skipUnless(shutil.which("pdftotext"), "poppler is not installed")
+    def test_upload_processes_in_the_background_and_the_flow_pictures_are_generated(self):
+        s, d = self.call("POST", "/api/dropbox?name=Memo.pdf", tiny_pdf("Example memo with enough text to be read"), {"Content-Type": "application/pdf", "X-Filename": "Memo.pdf"})
+        self.assertEqual((s, d["stored"]), (200, "Memo.pdf"))
+        import time
+        for _ in range(60):
+            s, st = self.call("GET", "/api/dropbox")
+            if st["counts"]["processed"] == 1:
+                break
+            time.sleep(0.25)
+        self.assertEqual((st["counts"]["processed"], st["counts"]["inbox"]), (1, 0))
+        self.assertEqual([p["name"] for p in st["pipelines"]], ["pdf-dropbox"])
+        self.assertEqual([x["kind"] for x in st["pipelines"][0]["stages"]], ["transform", "source"])
+        self.assertTrue(any(e["status"] == "done" and e["stage"] == "*" for e in st["events"]))
+        s, flows = self.call("GET", "/api/workflows")
+        pipe = next(f for f in flows if f["kind"] == "pipeline")
+        self.assertEqual([x["type"] for x in pipe["steps"]], ["dropbox", "transform", "connector", "evidence"])
+        self.assertEqual(pipe["last_status"], "done")
+
+    def test_uploads_of_other_kinds_or_empty_files_are_refused(self):
+        self.assertEqual(self.call("POST", "/api/dropbox?name=run.exe", b"MZ", {"Content-Type": "application/octet-stream"})[0], 400)
+        self.assertEqual(self.call("POST", "/api/dropbox?name=empty.pdf", b"", {"Content-Type": "application/pdf"})[0], 400)

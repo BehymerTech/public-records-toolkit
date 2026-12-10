@@ -1,0 +1,49 @@
+{
+ "person": {
+  "UUID": "00000000-0000-0000-0000-000000000012",
+  "StateID": "ZZ0000012",
+  "FirstName": "Sam",
+  "MiddleName": "",
+  "LastName": "Sample",
+  "BirthYear": 1980,
+  "SSN": "XXX-XX-0000",
+  "BirthDate": "1975-03-04T00:00:00"
+ },
+ "profile_url": "https://example.org/educator-profile/ZZ0000012",
+ "credentials": {
+  "MyCredentials": [
+   {
+    "Title": "Professional Teacher License",
+    "TeachingFields": [
+     {
+      "Name": "Mathematics"
+     }
+    ],
+    "IssueDate": "2019-07-01T00:00:00",
+    "ExpirationDate": "2024-06-30T00:00:00",
+    "PublicStatus": "Expired"
+   }
+  ]
+ },
+ "assignments": {
+  "Assignment": {
+   "EducatorAssignments": [
+    {
+     "SchoolYear": 2023,
+     "DistrictTitle": "Riverbend Schools",
+     "BuildingTitle": "Riverbend High",
+     "PositionTitle": "Teacher"
+    },
+    {
+     "SchoolYear": 2025,
+     "DistrictTitle": "Riverbend Schools",
+     "BuildingTitle": "Riverbend High",
+     "PositionTitle": "Teacher"
+    }
+   ]
+  }
+ },
+ "discipline": {
+  "HasPublicDiscipline": false
+ }
+}

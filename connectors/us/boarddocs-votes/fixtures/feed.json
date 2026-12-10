@@ -1,0 +1,20 @@
+{
+ "site": "https://go.boarddocs.com/zz/example/Board.nsf",
+ "meetings": [
+  {
+   "numberdate": "20260303",
+   "unique": "EX1AAAAAAAAA",
+   "name": "Business Meeting"
+  },
+  {
+   "numberdate": "20260317",
+   "unique": "EX2BBBBBBBBB",
+   "name": "Business Meeting"
+  }
+ ],
+ "agendas": {
+  "EX1AAAAAAAAA": "<div>Meeting</div><div>Mar 03, 2026 - Business Meeting</div><div>Subject</div><div>1. Approve the consent agenda</div><div>Category</div><div>Consent</div><div>Type</div><div>Action</div><div>Motion & Voting</div><div>Approve the items listed on the consent agenda.</div><div>Motion by Pat Example, second by Sam Sample.</div><div>Final Resolution: Motion Carried</div><div>Yes: Pat Example, Sam Sample, Alex Sampson</div><div>No: Robin Test</div><div>Not Present at Vote: Lee Sample Jr.</div><div>Meeting</div><div>Mar 03, 2026 - Business Meeting</div><div>Subject</div><div>2. Adopt the budget</div><div>Category</div><div>Finance</div><div>Type</div><div>Action</div><div>Motion & Voting</div><div>Adopt the annual budget.</div><div>Motion by Sam Sample, second by Pat Example.</div><div>Final Resolution: Motion Carried</div><div>Yes: Pat Example, Sam Sample, Alex Sampson, Robin Test</div><div>Not Present at Vote: Lee Sample Jr.</div>",
+  "EX2BBBBBBBBB": "<div>Meeting</div><div>Mar 03, 2026 - Business Meeting</div><div>Subject</div><div>1. Table the consent agenda</div><div>Category</div><div>Consent</div><div>Type</div><div>Action</div><div>Motion & Voting</div><div>Table the items listed on the consent agenda.</div><div>Motion by Pat Example, second by Sam Sample.</div><div>Final Resolution: Motion Failed</div><div>Yes: Pat Example, Sam Sample, Alex Sampson</div><div>No: Robin Test</div><div>Not Present at Vote: Lee Sample Jr.</div>"
+ },
+ "truncated": 0
+}
