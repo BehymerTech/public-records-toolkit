@@ -14,8 +14,42 @@ def connect(db_path):
     _migrate(con)
     return con
 
+def _allow_social(con):
+    """Databases made before the Social entity type have a CHECK that refuses it. SQLite cannot alter a CHECK, so rebuild the table the
+    documented way: new table, copy every row, drop, rename. Foreign keys are switched off for the swap and verified afterwards."""
+    row = con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='entities'").fetchone()
+    if not row or "'Social'" in row[0]:
+        return
+    check = re.search(r"CHECK\s*\(\s*type\s+IN\s*\(([^)]*)\)\s*\)", row[0], re.I)
+    if check is None:
+        return                                            # no restriction on the type: nothing to relax
+    new_sql, n = re.subn(r"CREATE TABLE (IF NOT EXISTS )?[\"`\[]?entities[\"`\]]?", "CREATE TABLE entities_new", row[0], count=1)
+    new_sql = new_sql.replace(check.group(0), check.group(0).replace(check.group(1), check.group(1).rstrip() + ",'Social'"), 1)
+    if n != 1 or "'Social'" not in new_sql:
+        raise RuntimeError("cannot upgrade the entities table: unexpected definition")
+    con.commit()
+    con.execute("PRAGMA foreign_keys=OFF")
+    try:
+        con.execute("BEGIN")
+        con.execute("DROP TABLE IF EXISTS entities_new")
+        con.execute(new_sql)
+        con.execute("INSERT INTO entities_new SELECT * FROM entities")
+        con.execute("DROP TABLE entities")
+        con.execute("ALTER TABLE entities_new RENAME TO entities")
+        con.execute("CREATE INDEX IF NOT EXISTS idx_entities_name ON entities(type, name)")
+        bad = con.execute("PRAGMA foreign_key_check").fetchall()
+        if bad:
+            raise RuntimeError(f"upgrading the entities table broke {len(bad)} references; nothing was changed")
+        con.execute("COMMIT")
+    except Exception:
+        con.execute("ROLLBACK")
+        raise
+    finally:
+        con.execute("PRAGMA foreign_keys=ON")
+
 def _migrate(con):
     """Bring a database made by an earlier version up to date (columns added later)."""
+    _allow_social(con)
     cols = {r[1] for r in con.execute("PRAGMA table_info(entities)")}
     for c in ("raw_name", "name_key"):
         if c not in cols:

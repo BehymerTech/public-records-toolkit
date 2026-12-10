@@ -19,8 +19,8 @@ export async function render(root, api) {
     root.append(
       h("p", { class: "small" }, `Last change to the data: ${d.last_change || "unknown"}.`),
       h("div", { class: "tiles" },
-        h("a", { class: "tile", href: "#entities" }, h("div", { class: "label" }, "Entities"), h("div", { class: "stat" }, n(people + (d.entities.Business || 0) + (d.entities.Address || 0))),
-          h("div", { class: "sub" }, `${n(people)} people · ${n(d.entities.Business)} businesses · ${n(d.entities.Address)} addresses`)),
+        h("a", { class: "tile", href: "#entities" }, h("div", { class: "label" }, "Entities"), h("div", { class: "stat" }, n(people + (d.entities.Business || 0) + (d.entities.Address || 0) + (d.entities.Social || 0))),
+          h("div", { class: "sub" }, `${n(people)} people · ${n(d.entities.Business)} businesses · ${n(d.entities.Address)} addresses · ${n(d.entities.Social)} social handles`)),
         h("a", { class: "tile", href: "#entities/state_id" }, h("div", { class: "label" }, "Verified by official ID"), h("div", { class: "stat" }, n(d.persons_with_state_id)),
           h("div", { class: "sub" }, `${n(people - d.persons_with_state_id)} people are name-only`)),
         h("a", { class: "tile", href: "#entities/ambiguous" }, h("div", { class: "label" }, "Ambiguous-name buckets"), h("div", { class: "stat" }, n(d.ambiguous_buckets)),

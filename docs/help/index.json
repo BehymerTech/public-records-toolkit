@@ -6,6 +6,7 @@
  {"id": "workflow-requests", "title": "Run a records request", "path": "docs/help/workflow-requests.md", "group": "Workflows", "summary": "Track requests, replies and follow-ups."},
  {"id": "workflow-connections", "title": "Map who is connected to whom", "path": "docs/help/workflow-connections.md", "group": "Workflows", "summary": "Weighted links with a stated basis."},
  {"id": "workflow-share", "title": "Share findings with someone", "path": "docs/help/workflow-share.md", "group": "Workflows", "summary": "Build a bundle with hashes and originals; you send it."},
+ {"id": "workflow-social", "title": "Track social media handles", "path": "docs/help/workflow-social.md", "group": "Workflows", "summary": "Record accounts and who runs them."},
  {"id": "adding-help", "title": "Writing a help page or workflow", "path": "docs/help/README.md", "group": "Reference", "summary": "How these pages work and how to add one."},
  {"id": "connector-contract", "title": "Connector contract", "path": "docs/contracts/connector.md", "group": "Reference", "summary": "What a connector reads and returns."},
  {"id": "coverage", "title": "Coverage: what exists, what is open", "path": "docs/coverage.md", "group": "Reference", "summary": "Platforms and states open to contributors."},

@@ -2,7 +2,7 @@
 from datastore import merge, store
 from . import _db
 
-TYPES = ("Person", "Business", "Address")
+TYPES = ("Person", "Business", "Address", "Social")
 SORTS = {"birth": "(SELECT value FROM facts f WHERE f.entity_id=e.id AND f.field IN ('birth_date','birth_year') ORDER BY f.field LIMIT 1)",
          "name": "e.name COLLATE NOCASE", "type": "e.type",
          "state_id": "(SELECT value FROM facts f WHERE f.entity_id=e.id AND f.field='state_id' LIMIT 1)",
@@ -72,7 +72,16 @@ def register(routes, ctx):
             notes = [dict(r) for r in con.execute(
                 "SELECT id, kind, meeting_date, title FROM board_notes WHERE entity_id=? ORDER BY meeting_date DESC LIMIT 50", (e["id"],))]
             aliases = [dict(r) for r in con.execute("SELECT alias, source, note, created FROM entity_aliases WHERE entity_id=? ORDER BY alias", (e["id"],))]
-            return 200, {"entity": dict(e), "aliases": aliases, "facts": groups, "incoming": incoming, "actions": actions, "board_notes": notes}
+            # social accounts: a Social entity lists its owners; a person or business lists its accounts (links of kind "account of")
+            owners = [dict(r) for r in con.execute(
+                """SELECT l.id AS link_id, o.id, o.name, o.type, l.status, l.basis FROM links l JOIN entities o ON o.id=l.b_entity_id
+                   WHERE l.a_entity_id=? AND l.kind='account of' ORDER BY o.name""", (e["id"],))]
+            accounts = [dict(r) for r in con.execute(
+                """SELECT l.id AS link_id, s.id, s.name, l.status, l.basis,
+                          (SELECT value FROM facts WHERE entity_id=s.id AND field='profile_url' LIMIT 1) AS url
+                   FROM links l JOIN entities s ON s.id=l.a_entity_id WHERE l.b_entity_id=? AND l.kind='account of' ORDER BY s.name""", (e["id"],))]
+            return 200, {"entity": dict(e), "aliases": aliases, "facts": groups, "incoming": incoming, "actions": actions, "board_notes": notes,
+                         "owners": owners, "accounts": accounts}
         finally:
             con.close()
 

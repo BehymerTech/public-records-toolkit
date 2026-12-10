@@ -27,6 +27,7 @@ function iconOf(n) {
   const t = (n.map_type || "").toLowerCase(), nm = n.name.toLowerCase();
   if (n.type === "Person") return "person";
   if (n.type === "Address") return "house";
+  if (n.type === "Social") return "social";
   if (ICON[t.replace(/ .*/, "")]) return t.replace(/ .*/, "");
   if (t === "social account") return "social";
   if (t === "event listing") return "event";
