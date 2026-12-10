@@ -18,7 +18,7 @@ class Sample(unittest.TestCase):
         return self.con.execute(sql, p).fetchall()
 
     def test_counts(self):
-        self.assertEqual(self.counts, {"evidence": 3, "people": 7, "actions": 3})
+        self.assertEqual(self.counts, {"evidence": 3, "people": 7, "actions": 3, "findings": 2, "claims": 2})
 
     def test_state_id_splits_same_name(self):
         self.assertEqual(len(self.q("SELECT id FROM entities WHERE name='Jordan Doe'")), 2)

@@ -1,0 +1,3 @@
+name,state_id,category,status,role,issue,detail,dps_notified,evidence
+"Doe, Jordan",ZZ0000001,pending,pending,Water board trustee,Contract vote with a possible conflict of interest,Trustee voted on the Riverbend pump contract while a relative is listed as a subcontractor (allegation; not confirmed),Not yet,EV-0001; EV-0003
+"Roe, Casey",ZZ0000003,note,resolved,Water board chair,Meeting minutes listed the wrong ID,The printed ID belonged to a different person; the correct record is confirmed,Yes,EV-0002

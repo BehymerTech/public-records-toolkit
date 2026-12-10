@@ -1,0 +1,2 @@
+{"claim_id": "L-001", "claim": "The board approved the pump station repair 3 to 2", "source": "EV-0002", "command": "read the roll call in the minutes", "result": "Yes 3, No 2", "verified_at": "2026-01-15"}
+{"claim_id": "L-002", "claim": "The contractor is related to a trustee", "source": "EV-0003", "command": "", "result": "", "verified_at": "2026-01-16"}

@@ -320,3 +320,45 @@ class Lifecycle(Base):
         rows = self.get("/api/actions?attention=1")[1]["rows"]
         self.assertTrue(all(r["attention"] for r in rows))
         self.assertEqual(self.get("/api/actions")[1]["attention_count"] >= len(rows), True)
+
+class FindingsClaims(Base):
+    def put(self, path, body):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        c.request("PUT", path, json.dumps(body), {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json"})
+        r = c.getresponse(); d = json.loads(r.read() or b"{}"); c.close()
+        return r.status, d
+
+    def post(self, path, body):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        c.request("POST", path, json.dumps(body), {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json"})
+        r = c.getresponse(); d = json.loads(r.read() or b"{}"); c.close()
+        return r.status, d
+
+    def test_findings_listing_filters_and_person_link(self):
+        s, d = self.get("/api/findings")
+        self.assertEqual((s, d["total"]), (200, 2))
+        self.assertEqual(d["facets"]["category"], {"pending": 1, "note": 1})
+        self.assertEqual(self.get("/api/findings?category=note")[1]["rows"][0]["name"], "Casey Roe")
+        self.assertEqual(self.get("/api/findings?q=pump")[1]["total"], 1)
+        row = self.get("/api/findings?q=conflict")[1]["rows"][0]
+        self.assertEqual(self.get(f"/api/people/{row['entity_id']}")[1]["entity"]["name"], "Jordan Doe")
+
+    def test_ledger_import_and_claim_rules(self):
+        s, d = self.get("/api/claims")
+        self.assertEqual({r["ref"]: r["status"] for r in d["rows"] if r["ref"].startswith("L-")}, {"L-001": "supported", "L-002": "draft"})
+        draft = next(r for r in d["rows"] if r["ref"] == "L-002")
+        self.assertEqual(self.put(f"/api/claims/{draft['id']}", {"status": "supported"})[0], 400)          # no basis, no evidence recorded
+        self.assertEqual(self.put(f"/api/claims/{draft['id']}", {"status": "supported", "basis": "read the filing", "source_evidence": "EV-0003"})[0], 200)
+        self.assertEqual(self.put(f"/api/claims/{draft['id']}", {"confidence": "high"})[0], 200)
+        row = next(r for r in self.get("/api/claims?status=supported")[1]["rows"] if r["ref"] == "L-002")
+        self.assertEqual(row["confidence"], "high")
+
+    def test_add_claim_validation(self):
+        self.assertEqual(self.post("/api/claims", {"claim": ""})[0], 400)
+        self.assertEqual(self.post("/api/claims", {"claim": "x", "status": "supported"})[0], 400)
+        self.assertEqual(self.post("/api/claims", {"claim": "x", "source_evidence": "see the thing"})[0], 400)
+        s, d = self.post("/api/claims", {"claim": "The vote was recorded as 3 to 2", "status": "supported", "basis": "minutes, roll call", "source_evidence": "EV-0002", "confidence": "high"})
+        self.assertEqual(s, 200)
+        s2, d2 = self.post("/api/claims", {"claim": "Another"})
+        self.assertNotEqual(d["ref"], d2["ref"])
+        self.assertEqual(self.put(f"/api/claims/{uuid.uuid4()}", {"status": "draft"})[0], 404)
