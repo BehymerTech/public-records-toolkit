@@ -87,7 +87,7 @@ def make_handler(ctx, routes):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cache-Control", "no-store")
-            if ctype.startswith("text/html"):
+            if ctype.startswith("text/html") and "Content-Security-Policy" not in (headers or {}):
                 # our own scripts and styles only; embedded views (iframes) may be any http(s) page listed in config/views.yaml
                 self.send_header("Content-Security-Policy", "default-src 'self'; frame-src http: https:; connect-src 'self' http: https:")
             self.end_headers()

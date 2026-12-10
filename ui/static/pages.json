@@ -29,6 +29,12 @@
   "description": "Findings about people and organizations, and the claims the work rests on."
  },
  {
+  "id": "documents",
+  "title": "Documents",
+  "module": "/pages/documents.js",
+  "description": "The case's own reports, profiles and visualizations."
+ },
+ {
   "id": "timeline",
   "title": "Timeline",
   "module": "/pages/timeline.js",

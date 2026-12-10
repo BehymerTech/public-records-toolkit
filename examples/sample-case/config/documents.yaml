@@ -1,0 +1,5 @@
+documents:
+  - glob: reports/*.md
+    group: Reports
+  - glob: reports/*.html
+    group: Visualizations
