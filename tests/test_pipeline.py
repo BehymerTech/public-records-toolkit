@@ -83,6 +83,7 @@ class Pipeline(unittest.TestCase):
         with self.assertRaises(runner.ConnectorError):
             runner.validate(spec, {"evidence": {"title": "t", "originals": [{"filename": "a.txt", "copy_from": str(outside)}]}}, self.case)
 
+    @unittest.skipUnless(shutil.which("pdftotext"), "poppler is not installed")
     def test_ocr_decision_per_page(self):
         spec = importlib.util.spec_from_file_location("pdf_ocr_fetch", CONN / "tools" / "pdf-ocr" / "fetch.py")
         m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)

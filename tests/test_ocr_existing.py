@@ -8,6 +8,7 @@ from test_pipeline import tiny_pdf
 
 JOB = ROOT / "connectors" / "tools" / "ocr-existing"
 
+@unittest.skipUnless(shutil.which("pdftotext"), "poppler is not installed")
 class OcrExisting(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, self.tmp, True)
