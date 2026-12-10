@@ -144,7 +144,7 @@ def describe(rule):
             bits = [f"a {'/'.join(s['field'])} fact"]
             for key, word in (("equals", "equal to"), ("matches", "matching"), ("not_matches", "not matching")):
                 if key in s:
-                    bits.append(f"{word} {s[key]!r}")
+                    bits.append(f"{word} '{s[key]}'")
             return " ".join(bits)
         return f"{k} {s}" if not isinstance(s, dict) else f"{k} " + ", ".join(f"{a}={b}" for a, b in s.items())
     parts = [("any of: " if len(rule[g]) > 1 and g == "any" else "") + "; ".join(one(c) for c in rule[g]) for g in ("any", "all") if rule.get(g)]

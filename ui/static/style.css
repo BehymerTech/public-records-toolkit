@@ -236,3 +236,15 @@ svg.linechart { width:100%; height:auto; max-width:1100px; } .linechart .v-grid 
 .legend { display:flex; flex-wrap:wrap; gap:4px 12px; margin:6px 0; } .legend .chip { display:inline-flex; align-items:center; gap:4px; }
 .drill { margin:12px 0; padding:10px 14px; border:1px solid var(--line); border-radius:8px; background:var(--surface-2); } .v-bal span { display:block; font-size:12px; color:var(--muted); }
 .modetabs a { display:inline-block; padding:4px 12px; border-radius:8px; color:var(--muted); text-decoration:none; } .modetabs a[aria-current="page"] { color:var(--fg); background:var(--surface-2); box-shadow:inset 0 -2px 0 var(--accent); }
+
+/* Icons */
+.ico { vertical-align:-3px; flex:none; } nav a .ico { margin-right:6px; opacity:.85; } .tile .label .ico { vertical-align:-3px; color:var(--accent); }
+.thumb.ph, .avatar.ph { display:inline-flex; align-items:center; justify-content:center; background:var(--surface-2); color:var(--muted); vertical-align:middle; }
+/* sixteen sections do not fit with labels on one row below about 1900px: show every icon, and the label only for the page you are on (every link keeps its tooltip) */
+@media (max-width:1900px) and (min-width:701px) { nav a:not([aria-current="page"]) .navlabel { display:none; } nav a:not([aria-current="page"]) .ico { margin-right:0; } nav a { padding:6px 10px; } }
+/* forms never push the page wider than the screen */
+.form { max-width:100%; } .form input, .form select, .form textarea { max-width:100%; box-sizing:border-box; }
+@media (max-width:700px) { .form { grid-template-columns:minmax(0,1fr); } .form input:not([type=checkbox]):not([type=radio]), .form select { width:100%; } .form label { margin-top:6px; } }
+.filters > div { min-width:0; max-width:100%; } .filters input, .filters select { max-width:100%; box-sizing:border-box; }
+@media (max-width:700px) { .filters > div { flex:1 1 100%; } .filters input[type=search], .filters input[type=text] { width:100%; } }
+.callout, .tagcallouts { overflow-wrap:anywhere; }

@@ -115,6 +115,7 @@ async function parse(r) {
 }
 
 import { mountThemePicker } from "/theme.js";
+import { icon } from "/icons.js";
 
 async function main() {
   mountThemePicker(document.getElementById("theme-slot"), h);
@@ -125,7 +126,7 @@ async function main() {
     const [id0, arg] = (location.hash.slice(1) || pages[0].id).split("/");
     const id = id0 === "people" ? "entities" : id0;                                 // the page was called People; old links still work
     const page = pages.find((p) => p.id === id) || pages[0];
-    nav.replaceChildren(...pages.filter((p) => p.nav !== false).map((p) => h("a", { href: "#" + p.id, "aria-current": p.id === page.id ? "page" : false }, p.title)));
+    nav.replaceChildren(...pages.filter((p) => p.nav !== false).map((p) => h("a", { href: "#" + p.id, "aria-current": p.id === page.id ? "page" : false, title: p.title }, icon(p.id, 16), h("span", { class: "navlabel" }, p.title))));
     root.replaceChildren(h("p", { class: "small" }, "Loading…"));
     try {
       const mod = await import(page.module);

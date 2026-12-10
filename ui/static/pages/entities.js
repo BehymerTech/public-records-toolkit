@@ -1,5 +1,6 @@
 // Entities page (route #entities): search people, businesses and addresses; open one for its facts grouped by field, with sources.
 import { h, qs, evLinks, pager, sortHead, commentsPanel } from "/app.js";
+import { icon, typeIcon } from "/icons.js";
 
 const FLAGS = { "": "Any", state_id: "Has an official ID", no_id: "Person without an ID", ambiguous: "Ambiguous-name bucket", dupes: "Possible duplicates (same name)" };
 const PAGE = 50;
@@ -162,7 +163,7 @@ export async function render(root, api, arg = "") {
       const box = h("input", { type: "checkbox", class: "pick", "aria-label": "Select " + r.name, checked: picked.has(r.id), disabled: r.type !== "Person" });
       box.addEventListener("change", () => { if (box.checked) picked.set(r.id, r.name); else picked.delete(r.id); panel.hidden = true; paintBar(); });
       return h("tr", {}, h("td", {}, box),
-        h("td", {}, r.photo ? h("img", { class: "thumb", src: "/api/photos/" + r.photo, alt: "", loading: "lazy" }) : "", h("a", { href: "#entities/" + r.id, title: r.raw_name && r.raw_name !== r.name ? "written as: " + r.raw_name : "" }, r.name),
+        h("td", {}, r.photo ? h("img", { class: "thumb", src: "/api/photos/" + r.photo, alt: "", loading: "lazy" }) : h("span", { class: "thumb ph", title: r.type }, typeIcon(r.type, 16)), h("a", { href: "#entities/" + r.id, title: r.raw_name && r.raw_name !== r.name ? "written as: " + r.raw_name : "" }, r.name),
           r.ambiguous ? h("span", { class: "badge new", title: "Same-name entities are not merged by guess" }, "ambiguous") : "",
           r.same_name > 1 ? h("span", { class: "badge pending", title: "Another entity has the same name" }, r.same_name + " same name") : ""),
         h("td", {}, r.type), h("td", {}, r.state_id || (r.type === "Person" ? h("span", { class: "guess" }, "name only") : "")), h("td", {}, r.birth || ""),
@@ -179,7 +180,7 @@ async function detail(root, api, id, all = false) {
   const d = await api.get(`/api/entities/${id}` + (all ? "?limit=5000" : ""));
   const e = d.entity;
   const main = (d.photos || [])[0];
-  root.replaceChildren(h("a", { class: "back", href: "#entities" }, "← Entities"), h("h2", {}, main ? h("img", { class: "avatar", src: "/api/photos/" + main.id, alt: "Photo of " + e.name, loading: "lazy" }) : "", e.name, " ", h("span", { class: "badge pending" }, e.type)),
+  root.replaceChildren(h("a", { class: "back", href: "#entities" }, "← Entities"), h("h2", {}, main ? h("img", { class: "avatar", src: "/api/photos/" + main.id, alt: "Photo of " + e.name, loading: "lazy" }) : h("span", { class: "avatar ph", title: e.type }, typeIcon(e.type, 30)), e.name, " ", h("span", { class: "badge pending" }, e.type)),
     h("p", { class: "small" }, h("a", { href: "#timeline/" + id }, "Plot on timeline"), " · ", h("a", { href: "#connections/@" + id }, "Show connections"), " · ", h("a", { href: "#share/" + id }, "Share")),
     e.description ? h("p", { class: "small" }, e.description) : "",
     tagsBlock(api, e, d.tags || [], () => detail(root, api, id, all)),
@@ -362,7 +363,7 @@ function tagsBlock(api, e, mine, refresh) {
 
 // Photos: a strip of thumbnails with caption, source, main and remove; add by choosing a file, dropping one here, or pasting an image.
 function photosBlock(api, e, list, refresh) {
-  const box = h("details", { class: "gap", open: list.length > 0 }, h("summary", {}, `Photos (${list.length})`));
+  const box = h("details", { class: "gap", open: list.length > 0 }, h("summary", {}, icon("photo", 16), ` Photos (${list.length})`));
   const msg = h("p", { class: "msg", role: "status" });
   const strip = h("div", { class: "photostrip" }, list.map((p) => {
     const cap = h("input", { size: 22, value: p.caption, placeholder: "caption", "aria-label": "Caption" }), src = h("input", { size: 22, value: p.source, placeholder: "where it came from", "aria-label": "Source of the photo" });

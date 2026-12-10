@@ -4,15 +4,40 @@ A daemon thread wakes every few minutes (PRT_SCHEDULE_CHECK_MINUTES, default 10)
 them one at a time. Only configs that set a schedule are touched; start the server with --no-scheduler to turn this off.
 """
 import os, threading, time
+from pathlib import Path
 
 from runner import schedule
+
+def refresh_tags_if_changed(case_dir, seen, log=print):
+    """Re-apply tag rules when config/tags.yaml has changed since the last check (cheap: it is skipped when the file is untouched).
+    Tags are also recomputed after every connector run and by the Refresh tags button; this just makes a saved edit take effect on its own."""
+    f = Path(case_dir) / "config" / "tags.yaml"
+    mtime = f.stat().st_mtime if f.exists() else None
+    if mtime == seen.get("tags"):
+        return
+    from datastore import store, tags
+    from runner.run import RUN_LOCK
+    with RUN_LOCK:
+        con = store.connect(Path(case_dir) / "datastore" / "case.db")
+        try:
+            done = tags.apply(con, tags.load_rules(case_dir))
+            con.commit()
+        finally:
+            con.close()
+    seen["tags"] = mtime
+    log(f"tags refreshed: {sum(v['entities'] for v in done['tags'].values())} assignments" + (f"; problems: {'; '.join(done['problems'])}" if done["problems"] else ""))
 
 def start(case_dir, connectors_dir, log=print):
     minutes = max(1, int(os.environ.get("PRT_SCHEDULE_CHECK_MINUTES", "10") or 10))
 
     def loop():
         time.sleep(30)                                  # let the server come up before the first check
+        seen = {}
         while True:
+            try:
+                refresh_tags_if_changed(case_dir, seen, log)
+            except Exception as e:
+                log(f"tag refresh error: {type(e).__name__}: {e}")
             try:
                 schedule.run_due(case_dir, connectors_dir, log=lambda m: log(f"scheduled run: {m}"))
             except Exception as e:                       # never let the thread die
