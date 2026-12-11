@@ -284,3 +284,4 @@ li.aicomment { border-left:3px solid var(--accent); padding-left:.6rem; backgrou
 .tile .n { font-size:1.6rem; font-weight:700; line-height:1.1; } .tile .l { font-size:.78rem; opacity:.8; } .tile:hover { border-color:var(--accent); } .tile.hot .n { color:var(--warn); }
 .bulkbar { display:flex; gap:.6rem; align-items:center; margin:.4rem 0; flex-wrap:wrap; } .badge.urg-critical { color:var(--err); } .badge.urg-high { color:var(--warn); } .badge.urg-medium { color:var(--accent); } .badge.urg-low { color:inherit; opacity:.7; }
 .badge.on_hold { color:var(--muted); }
+.commentbox { width:100%; box-sizing:border-box; min-height:7rem; resize:vertical; } .inlinecomments { margin-top:.5rem; } .inlinecomments .comments h2 { font-size:.95rem; margin:.2rem 0; }
