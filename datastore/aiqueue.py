@@ -160,11 +160,16 @@ def claim(con, limit=5):
         con.execute("UPDATE actions SET ai_state='working', ai_at=? WHERE id=?", (now(), r[0]))
     return out
 
-def submit(con, action_id, result_md, failed=False):
-    """Store an AI write-up for a person to review. Never changes status. Returns False when the action is unknown or was not being worked."""
+def submit(con, action_id, result_md, failed=False, proposals=None, cfg=None):
+    """Store an AI write-up for a person to review. Never changes status. Returns False when the action is unknown or was not being worked.
+    `proposals` (facts and links the AI backs with an exact quote) go through datastore/enrich.py: the verified high-confidence ones are recorded at once and can be
+    undone, the rest wait for a person."""
     state = "failed" if failed else "done"
     cur = con.execute("UPDATE actions SET ai_state=?, ai_result=?, ai_at=?, review_state=?, updated=? WHERE id=? AND ai_state='working'",
                       (state, str(result_md)[:20000], now(), "needed", store.today(), action_id))
+    if cur.rowcount == 1 and proposals and not failed:
+        from . import enrich
+        enrich.process(con, action_id, proposals, cfg)
     return cur.rowcount == 1
 
 def review(con, action_id, accepted, actor="", comment="", then=""):
@@ -188,7 +193,11 @@ def review(con, action_id, accepted, actor="", comment="", then=""):
         con.execute("UPDATE actions SET review_state='rejected', ai_class='human', ai_class_basis='manual', ai_state='', updated=? WHERE id=?", (store.today(), action_id))
         if comment.strip():
             con.execute("INSERT INTO comments(id,target_type,target_id,body,author,created,kind) VALUES (?,?,?,?,?,?,?)", (store.new_id(), "action", action_id, comment.strip()[:8000], actor, store.today(), "human"))
-        triage.log(con, action_id, "Rejected the AI result; now a human task", actor)
+        from . import enrich
+        undone = [r[0] for r in con.execute("SELECT id FROM ai_enrichments WHERE action_id=? AND status='applied' AND decided_by='ai'", (action_id,)).fetchall()]
+        for i in undone:
+            enrich.undo(con, i, actor)
+        triage.log(con, action_id, "Rejected the AI result; now a human task" + (f" ({len(undone)} automatic change{'s' if len(undone) != 1 else ''} undone)" if undone else ""), actor)
     return "accepted" if accepted else "rejected"
 
 def owner(a):

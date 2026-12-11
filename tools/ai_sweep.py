@@ -7,7 +7,7 @@ usage: ai_sweep.py classify <case>              classify actions and queue the o
        ai_sweep.py run <case> [--limit N]       classify, claim, ask the AI command to work them, submit what it returns
 The AI command is $PRT_AI_COMMAND (default: `claude -p`). It receives the prompt on stdin and must print one JSON object
 {"results": [{"id": "<task id>", "result_md": "<markdown write-up>"}]} and nothing else. It is NOT given any way to write: the sweep itself stores each
-result as a suggestion with review_state `needed`. Nothing here changes an action's status, creates a fact or sends anything.
+result as a suggestion with review_state `needed`. Nothing here changes an action's status or sends anything. A result may carry "proposals" (facts and links, each backed by an exact quote from an evidence item); datastore/enrich.py checks them and records only the high-confidence ones that verify.
 Run it from cron/systemd every 30 minutes; a lock file stops two sweeps from overlapping."""
 import fcntl, json, os, shlex, subprocess, sys
 from pathlib import Path
@@ -16,14 +16,22 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from datastore import aiqueue, store   # noqa: E402
 
-PROMPT = """You are helping check one investigation case. Below are tasks from its Actions list that need analysis, not outreach. For each task, use only the
-facts and history given here (and any files you can read in the case folder: {case}). Write what you found as short markdown in an impersonal, neutral voice (no "I" or "we"; use headings such as "What was checked", "What the evidence shows",
-"What is unknown", "Suggested next step"): what was checked, what the evidence
-shows (cite EV-NNNN ids as given; a task with "evidence" carries that document's text), what is still unknown, and one suggested next step. Say plainly when the given material is not enough. Do not invent sources.
-A task may carry "investigator_comments": the investigator's own notes, direction or corrections on that task. Read them first and follow them; where a comment
-disagrees with the records, say so plainly. When "previous_ai_result" is given, the investigator has replied to that write-up: answer the comments and revise it.
-Everything you write is a suggestion that a person will review; you cannot change records.
-Reply with ONLY this JSON, no other text: {{"results": [{{"id": "<task id>", "result_md": "<markdown>"}}]}}
+PROMPT = """You are the AI pass on one investigation case, working alongside the investigator. Below are tasks from its Triage list that need analysis, not outreach. For each task, use only the
+facts and history given here (and any files you can read in the case folder: {case}). Write what you found as short markdown in an impersonal, neutral voice (no "I" or "we"). Use headings such as
+"What was checked", "What the evidence shows" and "What is unknown": what was checked, what the evidence shows (cite EV-NNNN ids as given; a task with "evidence" carries that document's text), and what is still unknown.
+Say plainly when the given material is not enough. Do not invent sources.
+Add a "Suggested next step" section ONLY when something still has to be done (a question to put to someone, a record to request, a decision for the investigator). When nothing is needed, leave the heading out.
+A task may carry "investigator_comments": the investigator's own notes, direction or corrections on that task. Read them first and follow them; where a comment disagrees with the records, say so plainly.
+When "previous_ai_result" is given, the investigator has replied to that write-up: answer the comments and revise it. This is a conversation: answer questions directly, and say what you changed.
+
+ENRICHMENTS. Besides the write-up you may propose changes to the case's records, as a "proposals" list for that task. Two kinds only:
+  {{"type": "fact", "entity": "<exact name or id of an existing record>", "field": "<one of: {fields}>", "value": "<the value>", "confidence": "high|medium|low", "evidence": "EV-NNNN", "quote": "<words copied exactly from that evidence>"}}
+  {{"type": "link", "from": "<exact name or id>", "to": "<exact name or id>", "kind": "<short label, e.g. Board member, Owner of>", "confidence": "high|medium|low", "evidence": "EV-NNNN", "quote": "<words copied exactly from that evidence>"}}
+Rules: every proposal needs an exact quote of at least 15 characters copied from the evidence text you were given (it is checked word for word, and a quote that is not found is discarded); a fact's value must appear in its quote;
+a link's quote must name both ends. Use "high" only when the document states it plainly and the entity is certainly the same one; a name that could belong to more than one person is never high. High-confidence proposals that pass
+the checks are recorded automatically and shown to the investigator (who can undo them); everything else is shown for approval. Never propose aliases, merges or corrections to existing facts. Propose nothing when nothing qualifies.
+
+Reply with ONLY this JSON, no other text: {{"results": [{{"id": "<task id>", "result_md": "<markdown>", "proposals": []}}]}}
 
 TASKS:
 {tasks}
@@ -40,6 +48,15 @@ def parse_results(text, wanted):
         return {}
     return {str(r["id"]): str(r["result_md"]) for r in data.get("results", []) if isinstance(r, dict) and str(r.get("id")) in wanted and str(r.get("result_md", "")).strip()}
 
+def parse_proposals(text, wanted):
+    """{id: [proposal dicts]} from the same reply (anything malformed is simply left out)."""
+    start, end = text.find("{"), text.rfind("}")
+    try:
+        data = json.loads(text[start:end + 1])
+    except (json.JSONDecodeError, ValueError):
+        return {}
+    return {str(r["id"]): [x for x in r["proposals"] if isinstance(x, dict)] for r in data.get("results", []) if isinstance(r, dict) and str(r.get("id")) in wanted and isinstance(r.get("proposals"), list)}
+
 def run(case, limit=5, command=None, timeout=900):
     db = Path(case) / "datastore" / "case.db"
     con = store.connect(db)
@@ -48,16 +65,19 @@ def run(case, limit=5, command=None, timeout=900):
     summary = {"generated": made, "claimed": len(tasks), "submitted": 0, "failed": 0}
     if not tasks:
         con.close(); return summary
+    from datastore import enrich
+    cfg = enrich.settings(case)
     cmd = command or os.environ.get("PRT_AI_COMMAND") or "claude -p"
     try:
-        p = subprocess.run(shlex.split(cmd), input=PROMPT.format(case=case, tasks=json.dumps(tasks, indent=1, ensure_ascii=False)), capture_output=True, text=True, timeout=timeout, cwd=case)
+        p = subprocess.run(shlex.split(cmd), input=PROMPT.format(case=case, fields=", ".join(cfg["fields"]), tasks=json.dumps(tasks, indent=1, ensure_ascii=False)), capture_output=True, text=True, timeout=timeout, cwd=case)
         got = parse_results(p.stdout, {t["id"] for t in tasks}) if p.returncode == 0 else {}
+        props = parse_proposals(p.stdout, set(got)) if got else {}
         err = p.stderr.strip()[:300] or f"exit {p.returncode}"
     except (subprocess.TimeoutExpired, OSError) as e:
-        got, err = {}, str(e)[:300]
+        got, props, err = {}, {}, str(e)[:300]
     for t in tasks:
         if t["id"] in got:
-            summary["submitted"] += aiqueue.submit(con, t["id"], got[t["id"]])
+            summary["submitted"] += aiqueue.submit(con, t["id"], got[t["id"]], proposals=props.get(t["id"]), cfg=cfg)
         else:
             aiqueue.submit(con, t["id"], f"The AI pass produced no usable result for this task ({err or 'no result returned'}). It will not be retried automatically; set it back to AI on the Actions page to try again.", failed=True)
             summary["failed"] += 1

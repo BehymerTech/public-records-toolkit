@@ -73,7 +73,7 @@ export async function render(root, api, arg = "") {
       h("label", { class: "check", for: "f-attn" }, attn, "only what needs attention")),
     h("div", { class: "bulkbar" }, h("label", { class: "check" }, pickAll, "all"), bulkSel, bulkGo, bulkMsg),
     h("div", { class: "tablewrap" }, h("table", {},
-      sortHead([{ label: "Ref", key: "ref" }, { label: "Kind", key: "kind" }, { label: "Title", key: "title" }, { label: "To", key: "to" }, { label: "Sent", key: "sent" }, { label: "Due", key: "due" }, { label: "Evidence", key: "evidence" }, { label: "Status", key: "status" }, { label: "Comments" }], f, () => load()), body)));
+      sortHead([{ label: "Ref", key: "ref" }, { label: "Kind", key: "kind" }, { label: "Title", key: "title" }, { label: "To", key: "to" }, { label: "Sent", key: "sent" }, { label: "Due", key: "due" }, { label: "Evidence", key: "evidence" }, { label: "Status", key: "status" }], f, () => load()), body)));
 
   function pick(a) {
     const c = h("input", { type: "checkbox", class: "pick", "aria-label": "Tick " + a.ref, checked: picked.has(a.id) });
@@ -99,8 +99,7 @@ export async function render(root, api, arg = "") {
       h("td", {}, a.due_date || ""),
       h("td", {}, evLinks(a.source_evidence)),
       h("td", {}, h("span", { class: "badge " + a.status }, SLABEL(a.status)), " ", sel, note,
-        h("div", { class: "small" }, "Phase: " + a.phase), a.attention.map((r) => h("div", { class: "warnflag small" }, r))),
-      h("td", {}, h("a", { href: "#triage/" + a.id, title: "Open the task, its history and tracking" }, (counts[a.id] || 0) + " comment" + ((counts[a.id] || 0) === 1 ? "" : "s"))));
+        h("div", { class: "small" }, "Phase: " + a.phase), a.attention.map((r) => h("div", { class: "warnflag small" }, r))));
   }
 
   // Whose turn it is, and the button that passes the task on: to the AI pass (with every comment so far) or back to the investigator.
@@ -125,6 +124,15 @@ export async function render(root, api, arg = "") {
     const flip = h("button", { class: "link", type: "button", title: "Choose who works this first" }, a.ai_class === "ai" ? "make it a human task" : "send it to the AI pass");
     flip.addEventListener("click", async () => { try { await api.put(`/api/actions/${a.id}/ai-class`, { class: a.ai_class === "ai" ? "human" : "ai" }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } });
     box.append(h("span", { class: "badge " + (a.review_state === "needed" ? "new" : "") }, "AI pass"), " " + state + " · ", flip);
+    const ch = a.changes || [];
+    if (ch.length) {
+      const act = (id, action) => async () => { try { await api.put("/api/enrichments/" + id, { action }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } };
+      const btn = (t, fn, cls = "secondary") => { const b = h("button", { type: "button", class: cls }, t); b.addEventListener("click", fn); return b; };
+      box.append(h("div", { class: "aichanges" }, h("strong", {}, "Changes by the AI pass"), h("ul", {}, ch.map((c) => h("li", { class: "chg-" + c.status },
+        h("span", { class: "badge " + (c.status === "applied" ? "complete" : c.status === "proposed" ? "new" : "") }, c.status === "applied" ? "recorded" : c.status === "proposed" ? "needs approval" : c.status), " ", c.summary,
+        h("div", { class: "small" }, `${c.confidence} confidence · `, c.evidence ? h("a", { href: "#evidence/" + c.evidence }, c.evidence) : "", ` · “${c.quote}”`, c.reason && c.status !== "applied" ? " · " + c.reason : "", c.status === "applied" && c.decided_by === "ai" ? " · recorded automatically" : ""),
+        c.status === "applied" ? btn("Undo", act(c.id, "undo")) : c.status === "proposed" && c.evidence && c.quote ? h("span", {}, btn("Apply", act(c.id, "apply"), "primary"), " ", btn("Dismiss", act(c.id, "dismiss"))) : "")))));
+    }
     if (a.ai_result) {
       const dec = (accepted) => async () => { try { await api.put(`/api/actions/${a.id}/review`, { accepted }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } };
       const yes = h("button", { class: "primary", type: "button" }, "Accept"), no = h("button", { class: "secondary", type: "button" }, "Reject"), more = h("button", { class: "secondary", type: "button" }, "Accept with comment…");
@@ -157,7 +165,7 @@ export async function render(root, api, arg = "") {
     b.addEventListener("click", () => {
       const tr = b.closest("tr"), next = tr.nextElementSibling;
       if (next && next.classList.contains("commentrow")) { next.remove(); b.setAttribute("aria-expanded", "false"); return; }
-      const row = h("tr", { class: "commentrow" }, h("td", { colspan: 9 }, commentsPanel(api, "action", a.id)));
+      const row = h("tr", { class: "commentrow" }, h("td", { colspan: 8 }, commentsPanel(api, "action", a.id)));
       tr.after(row); b.setAttribute("aria-expanded", "true");
     });
     return b;
@@ -165,14 +173,13 @@ export async function render(root, api, arg = "") {
 
   async function load(redraw = true) {
     const d = await api.get("/api/actions" + qs(f));
-    if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 9, class: "empty" }, "No datastore in this case yet. Build one with: python3 -m datastore.ingest <case folder>"))); summary.textContent = ""; return; }
+    if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 8, class: "empty" }, "No datastore in this case yet. Build one with: python3 -m datastore.ingest <case folder>"))); summary.textContent = ""; return; }
     const c = d.counts;
     summary.textContent = `${STATUSES.map((s) => `${c[s] || 0} ${SLABEL(s)}`).join(" · ")} (all actions) · ${d.attention_count} need attention · AI pass: ${d.ai.queued} queued, ${d.ai.to_review} to review. Showing ${d.rows.length}.`;
     tiles.replaceChildren(tile("mine to do", d.tiles.mine, { owner: "you", assignee: "me" }), tile("AI results to review", d.tiles.review, { ai: "review" }, d.tiles.review ? "hot" : ""),
       tile("with the AI pass", d.owners.ai, { owner: "ai" }), tile("with an agency", d.owners.agency, { owner: "agency" }), tile("critical", d.tiles.critical, { urgency: "critical" }, d.tiles.critical ? "hot" : ""), tile("high", d.tiles.high, { urgency: "high" }));
-    counts = await api.get("/api/comments/counts?type=action");
     shownRows = 0;
-    if (redraw) body.replaceChildren(...(d.rows.length ? d.rows.map(row) : [h("tr", {}, h("td", { colspan: 9, class: "empty" }, "No actions match these filters."))]));
+    if (redraw) body.replaceChildren(...(d.rows.length ? d.rows.map(row) : [h("tr", {}, h("td", { colspan: 8, class: "empty" }, "No actions match these filters."))]));
   }
   await loadSaved();
   await load();

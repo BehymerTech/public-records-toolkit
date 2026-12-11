@@ -1,7 +1,7 @@
 """API for the Actions page: list with lifecycle (due, age, who moves next), one action with its events, edit lifecycle
 fields, record an event, confirm a status (marks it manual)."""
 import datetime
-from datastore import actions as actions_mod, aiqueue, lifecycle, store, triage
+from datastore import actions as actions_mod, aiqueue, enrich, lifecycle, store, triage
 from . import _db
 from .. import who
 
@@ -66,6 +66,9 @@ def register(routes, ctx):
             rows = _decorate(con, [dict(r) for r in con.execute(sql, args)])
             if q.get("attention") == "1":
                 rows = [r for r in rows if r["attention"]]
+            ch = enrich.for_actions(con, [r["id"] for r in rows])
+            for r in rows:
+                r["changes"] = ch.get(r["id"], [])
             if q.get("owner"):
                 rows = [r for r in rows if r["owner"] == q["owner"]]
             if q.get("assignee"):                                    # a username, or "me" for the signed-in person, or "none"
@@ -313,6 +316,24 @@ def register(routes, ctx):
         finally:
             con.close()
 
+    def change(ctx, m, body, q=None):
+        """A person's decision on a change the AI pass proposed or made: apply (a proposed one), dismiss (a proposed one) or undo (an applied one)."""
+        act = (body or {}).get("action")
+        if act not in ("apply", "dismiss", "undo"):
+            return 400, {"error": "action must be apply, dismiss or undo"}
+        con = _db.rw(ctx)
+        try:
+            if act == "apply":
+                ok, why = enrich.apply(con, m.group(1), who.name())
+                if not ok:
+                    return 400, {"error": why}
+            elif not (enrich.dismiss if act == "dismiss" else enrich.undo)(con, m.group(1), who.name()):
+                return 400, {"error": "nothing to " + act}
+            con.commit()
+            return 200, {"id": m.group(1), "action": act}
+        finally:
+            con.close()
+
     def review_ai(ctx, m, body, q=None):
         acc = (body or {}).get("accepted")
         if not isinstance(acc, bool):
@@ -342,6 +363,7 @@ def register(routes, ctx):
     routes.add("PUT", rf"/api/actions/{ID}/ai-class", set_ai_class)
     routes.add("PUT", rf"/api/actions/{ID}/hand-off", hand_off)
     routes.add("PUT", rf"/api/actions/{ID}/assign", assign)
+    routes.add("PUT", rf"/api/enrichments/{ID}", change)
     routes.add("PUT", rf"/api/actions/{ID}/priority", priority)
     routes.add("POST", r"/api/actions/bulk", bulk)
     routes.add("GET", r"/api/triage/filters", filters_list)

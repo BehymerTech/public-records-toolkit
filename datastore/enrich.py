@@ -1,0 +1,175 @@
+"""Changes the AI pass proposes while it works a task: a fact on an entity, or a link between two entities. Standard library only.
+
+The rule that makes this safe: the AI never writes to the case. It names an entity, an evidence item and the EXACT words from that evidence that support the
+change; this module checks all of it, and only then records anything.
+  applied automatically  only when ALL hold: the AI stated high confidence; the setting allows it (config/ai.yaml, auto_apply: high, the default; "off" keeps everything for review);
+                         the entity (or both entities of a link) resolve to exactly one existing record; the evidence item exists; the quote (15+ characters) appears word for word in that
+                         evidence's text; the quote contains the fact's value (or the names of the linked entities); the field is on the allowed list; nothing identical is already recorded.
+  proposed               any other change that is well formed: kept with the reason it was not applied, for a person to apply or dismiss.
+  refused                malformed or unverifiable (quote not found, unknown evidence, unknown field): kept as proposed with the reason, never applied.
+Aliases and merges are never proposed this way (they change who someone is). Links made here are always `unverified`: only a person confirms a link.
+Everything applied is attributed to the AI pass, written to the task's history, and can be undone."""
+import json, re
+from . import store, triage
+
+ALLOWED_FIELDS = ("role", "title", "affiliation", "business_interest", "family_member", "email", "phone", "website", "address_on_filing", "employer", "education", "mention")
+MIN_QUOTE = 15
+CONFIDENCE = ("high", "medium", "low")
+
+def squash(s):
+    return re.sub(r"[\s ]+", " ", re.sub(r"[‘’“”\"'`]", "", str(s or ""))).strip().lower()
+
+def settings(case_dir):
+    """config/ai.yaml: auto_apply (high | off) and fields (the allowed fact fields)."""
+    from pathlib import Path
+    cfg = {}
+    p = Path(case_dir) / "config" / "ai.yaml"
+    if p.exists():
+        import yaml
+        cfg = yaml.safe_load(p.read_text()) or {}
+    mode = str(cfg.get("auto_apply", "high")).lower()
+    return {"auto_apply": mode if mode in ("high", "off") else "high", "fields": tuple(cfg.get("fields") or ALLOWED_FIELDS)}
+
+def evidence_text(con, ev):
+    parts = [r[0] for r in con.execute("SELECT text_md FROM evidence_files WHERE ev_id=? AND text_md IS NOT NULL AND text_md!=''", (ev,))]
+    r = con.execute("SELECT title, content_md FROM evidence WHERE ev_id=?", (ev,)).fetchone()
+    if r is None:
+        return None
+    return squash("\n".join(parts + [r[0] or "", r[1] or ""]))
+
+def resolve(con, ref):
+    """(entity_id, '') for one exact match by id or name, else ('', reason)."""
+    ref = str(ref or "").strip()
+    if not ref:
+        return "", "no entity named"
+    if con.execute("SELECT 1 FROM entities WHERE id=?", (ref,)).fetchone():
+        return ref, ""
+    ids = set(store.persons_named(con, ref)) | {r[0] for r in con.execute("SELECT id FROM entities WHERE name=?", (store.norm(ref),))}
+    if len(ids) == 1:
+        return ids.pop(), ""
+    return "", f"{'several records are named' if ids else 'no record is named'} {ref!r}"
+
+def _name(con, eid):
+    return con.execute("SELECT name FROM entities WHERE id=?", (eid,)).fetchone()[0]
+
+def _fact_exists(con, eid, field, value):
+    return con.execute("SELECT 1 FROM facts WHERE entity_id=? AND field=? AND lower(value)=lower(?)", (eid, field, store.norm(value))).fetchone() is not None
+
+def _link_exists(con, a, b, kind):
+    return con.execute("SELECT 1 FROM links WHERE ((a_entity_id=? AND b_entity_id=?) OR (a_entity_id=? AND b_entity_id=?)) AND lower(kind)=lower(?)", (a, b, b, a, kind)).fetchone() is not None
+
+def process(con, action_id, proposals, cfg=None, actor="ai"):
+    """Check every proposal from one AI write-up; apply the verified high-confidence ones when allowed. Returns counts {applied, proposed, skipped}."""
+    cfg = cfg or {"auto_apply": "high", "fields": ALLOWED_FIELDS}
+    out = {"applied": 0, "proposed": 0, "skipped": 0}
+    ref = (con.execute("SELECT ref FROM actions WHERE id=?", (action_id,)).fetchone() or ["?"])[0]
+    for p in (proposals or [])[:20]:
+        if not isinstance(p, dict) or p.get("type") not in ("fact", "link"):
+            out["skipped"] += 1; continue
+        conf = str(p.get("confidence", "low")).lower()
+        conf = conf if conf in CONFIDENCE else "low"
+        ev, quote = str(p.get("evidence", "")).strip().upper(), str(p.get("quote", "")).strip()
+        problems, payload, summary = [], {}, ""
+        text = evidence_text(con, ev) if re.fullmatch(r"EV-\d{4}", ev) else None
+        if text is None:
+            problems.append("the evidence item does not exist")
+        elif len(quote) < MIN_QUOTE:
+            problems.append("no supporting quote given")
+        elif squash(quote) not in text:
+            problems.append("the quote does not appear word for word in that evidence")
+        if p["type"] == "fact":
+            eid, why = resolve(con, p.get("entity"))
+            field, value = str(p.get("field", "")).strip().lower(), store.norm(str(p.get("value", "")))
+            if why: problems.append(why)
+            if field not in cfg["fields"]: problems.append(f"{field or 'this field'} is not a field the AI pass may add")
+            if not value: problems.append("no value given")
+            if eid and field and value and _fact_exists(con, eid, field, value):
+                out["skipped"] += 1; continue
+            if eid and value and squash(value) not in squash(quote):
+                problems.append("the value is not in the quote")
+            payload = {"entity": eid, "field": field, "value": value, "date": str(p.get("date") or "")[:10]}
+            summary = f"Add to {_name(con, eid) if eid else p.get('entity')}: {field} = {value}"
+        else:
+            a, wa = resolve(con, p.get("from")); b, wb = resolve(con, p.get("to"))
+            kind = store.norm(str(p.get("kind", "")))[:80]
+            for w in (wa, wb):
+                if w: problems.append(w)
+            if a and a == b: problems.append("both ends are the same record")
+            if not kind: problems.append("no link label given")
+            if a and b and kind and _link_exists(con, a, b, kind):
+                out["skipped"] += 1; continue
+            if a and b:
+                for e in (a, b):
+                    n = squash(_name(con, e))
+                    if n and n not in squash(quote) and n.split()[-1] not in squash(quote):
+                        problems.append(f"{_name(con, e)} is not named in the quote")
+            payload = {"a": a, "b": b, "kind": kind}
+            summary = f"Link {_name(con, a) if a else p.get('from')} and {_name(con, b) if b else p.get('to')}: {kind}"
+        eid_ = store.new_id()
+        auto = not problems and conf == "high" and cfg["auto_apply"] == "high"
+        reason = "; ".join(problems) if problems else ("" if auto else ("automatic changes are off" if conf == "high" else f"stated {conf} confidence"))
+        con.execute("INSERT INTO ai_enrichments(id,action_id,kind,payload,summary,confidence,evidence,quote,status,reason,created) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    (eid_, action_id, p["type"], json.dumps(payload), summary[:300], conf, ev if text is not None else ev[:20], quote[:600], "proposed", reason, store.today()))
+        if auto:
+            apply(con, eid_, actor, auto=True)
+            out["applied"] += 1
+        else:
+            out["proposed"] += 1
+    return out
+
+def apply(con, enrich_id, actor="", auto=False):
+    """Record a proposed change (after checking it again). Returns (True, '') or (False, why)."""
+    r = con.execute("SELECT action_id, kind, payload, summary, evidence, quote, status FROM ai_enrichments WHERE id=?", (enrich_id,)).fetchone()
+    if r is None:
+        return False, "no such change"
+    action_id, kind, payload, summary, ev, quote, status = r
+    if status != "proposed":
+        return False, f"it is already {status}"
+    p = json.loads(payload)
+    ref = (con.execute("SELECT ref FROM actions WHERE id=?", (action_id,)).fetchone() or ["?"])[0]
+    note = f"Added by the AI pass on task {ref}: “{quote[:200]}”"
+    if kind == "fact":
+        if not p.get("entity") or not p.get("field") or not p.get("value"):
+            return False, "it is not complete enough to record"
+        store.add_fact(con, p["entity"], p["field"], p["value"], note=note, date=p.get("date") or None, evidence=ev, tier="", match_basis="ai-verified-quote", loaded_from="ai-pass")
+        row = con.execute("SELECT id FROM facts WHERE entity_id=? AND field=? AND value=? AND loaded_from='ai-pass' ORDER BY rowid DESC LIMIT 1", (p["entity"], p["field"], p["value"])).fetchone()
+        new_id = row[0] if row else ""
+    else:
+        if not p.get("a") or not p.get("b"):
+            return False, "it is not complete enough to record"
+        new_id = store.new_id()
+        con.execute("INSERT INTO links(id,a_entity_id,b_entity_id,kind,status,basis,source_evidence,note,created) VALUES (?,?,?,?,?,?,?,?,?)",
+                    (new_id, p["a"], p["b"], p["kind"], "unverified", f"“{quote[:300]}” ({ev})", ev, "Added by the AI pass; not yet confirmed by a person", store.today()))
+    con.execute("UPDATE ai_enrichments SET status='applied', applied_id=?, decided_by=?, reason=? WHERE id=?", (new_id, "ai" if auto else actor, "applied automatically: high confidence, quote verified in the evidence" if auto else "applied by a person", enrich_id))
+    triage.log(con, action_id, ("Applied automatically: " if auto else "Applied: ") + summary, "ai" if auto else actor)
+    return True, ""
+
+def undo(con, enrich_id, actor=""):
+    r = con.execute("SELECT action_id, kind, summary, status, applied_id FROM ai_enrichments WHERE id=?", (enrich_id,)).fetchone()
+    if r is None or r[3] != "applied":
+        return False
+    if r[1] == "fact":
+        con.execute("DELETE FROM facts WHERE id=?", (r[4],))
+    else:
+        con.execute("DELETE FROM links WHERE id=?", (r[4],))
+    con.execute("UPDATE ai_enrichments SET status='undone', decided_by=? WHERE id=?", (actor, enrich_id))
+    triage.log(con, r[0], "Undone: " + r[2], actor)
+    return True
+
+def dismiss(con, enrich_id, actor=""):
+    r = con.execute("SELECT action_id, summary, status FROM ai_enrichments WHERE id=?", (enrich_id,)).fetchone()
+    if r is None or r[2] != "proposed":
+        return False
+    con.execute("UPDATE ai_enrichments SET status='dismissed', decided_by=? WHERE id=?", (actor, enrich_id))
+    triage.log(con, r[0], "Dismissed: " + r[1], actor)
+    return True
+
+def for_actions(con, ids):
+    """{action_id: [change dicts]} for the Triage list."""
+    if not ids:
+        return {}
+    out = {}
+    q = ",".join("?" * len(ids))
+    for r in con.execute(f"SELECT id,action_id,kind,summary,confidence,evidence,quote,status,reason,decided_by FROM ai_enrichments WHERE action_id IN ({q}) ORDER BY created, rowid", list(ids)):
+        out.setdefault(r[1], []).append(dict(zip(("id", "action_id", "kind", "summary", "confidence", "evidence", "quote", "status", "reason", "decided_by"), r)))
+    return out

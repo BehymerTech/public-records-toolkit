@@ -1,0 +1,87 @@
+import json, sys, unittest
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "tools"))
+from datastore import aiqueue, enrich, store
+import ai_sweep
+
+TEXT = "Jocelyn Rhynard, Board Member, Dayton City SD. Business: Jocelyn Rhynard LLC (owner). Spouse: Matthew Rhynard."
+
+class Enrich(unittest.TestCase):
+    def setUp(self):
+        self.con = store.connect(":memory:")
+        c = self.con
+        c.execute("INSERT INTO evidence(ev_id,title,folder,content_md) VALUES ('EV-0324','Disclosure','x','')")
+        c.execute("INSERT INTO evidence_files(id,ev_id,path,role,text_md) VALUES ('f1','EV-0324','text/p1.txt','text',?)", (TEXT,))
+        self.j = store.person(c, "Jocelyn Rhynard")[0]; self.m = store.person(c, "Matthew Rhynard")[0]
+        self.llc = store.named(c, "Business", "Jocelyn Rhynard LLC")
+        self.a = aiqueue.add_task(c, "Review the disclosure")
+        c.execute("UPDATE actions SET ai_state='working' WHERE id=?", (self.a,))
+
+    def fact(self, **kw):
+        return {"type": "fact", "entity": "Jocelyn Rhynard", "field": "business_interest", "value": "Jocelyn Rhynard LLC", "confidence": "high", "evidence": "EV-0324", "quote": "Business: Jocelyn Rhynard LLC (owner)", **kw}
+
+    def status(self):
+        return [(r[0], r[1]) for r in self.con.execute("SELECT kind,status FROM ai_enrichments ORDER BY rowid")]
+
+    def test_verified_high_confidence_fact_is_recorded_and_can_be_undone(self):
+        out = enrich.process(self.con, self.a, [self.fact()])
+        self.assertEqual(out["applied"], 1)
+        row = self.con.execute("SELECT value, source_evidence, loaded_from, match_basis, note FROM facts WHERE entity_id=? AND field='business_interest'", (self.j,)).fetchone()
+        self.assertEqual(row[:4], ("Jocelyn Rhynard LLC", "EV-0324", "ai-pass", "ai-verified-quote")); self.assertIn("Business: Jocelyn Rhynard LLC", row[4])
+        self.assertIn(("Applied automatically: Add to Jocelyn Rhynard: business_interest = Jocelyn Rhynard LLC", "ai"), self.con.execute("SELECT summary, actor FROM action_events WHERE action_id=?", (self.a,)).fetchall())
+        self.assertEqual(enrich.process(self.con, self.a, [self.fact()])["skipped"], 1)                                   # already recorded: not added twice
+        eid = self.con.execute("SELECT id FROM ai_enrichments").fetchone()[0]
+        self.assertTrue(enrich.undo(self.con, eid, "joe")); self.assertIsNone(self.con.execute("SELECT 1 FROM facts WHERE field='business_interest'").fetchone())
+        self.assertEqual(self.status(), [("fact", "undone")])
+
+    def test_what_is_not_verified_is_only_proposed_and_never_applied(self):
+        cases = [self.fact(quote="Business: Some Other Company (owner)"),              # quote not in the evidence
+                 self.fact(evidence="EV-9999"),                                        # no such evidence
+                 self.fact(confidence="medium"),                                       # not stated high
+                 self.fact(field="alias"),                                             # not an allowed field
+                 self.fact(value="Jocelyn Rhynard Holdings"),                          # value not in the quote
+                 self.fact(entity="Nobody Atall"),                                     # no such record
+                 self.fact(quote="short")]                                             # no real quote
+        out = enrich.process(self.con, self.a, cases)
+        self.assertEqual((out["applied"], out["proposed"]), (0, 7))
+        self.assertIsNone(self.con.execute("SELECT 1 FROM facts WHERE loaded_from='ai-pass'").fetchone())
+        reasons = [r[0] for r in self.con.execute("SELECT reason FROM ai_enrichments ORDER BY rowid")]
+        self.assertIn("word for word", reasons[0]); self.assertIn("does not exist", reasons[1]); self.assertIn("medium confidence", reasons[2])
+        self.assertIn("not a field", reasons[3]); self.assertIn("not in the quote", reasons[4])
+
+    def test_ambiguous_name_is_never_applied(self):
+        self.con.execute("INSERT INTO entities(id,type,name,raw_name,name_key) SELECT 'dup','Person',name,name,name_key FROM entities WHERE id=?", (self.j,))
+        out = enrich.process(self.con, self.a, [self.fact()])
+        self.assertEqual(out["applied"], 0)
+
+    def test_link_needs_both_ends_named_in_the_quote_and_is_unverified(self):
+        link = {"type": "link", "from": "Matthew Rhynard", "to": "Jocelyn Rhynard", "kind": "Spouse of", "confidence": "high", "evidence": "EV-0324", "quote": "Spouse: Matthew Rhynard."}
+        self.assertEqual(enrich.process(self.con, self.a, [link])["applied"], 1)             # one end by name, the other by the shared surname in the quote
+        self.assertEqual(self.con.execute("SELECT status, source_evidence FROM links").fetchone(), ("unverified", "EV-0324"))        # never confirmed by the AI
+        eid = self.con.execute("SELECT id FROM ai_enrichments").fetchone()[0]
+        self.assertTrue(enrich.undo(self.con, eid, "joe")); self.assertEqual(self.con.execute("SELECT COUNT(*) FROM links").fetchone()[0], 0)
+        elsewhere = dict(link, to="Jocelyn Rhynard LLC", kind="Owner of", quote="Spouse: Matthew Rhynard.")
+        self.assertEqual(enrich.process(self.con, self.a, [elsewhere])["applied"], 0)       # the quote does not name the LLC
+
+    def test_off_setting_keeps_everything_for_review_and_people_can_apply(self):
+        out = enrich.process(self.con, self.a, [self.fact()], {"auto_apply": "off", "fields": enrich.ALLOWED_FIELDS})
+        self.assertEqual((out["applied"], out["proposed"]), (0, 1))
+        eid = self.con.execute("SELECT id FROM ai_enrichments").fetchone()[0]
+        self.assertEqual(enrich.apply(self.con, eid, "joe"), (True, "")); self.assertEqual(enrich.apply(self.con, eid, "joe")[0], False)
+        self.assertEqual(self.con.execute("SELECT decided_by FROM ai_enrichments").fetchone()[0], "joe")
+
+    def test_rejecting_the_write_up_undoes_the_automatic_changes(self):
+        aiqueue.submit(self.con, self.a, "Found the LLC.", proposals=[self.fact()])
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM facts WHERE loaded_from='ai-pass'").fetchone()[0], 1)
+        aiqueue.review(self.con, self.a, False, "joe")
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM facts WHERE loaded_from='ai-pass'").fetchone()[0], 0)
+        self.assertEqual(self.status(), [("fact", "undone")])
+
+    def test_sweep_parses_proposals(self):
+        reply = 'x {"results": [{"id": "a", "result_md": "ok", "proposals": [{"type": "fact"}, 5]}, {"id": "b", "result_md": "ok2"}]} y'
+        self.assertEqual(ai_sweep.parse_proposals(reply, {"a", "b"}), {"a": [{"type": "fact"}]})
+        self.assertIn("ONLY when something still has to be done", ai_sweep.PROMPT)
+
+if __name__ == "__main__":
+    unittest.main()
