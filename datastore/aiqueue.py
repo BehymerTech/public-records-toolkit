@@ -175,6 +175,30 @@ def review(con, action_id, accepted):
         con.execute("UPDATE actions SET review_state='rejected', ai_class='human', ai_class_basis='manual', ai_state='', updated=? WHERE id=?", (store.today(), action_id))
     return "accepted" if accepted else "rejected"
 
+def owner(a):
+    """Who has the next move on a task: (owner, why). One answer from the task's state, so the list can always say whose turn it is.
+    done: complete; ai: queued or being worked by the AI pass; you: an AI result waits for review, or a human task; agency: sent out, waiting on a reply."""
+    if a.get("status") == "complete":
+        return "done", "complete"
+    if a.get("ai_state") in ("queued", "working"):
+        return "ai", "the AI pass has it" + (" (working now)" if a["ai_state"] == "working" else " (queued for the next sweep)")
+    if a.get("review_state") == "needed":
+        return "you", "an AI result is waiting for your review"
+    if a.get("phase") == "waiting on agency":
+        return "agency", "waiting on the agency's reply"
+    return "you", "a human task" if a.get("ai_class") != "ai" else "the AI result was handled; your move"
+
+def hand_off(con, action_id, to):
+    """A person passes a task on. to='ai': queue it for the AI pass again (the write-up so far and every comment go with it; an accepted or rejected result is reopened);
+    to='you': take it back as a human task. Never changes the task's status."""
+    if to not in ("ai", "you"):
+        raise ValueError("to must be ai or you")
+    if to == "ai":
+        cur = con.execute("UPDATE actions SET ai_class='ai', ai_class_basis='manual', ai_state='queued', review_state='', updated=? WHERE id=? AND status!='complete' AND ai_state NOT IN ('queued','working')", (store.today(), action_id))
+    else:
+        cur = con.execute("UPDATE actions SET ai_class='human', ai_class_basis='manual', ai_state='', updated=? WHERE id=?", (store.today(), action_id))
+    return cur.rowcount == 1
+
 def counts(con):
     q = lambda sql: con.execute(sql).fetchone()[0]
     return {"ai": q("SELECT COUNT(*) FROM actions WHERE ai_class='ai'"), "queued": q("SELECT COUNT(*) FROM actions WHERE ai_state='queued'"),

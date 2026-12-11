@@ -178,3 +178,20 @@ class Sweep(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class HandOff(unittest.TestCase):
+    def test_owner_and_hand_off(self):
+        from datastore import aiqueue as q
+        self.assertEqual(q.owner({"status": "complete"})[0], "done")
+        self.assertEqual(q.owner({"status": "new", "ai_state": "queued"})[0], "ai")
+        self.assertEqual(q.owner({"status": "new", "ai_state": "done", "review_state": "needed"})[0], "you")
+        self.assertEqual(q.owner({"status": "pending", "phase": "waiting on agency", "ai_state": ""})[0], "agency")
+        self.assertEqual(q.owner({"status": "new", "ai_class": "human"})[0], "you")
+        con = store.connect(":memory:")
+        a = q.add_task(con, "Check the deed against the roll")
+        con.execute("UPDATE actions SET ai_state='done', review_state='accepted', ai_result='x' WHERE id=?", (a,))
+        self.assertTrue(q.hand_off(con, a, "ai"))
+        self.assertEqual(con.execute("SELECT ai_state, review_state, ai_result FROM actions WHERE id=?", (a,)).fetchone(), ("queued", "", "x"))      # queued again, earlier write-up kept
+        self.assertFalse(q.hand_off(con, a, "ai"))                                                                                                      # already with the AI
+        self.assertTrue(q.hand_off(con, a, "you"))
+        self.assertEqual(con.execute("SELECT ai_class, ai_state FROM actions WHERE id=?", (a,)).fetchone(), ("human", ""))

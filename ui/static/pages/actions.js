@@ -2,12 +2,13 @@
 import { h, qs, evLinks, sortHead, commentsPanel, md } from "/app.js";
 
 const STATUSES = ["new", "pending", "complete"];
+const OWNERS = { "": "Anyone", you: "Investigator (you)", ai: "AI pass", agency: "Agency", done: "Done" };
 const AI_FILTERS = { "": "Any", review: "AI result needs my review", queued: "Queued for the AI pass", ai: "AI tasks", human: "Human tasks", reviewed: "Reviewed AI results" };
 const KINDS = { records_request: "Records request", outreach: "Outreach", draft: "Draft", follow_up: "Follow-up" };
 
 export async function render(root, api, arg = "") {
   if (/^[0-9a-f-]{36}$/.test(arg)) return detail(root, api, arg);
-  const f = { status: STATUSES.includes(arg) ? arg : "", kind: "", q: "", ai: arg === "ai-review" ? "review" : "", attention: arg === "attention" ? "1" : "", sort: "", dir: "" };
+  const f = { status: STATUSES.includes(arg) ? arg : "", kind: "", q: "", ai: arg === "ai-review" ? "review" : "", owner: ["you", "ai", "agency"].includes(arg) ? arg : "", attention: arg === "attention" ? "1" : "", sort: "", dir: "" };
   const summary = h("p", { class: "small", role: "status" });
   const body = h("tbody");
   let timer;
@@ -16,6 +17,8 @@ export async function render(root, api, arg = "") {
   const kind = h("select", { id: "f-kind", "aria-label": "Kind" }, [h("option", { value: "" }, "Any"), ...Object.entries(KINDS).map(([k, v]) => h("option", { value: k }, v))]);
   const ai = h("select", { id: "f-ai", "aria-label": "AI pass" }, Object.entries(AI_FILTERS).map(([k, v]) => h("option", { value: k, selected: k === f.ai }, v)));
   ai.addEventListener("change", () => { f.ai = ai.value; load(); });
+  const owner = h("select", { id: "f-owner", "aria-label": "Next owner" }, Object.entries(OWNERS).map(([k, v]) => h("option", { value: k, selected: k === f.owner }, v)));
+  owner.addEventListener("change", () => { f.owner = owner.value; load(); });
   const search = h("input", { id: "f-q", type: "search", placeholder: "title, ref, recipient, next step", autocomplete: "off" });
   const attn = h("input", { id: "f-attn", type: "checkbox", checked: f.attention === "1" });
   attn.addEventListener("change", () => { f.attention = attn.checked ? "1" : ""; load(); });
@@ -28,6 +31,7 @@ export async function render(root, api, arg = "") {
     h("div", { class: "filters" },
       h("div", {}, h("label", { for: "f-status" }, "Status"), status),
       h("div", {}, h("label", { for: "f-kind" }, "Kind"), kind),
+      h("div", {}, h("label", { for: "f-owner" }, "Next owner"), owner),
       h("div", {}, h("label", { for: "f-ai" }, "AI pass"), ai),
       h("div", {}, h("label", { for: "f-q" }, "Search"), search),
       h("label", { class: "check", for: "f-attn" }, attn, "only what needs attention")),
@@ -47,13 +51,27 @@ export async function render(root, api, arg = "") {
     });
     return h("tr", {},
       h("td", {}, a.ref), h("td", {}, KINDS[a.kind] || a.kind),
-      h("td", { class: "cell-title" }, h("a", { href: "#triage/" + a.id }, a.title), aiBlock(a), a.status_text ? h("div", { class: "small" }, a.status_text) : "", a.next_step ? h("div", { class: "small" }, "Next: " + a.next_step) : ""),
+      h("td", { class: "cell-title" }, h("a", { href: "#triage/" + a.id }, a.title), ownerLine(a), aiBlock(a), a.status_text ? h("div", { class: "small" }, a.status_text) : "", a.next_step ? h("div", { class: "small" }, "Next: " + a.next_step) : ""),
       h("td", {}, a.to_name || ""), h("td", {}, a.sent_date || "", a.age_days != null ? h("div", { class: "small" }, a.age_days + " days") : ""),
       h("td", {}, a.due_date || ""),
       h("td", {}, h("span", { class: "badge " + a.status }, a.status), " ", sel, note,
         h("div", { class: "small" }, "Phase: " + a.phase), a.attention.map((r) => h("div", { class: "warnflag small" }, r))),
       h("td", {}, evLinks(a.source_evidence)),
       h("td", {}, commentBtn(a)));
+  }
+
+  // Whose turn it is, and the button that passes the task on: to the AI pass (with every comment so far) or back to the investigator.
+  function ownerLine(a) {
+    const who = { you: "Investigator", ai: "AI pass", agency: "Agency", done: "Done" }[a.owner] || a.owner;
+    const line = h("div", { class: "small" }, h("span", { class: "badge " + (a.owner === "you" ? "new" : a.owner === "done" ? "complete" : "pending"), title: a.owner_why }, "Next: " + who), " " + a.owner_why);
+    const pass = async (to) => { try { await api.put(`/api/actions/${a.id}/hand-off`, { to }); load(); } catch (e) { line.textContent = "could not pass it on: " + e.message; } };
+    if (a.owner === "you" || a.owner === "agency") {
+      const b = h("button", { class: "link", type: "button", title: "Queue this for the AI pass again; it will read your comments and its earlier write-up" }, "send to the AI pass");
+      b.addEventListener("click", () => pass("ai")); line.append(" · ", b);
+    } else if (a.owner === "ai") {
+      const b = h("button", { class: "link", type: "button" }, "take it back"); b.addEventListener("click", () => pass("you")); line.append(" · ", b);
+    }
+    return line;
   }
 
   // The AI pass: who may work the task first, and what the AI wrote. Its result is a suggestion until a person accepts or rejects it.

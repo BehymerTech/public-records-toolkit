@@ -313,6 +313,14 @@ class Lifecycle(Base):
         self.assertEqual(self.call("PUT", f"/api/actions/{aid}/review", {"accepted": False})[1]["review_state"], "rejected")
         row = self.by_id(aid)
         self.assertEqual((row["ai_class"], row["ai_state"]), ("human", ""))
+        self.assertIn(row["owner"], ("you", "agency")); self.assertGreater(self.get("/api/actions")[1]["owners"][row["owner"]], 0)
+        # the investigator passes it back to the AI: queued again, owner is the AI, and the history says so
+        self.assertEqual(self.call("PUT", f"/api/actions/{aid}/hand-off", {"to": "robot"})[0], 400)
+        self.assertEqual(self.call("PUT", f"/api/actions/{aid}/hand-off", {"to": "ai"})[0], 200)
+        row = self.by_id(aid)
+        self.assertEqual((row["owner"], row["ai_state"], row["review_state"]), ("ai", "queued", ""))
+        self.assertEqual(self.call("PUT", f"/api/actions/{aid}/hand-off", {"to": "ai"})[0], 400)       # already with the AI
+        self.assertIn("Passed to the AI pass", self.get(f"/api/actions/{aid}")[1]["events"][-1]["summary"] + " ".join(e["summary"] for e in self.get(f"/api/actions/{aid}")[1]["events"]))
 
     def test_closing_completes_and_michigan_extension_sets_due_date(self):
         a = self.action("2")
