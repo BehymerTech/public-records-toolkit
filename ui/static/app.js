@@ -108,30 +108,71 @@ export function tabs(base, items, cur, label = "Sections") {
 const textLen = (cell) => {
   const c = cell.cloneNode(true);
   c.querySelectorAll("option, script, style, svg").forEach((x) => x.remove());
-  const n = c.textContent.replace(/\s+/g, " ").trim().length;
+  let n = c.textContent.replace(/\s+/g, " ").trim().length;
+  n -= [...c.querySelectorAll("select")].reduce((a, x) => a + x.textContent.replace(/\s+/g, " ").trim().length, 0);        // option lists are not content
+  n -= 0.5 * [...c.querySelectorAll(".small")].reduce((a, x) => a + x.textContent.replace(/\s+/g, " ").trim().length, 0);        // secondary lines (notes, hints) count half: they should not take room from the main text
   return n + (cell.querySelector("select, textarea, input:not([type=checkbox])") ? 16 : 0) + (cell.querySelector("input[type=checkbox]") && !n ? 2 : 0);
 };
+const words = (cell) => Math.min(24, Math.max(0, ...cell.textContent.split(/\s+/).map((w) => w.length)));
+const SAVED = "prt-cols:";
+const keyOf = (t, head) => SAVED + location.hash.slice(1).split("/")[0] + ":" + head.map((th) => th.textContent.trim().slice(0, 20)).join("|");
 export function autoSizeTables(scope) {
   for (const t of scope.querySelectorAll("table")) {
     if (t.hasAttribute("data-noauto") || !t.tHead || !t.tBodies.length) continue;
     const head = [...t.tHead.rows[t.tHead.rows.length - 1].cells];
     const rows = [...t.tBodies[0].rows].slice(0, 80);
-    if (head.length < 2 || !rows.length || rows.some((r) => r.cells.length !== head.length)) continue;                 // unequal rows (colspans, empty-state rows): leave the browser to it
+    if (head.length < 2 || !rows.length || rows.some((r) => r.cells.length !== head.length)) { if (head.length > 1 && rows.length) addGrips(t, head); continue; }    // unequal rows (colspans, empty-state rows): sized by the browser, still resizable
     const sig = rows.length + ":" + rows.reduce((a, r) => a + r.textContent.length, 0) + ":" + head.length;
-    if (t.dataset.autosig === sig) continue;
-    t.dataset.autosig = sig;
-    const w = head.map((th, i) => {
-      const lens = rows.map((r) => textLen(r.cells[i])).sort((a, b) => a - b);
-      const typical = lens[Math.floor(lens.length * 0.75)] || 0;                                                       // 75th percentile: one long outlier does not widen the column
-      return Math.min(70, Math.max(5, typical, Math.min(textLen(th), 14)));
-    });
-    const sum = w.reduce((a, b) => a + b, 0);
-    let col = t.querySelector(":scope > colgroup[data-auto]");
-    if (!col) { col = document.createElement("colgroup"); col.dataset.auto = "1"; t.prepend(col); }
-    col.replaceChildren(...w.map((x) => { const c = document.createElement("col"); c.style.width = (100 * x / sum).toFixed(2) + "%"; return c; }));
-    t.style.minWidth = head.length * 72 + "px";
-    t.classList.add("autosized");
+    if (t.dataset.autosig !== sig) {
+      t.dataset.autosig = sig;
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(keyOf(t, head)) || "null"); } catch {}
+      let w;
+      if (saved && saved.length === head.length) w = saved;                                                            // widths the person chose win
+      else {
+        w = head.map((th, i) => {
+          const cells = rows.map((r) => r.cells[i]), lens = cells.map(textLen).sort((a, b) => a - b);
+          const eff = Math.max(lens[Math.floor(lens.length * 0.75)] || 0, 0.5 * (lens[lens.length - 1] || 0), Math.min(textLen(th), 14));      // typical length, but a column with a few long values still gets room
+          const floor = Math.max(5, Math.max(...cells.map(words), words(th)) + 1);                                          // never narrower than its longest word (no mid-word breaks)
+          return Math.max(floor, Math.min(60, Math.pow(Math.max(eff, 1), 0.75) * 1.6));                                      // long text is wider, but not in proportion: a 150-character title is not 15 times an id
+        });
+        const sum = w.reduce((a, b) => a + b, 0); w = w.map((x) => 100 * x / sum);
+      }
+      setCols(t, w);
+    }
+    addGrips(t, head);
   }
+}
+function setCols(t, pct) {
+  let col = t.querySelector(":scope > colgroup[data-auto]");
+  if (!col) { col = document.createElement("colgroup"); col.dataset.auto = "1"; t.prepend(col); }
+  col.replaceChildren(...pct.map((x) => { const c = document.createElement("col"); c.style.width = x.toFixed(2) + "%"; return c; }));
+  t.style.minWidth = pct.length * 72 + "px";
+  t.classList.add("autosized");
+}
+// Drag the right edge of a column heading to resize it on the fly (the next column gives or takes the room). The choice is remembered per page and table;
+// double-click an edge to go back to automatic widths.
+function addGrips(t, head) {
+  head.forEach((th, i) => {
+    if (i === head.length - 1 || th.querySelector(":scope > .colgrip")) return;
+    th.classList.add("rz");
+    const g = document.createElement("span"); g.className = "colgrip"; g.title = "Drag to resize this column; double-click for automatic widths"; g.setAttribute("aria-hidden", "true");
+    g.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      if (!t.querySelector(":scope > colgroup[data-auto]")) { t.style.tableLayout = "fixed"; setCols(t, head.map((h) => 100 * h.getBoundingClientRect().width / t.getBoundingClientRect().width)); }
+      const cols = [...t.querySelectorAll(":scope > colgroup[data-auto] > col")], total = t.getBoundingClientRect().width;
+      const start = cols.map((c) => parseFloat(c.style.width)), x0 = ev.clientX, minPct = 100 * 40 / total, pair = start[i] + start[i + 1];
+      g.setPointerCapture(ev.pointerId); g.classList.add("on");
+      const move = (e) => { const left = Math.min(pair - minPct, Math.max(minPct, start[i] + 100 * (e.clientX - x0) / total)); cols[i].style.width = left.toFixed(2) + "%"; cols[i + 1].style.width = (pair - left).toFixed(2) + "%"; };
+      const up = () => {
+        g.classList.remove("on"); g.removeEventListener("pointermove", move); g.removeEventListener("pointerup", up);
+        try { localStorage.setItem(keyOf(t, head), JSON.stringify(cols.map((c) => parseFloat(c.style.width)))); } catch {}
+      };
+      g.addEventListener("pointermove", move); g.addEventListener("pointerup", up);
+    });
+    g.addEventListener("dblclick", () => { try { localStorage.removeItem(keyOf(t, head)); } catch {} t.dataset.autosig = ""; autoSizeTables(t.parentElement); });
+    th.append(g);
+  });
 }
 function watchTables(root) {
   let timer;
@@ -168,6 +209,7 @@ async function main() {
   const root = document.getElementById("page");
   async function show() {
     const [id0, ...restSeg] = (location.hash.slice(1) || pages[0].id).split("/"), arg = restSeg.join("/");
+    if (id0 === "actions") { location.replace("#triage" + (arg ? "/" + arg : "")); return; }                           // the page was called Actions; old links still work
     if (id0 === "connectors") { location.replace("#workflows/connectors" + (arg ? "/" + arg : "")); return; }     // Connectors is a sub-page of Workflows
     if (id0 === "activity") { location.replace("#settings/activity"); return; }                                    // Activity is the Activity Log under Settings
     if (id0 === "board-notes") { location.replace("#boards/notes"); return; }                // Board notes now lives under Boards

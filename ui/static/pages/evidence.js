@@ -75,7 +75,7 @@ async function detail(root, api, id) {
   root.append(h("h2", { class: "gap" }, "Cited by"),
     h("p", { class: "small" }, `${c.fact_count} fact${c.fact_count === 1 ? "" : "s"} cite this item.`),
     ...list("Entities", c.entities, (r) => h("li", {}, h("a", { href: "#entities/" + r.id }, r.name), ` (${r.type})`)),
-    ...list("Actions", c.actions, (r) => h("li", {}, h("a", { href: "#actions" }, r.ref), `: ${r.title} `, h("span", { class: "badge " + r.status }, r.status))),
+    ...list("Actions", c.actions, (r) => h("li", {}, h("a", { href: "#triage" }, r.ref), `: ${r.title} `, h("span", { class: "badge " + r.status }, r.status))),
     ...list("Board notes", c.board_notes, (r) => h("li", {}, `${r.meeting_date} ${r.kind}: ${r.title}`)),
     commentsPanel(api, "evidence", id));
 }

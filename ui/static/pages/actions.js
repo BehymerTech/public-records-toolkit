@@ -47,7 +47,7 @@ export async function render(root, api, arg = "") {
     });
     return h("tr", {},
       h("td", {}, a.ref), h("td", {}, KINDS[a.kind] || a.kind),
-      h("td", { class: "cell-title" }, h("a", { href: "#actions/" + a.id }, a.title), aiBlock(a), a.status_text ? h("div", { class: "small" }, a.status_text) : "", a.next_step ? h("div", { class: "small" }, "Next: " + a.next_step) : ""),
+      h("td", { class: "cell-title" }, h("a", { href: "#triage/" + a.id }, a.title), aiBlock(a), a.status_text ? h("div", { class: "small" }, a.status_text) : "", a.next_step ? h("div", { class: "small" }, "Next: " + a.next_step) : ""),
       h("td", {}, a.to_name || ""), h("td", {}, a.sent_date || "", a.age_days != null ? h("div", { class: "small" }, a.age_days + " days") : ""),
       h("td", {}, a.due_date || ""),
       h("td", {}, h("span", { class: "badge " + a.status }, a.status), " ", sel, note,
@@ -171,7 +171,7 @@ async function detail(root, api, id) {
   const sel = h("select", { id: "d-status" }, STATUSES.map((s) => h("option", { value: s, selected: s === a.status }, s)));
   sel.addEventListener("change", async () => { try { await api.put(`/api/actions/${id}/status`, { status: sel.value }); say("Status confirmed."); } catch (e) { say(e.message, false); } });
 
-  root.replaceChildren(h("a", { class: "back", href: "#actions" }, "← Triage"), h("h2", {}, `${a.ref}: ${a.title}`),
+  root.replaceChildren(h("a", { class: "back", href: "#triage" }, "← Triage"), h("h2", {}, `${a.ref}: ${a.title}`),
     h("dl", { class: "kv" }, h("dt", {}, "Kind"), h("dd", {}, KINDS[a.kind] || a.kind), h("dt", {}, "To"), h("dd", {}, a.to_name || ""), h("dt", {}, "Sent"), h("dd", {}, (a.sent_date || "") + (a.age_days != null ? ` (${a.age_days} days ago)` : "")),
       h("dt", {}, "Status"), h("dd", {}, sel, " ", h("span", { class: "guess" }, a.status_basis === "manual" ? "confirmed" : "guessed from wording"), a.status_text ? h("div", { class: "small" }, a.status_text) : ""),
       h("dt", {}, "Phase"), h("dd", {}, a.phase, a.attention.map((r) => h("span", { class: "badge new" }, r))),

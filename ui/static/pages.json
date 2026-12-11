@@ -5,11 +5,10 @@
   "module": "/pages/dashboard.js"
  },
  {
-  "id": "actions",
+  "id": "triage",
   "title": "Triage",
   "module": "/pages/actions.js",
-  "description": "The work queue: records requests, outreach, drafts, follow-ups and AI suggestions to review; confirm statuses.",
-  "icon": "triage"
+  "description": "The work queue: records requests, outreach, drafts, follow-ups and AI suggestions to review; confirm statuses."
  },
  {
   "id": "search",
