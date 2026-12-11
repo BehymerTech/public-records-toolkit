@@ -185,5 +185,6 @@ async function detail(root, api, id) {
     })) : h("p", { class: "small" }, "Nothing recorded yet."),
     h("div", { class: "filters" }, h("div", {}, h("label", { for: "ev-kind" }, "What happened"), kinds), h("div", {}, h("label", { for: "ev-date" }, "Date"), date),
       h("div", {}, h("label", { for: "ev-text" }, "Summary"), text), h("div", {}, h("label", { for: "ev-ev" }, "Evidence"), evid), add),
+    h("p", { class: "small" }, "Comments here are read by the AI pass: add direction or corrections and, if it has already written this up, it revises the write-up on the next sweep."),
     commentsPanel(api, "action", id));
 }

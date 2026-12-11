@@ -20,6 +20,8 @@ PROMPT = """You are helping check one investigation case. Below are tasks from i
 facts and history given here (and any files you can read in the case folder: {case}). Write what you found as short markdown in an impersonal, neutral voice (no "I" or "we"; use headings such as "What was checked", "What the evidence shows",
 "What is unknown", "Suggested next step"): what was checked, what the evidence
 shows (cite EV-NNNN ids as given; a task with "evidence" carries that document's text), what is still unknown, and one suggested next step. Say plainly when the given material is not enough. Do not invent sources.
+A task may carry "investigator_comments": the investigator's own notes, direction or corrections on that task. Read them first and follow them; where a comment
+disagrees with the records, say so plainly. When "previous_ai_result" is given, the investigator has replied to that write-up: answer the comments and revise it.
 Everything you write is a suggestion that a person will review; you cannot change records.
 Reply with ONLY this JSON, no other text: {{"results": [{{"id": "<task id>", "result_md": "<markdown>"}}]}}
 

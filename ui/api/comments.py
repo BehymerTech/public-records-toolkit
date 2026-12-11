@@ -54,6 +54,9 @@ def register(routes, ctx):
                 return 404, {"error": "no such record"}
             cid, now = store.new_id(), store.today()
             con.execute("INSERT INTO comments(id,target_type,target_id,body,author,created) VALUES (?,?,?,?,?,?)", (cid, t, i, text, str(b.get("author", ""))[:80], now))
+            if t == "action":
+                from datastore import aiqueue
+                aiqueue.comment_added(con, i)
             con.commit()
             return 200, {"id": cid}
         finally:

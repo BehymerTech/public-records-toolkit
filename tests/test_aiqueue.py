@@ -37,6 +37,22 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.row("1")[:2], ("ai", "queued")); self.assertEqual(self.row("2")[:2], ("human", "")); self.assertEqual(self.row("3")[:2], ("ai", ""))
         self.assertEqual(aiqueue.classify_all(self.con)["queued"], 0)
 
+    def test_the_ai_is_shown_the_investigators_comments_and_a_reply_requeues_the_task(self):
+        aiqueue.classify_all(self.con)
+        self.con.execute("INSERT INTO comments(id,target_type,target_id,body,author,created) VALUES ('c1','action','id-1','Check the 2019 roster too, not just 2021.','J','2026-12-11')")
+        t = aiqueue.claim(self.con)[0]
+        self.assertEqual([(c["author"], c["text"]) for c in t["investigator_comments"]], [("J", "Check the 2019 roster too, not just 2021.")])
+        self.assertNotIn("previous_ai_result", t)                                  # nothing written yet
+        aiqueue.submit(self.con, t["id"], "First write-up."); self.con.commit()
+        self.assertEqual(self.row("1")[1:3], ("done", "needed"))
+        self.con.execute("INSERT INTO comments(id,target_type,target_id,body,author,created) VALUES ('c2','action','id-1','Still missing 2019.','J','2026-12-12')")
+        self.assertTrue(aiqueue.comment_added(self.con, "id-1"))
+        self.assertEqual(self.row("1")[1:3], ("queued", ""))
+        t2 = aiqueue.claim(self.con)[0]
+        self.assertEqual((len(t2["investigator_comments"]), t2["previous_ai_result"]), (2, "First write-up."))
+        self.assertFalse(aiqueue.comment_added(self.con, "id-1"))                  # being worked: left alone
+        self.assertFalse(aiqueue.comment_added(self.con, "id-2"))                  # a person's task: left alone
+
     def test_claim_submit_review_cycle_never_touches_status(self):
         aiqueue.classify_all(self.con)
         t = aiqueue.claim(self.con); self.assertEqual([x["ref"] for x in t], ["1"]); self.assertEqual(self.row("1")[1], "working")
