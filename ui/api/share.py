@@ -6,7 +6,7 @@ import csv, datetime, hashlib, io, json, re, shutil, uuid, zipfile
 from ui.responses import Raw
 from . import _db
 
-MAX_FACTS, MAX_EVIDENCE, MAX_BYTES = 300, 40, 100 * 1024 * 1024
+MAX_FACTS, MAX_EVIDENCE, MAX_BYTES, HARD_MB = 300, 40, 100 * 1024 * 1024, 500
 BIRTH = ("birth_date", "birth_year")
 EV_RE = re.compile(r"EV-\d{4}")
 
@@ -59,8 +59,12 @@ def collect(ctx, body):
         names = unique_names([f["path"] for ev in evidence for f in ev["files"]])
         for f, n in zip([f for ev in evidence for f in ev["files"]], names):
             f["bundle_name"] = n
-        if total > MAX_BYTES:
-            raise ValueError(f"the originals add up to {total // 1048576} MB; the limit is {MAX_BYTES // 1048576} MB. Leave some out or share the folder another way")
+        try:
+            limit = min(max(int(b.get("max_mb") or MAX_BYTES // 1048576), 1), HARD_MB) * 1048576          # raise it when the zip is downloaded, not mailed
+        except (TypeError, ValueError):
+            limit = MAX_BYTES
+        if total > limit:
+            raise ValueError(f"the originals add up to {total // 1048576} MB; the limit is {limit // 1048576} MB. Leave some out, raise the size limit (up to {HARD_MB} MB), or share the folder another way")
         return {"entities": list(ents.values()), "evidence": evidence, "bytes": total, "skipped_birth": skipped_birth,
                 "title": str(b.get("title") or "").strip()[:200], "narrative": str(b.get("narrative") or "").strip()[:20000]}
     finally:

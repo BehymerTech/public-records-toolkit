@@ -64,7 +64,8 @@ export async function render(root, api, arg = "") {
     }
     return { ev_ids: ids, ev_notes: notes };
   };
-  const body = () => ({ entity_ids: [...picked.keys()], fact_ids: [...picked.values()].flatMap((p) => [...p.chosen]), ...opts, ...evList(), title: titleBox.value, narrative: narrBox.value });
+  const maxMb = h("input", { id: "s-mb", type: "number", min: 1, max: 500, value: 100, "aria-label": "Size limit in megabytes" });
+  const body = () => ({ max_mb: Number(maxMb.value) || 100, entity_ids: [...picked.keys()], fact_ids: [...picked.values()].flatMap((p) => [...p.chosen]), ...opts, ...evList(), title: titleBox.value, narrative: narrBox.value });
   const orig = h("input", { type: "checkbox", id: "s-orig", checked: true }), birth = h("input", { type: "checkbox", id: "s-birth" });
   orig.addEventListener("change", () => (opts.include_originals = orig.checked));
   birth.addEventListener("change", () => (opts.include_birth = birth.checked));
@@ -126,7 +127,7 @@ export async function render(root, api, arg = "") {
 
   root.append(h("h2", {}, "Share"), h("p", { class: "small" }, "Choose entities and the facts to include. The cited originals can come along. You get a summary, a hash manifest and the original files; you send them yourself."),
     h("div", {}, h("label", { for: "s-q" }, "Add"), find), hits, people,
-    h("div", { class: "filters" }, h("label", { class: "check", for: "s-orig" }, orig, "include the original documents the facts cite"), h("label", { class: "check", for: "s-birth" }, birth, "include birth dates (left out by default)")),
+    h("div", { class: "filters" }, h("label", { class: "check", for: "s-orig" }, orig, "include the original documents the facts cite"), h("label", { class: "check", for: "s-birth" }, birth, "include birth dates (left out by default)"), h("label", { for: "s-mb" }, "size limit (MB, up to 500)"), " ", maxMb),
     h("div", { class: "fieldblock" }, h("h3", {}, "Write-up and evidence"), h("p", { class: "small" }, "Optional: give the share a title and a write-up, and list evidence items by id (one per line, with a note on why each is there). Saved shares keep the zip exactly as built."),
       h("div", {}, h("label", { for: "s-title" }, "Title"), " ", titleBox), h("div", {}, h("label", { for: "s-narr" }, "Write-up")), narrBox, h("div", {}, h("label", { for: "s-ev" }, "Evidence")), evBox),
     go, " ", save, msg, out, h("h2", {}, "Saved shares"), saved);

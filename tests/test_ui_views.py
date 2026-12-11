@@ -751,6 +751,7 @@ class ShareApi(Base):
         text = z.read("SUMMARY.md").decode()
         self.assertIn("# Sample share", text); self.assertIn("Opening write-up.", text); self.assertIn("why it is here: the first item", text)
         self.assertEqual(rec["sha256"], __import__("hashlib").sha256(data).hexdigest())                          # the saved zip is the one that was built
+        self.assertEqual(call("POST", "/api/share/preview", {"ev_ids": ["EV-0001"], "include_originals": True, "max_mb": 0})[0], 200)   # a bad limit falls back to the default
         self.assertEqual(call("DELETE", f"/api/share/saved/{rec['id']}")[0], 200)
         self.assertEqual(call("GET", f"/api/share/saved/{rec['id']}/zip")[0], 404)
         self.assertEqual(call("DELETE", "/api/share/saved/../../x")[0], 404)
