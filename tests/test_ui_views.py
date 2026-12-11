@@ -730,6 +730,31 @@ class ShareApi(Base):
             self.assertEqual(self.post_raw("/api/share/preview", bad)[0], 400, bad)
         self.assertEqual(self.get("/api/share/facts/" + "0" * 8 + "-0000-0000-0000-" + "0" * 12)[0], 404)
 
+    def test_a_saved_share_keeps_its_zip_lists_on_the_page_downloads_and_deletes(self):
+        import io, zipfile
+        def call(method, path, body=None):
+            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+            c.request(method, path, json.dumps(body) if body is not None else None, {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json"})
+            r = c.getresponse(); data = r.read(); c.close()
+            return r.status, data, r.getheader("Content-Disposition")
+        self.assertEqual(call("POST", "/api/share/create", {"ev_ids": ["EV-0001"]})[0], 400)                    # a saved share needs a title
+        self.assertEqual(call("POST", "/api/share/create", {"title": "x"})[0], 400)                             # and something in it
+        s, raw, _ = call("POST", "/api/share/create", {"title": "Sample share", "narrative": "Opening write-up.", "ev_ids": ["EV-0001"],
+                                                      "ev_notes": {"EV-0001": "the first item"}, "include_originals": True})
+        rec = json.loads(raw)
+        self.assertEqual((s, rec["title"], rec["evidence"]), (200, "Sample share", ["EV-0001"]))
+        listed = json.loads(call("GET", "/api/share/saved")[1])["shares"]
+        self.assertIn(rec["id"], [r["id"] for r in listed])
+        s, data, disp = call("GET", f"/api/share/saved/{rec['id']}/zip")
+        self.assertEqual(s, 200); self.assertIn("sample-share-", disp)
+        z = zipfile.ZipFile(io.BytesIO(data))
+        text = z.read("SUMMARY.md").decode()
+        self.assertIn("# Sample share", text); self.assertIn("Opening write-up.", text); self.assertIn("why it is here: the first item", text)
+        self.assertEqual(rec["sha256"], __import__("hashlib").sha256(data).hexdigest())                          # the saved zip is the one that was built
+        self.assertEqual(call("DELETE", f"/api/share/saved/{rec['id']}")[0], 200)
+        self.assertEqual(call("GET", f"/api/share/saved/{rec['id']}/zip")[0], 404)
+        self.assertEqual(call("DELETE", "/api/share/saved/../../x")[0], 404)
+
     def test_a_stored_path_outside_the_case_never_enters_a_bundle(self):
         import io, zipfile
         pid, d = self.person_with_facts()
