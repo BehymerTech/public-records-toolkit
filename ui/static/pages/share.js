@@ -49,7 +49,22 @@ export async function render(root, api, arg = "") {
     if (!picked.size) people.append(h("p", { class: "small" }, "Add one or more entities, then tick the facts to include."));
   }
 
-  const body = () => ({ entity_ids: [...picked.keys()], fact_ids: [...picked.values()].flatMap((p) => [...p.chosen]), ...opts });
+  // Evidence to include by id, one per line; text after the id (and a dash or colon) says why it is there.
+  const evBox = h("textarea", { id: "s-ev", rows: 6, cols: 70, placeholder: "EV-0155 - the Jan 20, 2026 pay vote\nEV-0093 - contract letters", "aria-label": "Evidence items to include, one per line" });
+  const titleBox = h("input", { id: "s-title", type: "text", size: 60, placeholder: "title of this share", "aria-label": "Title of this share" });
+  const narrBox = h("textarea", { id: "s-narr", rows: 10, cols: 70, placeholder: "the write-up that opens the share (Markdown)", "aria-label": "Write-up for this share" });
+  const evList = () => {
+    const ids = [], notes = {};
+    for (const line of evBox.value.split("\n")) {
+      const m = line.match(/EV-\d{4}/);
+      if (!m) continue;
+      ids.push(m[0]);
+      const why = line.slice(line.indexOf(m[0]) + 7).replace(/^[\s:\-\u2013\u2014|]+/, "").trim();
+      if (why) notes[m[0]] = why;
+    }
+    return { ev_ids: ids, ev_notes: notes };
+  };
+  const body = () => ({ entity_ids: [...picked.keys()], fact_ids: [...picked.values()].flatMap((p) => [...p.chosen]), ...opts, ...evList(), title: titleBox.value, narrative: narrBox.value });
   const orig = h("input", { type: "checkbox", id: "s-orig", checked: true }), birth = h("input", { type: "checkbox", id: "s-birth" });
   orig.addEventListener("change", () => (opts.include_originals = orig.checked));
   birth.addEventListener("change", () => (opts.include_birth = birth.checked));
@@ -86,10 +101,36 @@ export async function render(root, api, arg = "") {
   const go = h("button", { class: "primary" }, "Build preview");
   go.addEventListener("click", preview);
 
+  const saved = h("div");
+  const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
+  async function drawSaved() {
+    const d = await api.get("/api/share/saved");
+    saved.replaceChildren(...(d.shares.length ? d.shares.map((r) => {
+      const dl = h("a", { class: "button", href: `/api/share/saved/${r.id}/zip`, download: "" }, "Download zip");
+      const del = h("button", { class: "secondary" }, "Delete");
+      let armed = false;
+      del.addEventListener("click", async () => {
+        if (!armed) { armed = true; del.textContent = "Really delete?"; setTimeout(() => { armed = false; del.textContent = "Delete"; }, 4000); return; }
+        await api.del(`/api/share/saved/${r.id}`); drawSaved();
+      });
+      return h("div", { class: "fieldblock" }, h("h3", {}, r.title), h("p", { class: "small" }, `${r.created.replace("T", " ")} · ${r.evidence.length} evidence items, ${r.files} files, ${fmtSize(r.bytes)} · sha256 ${r.sha256.slice(0, 16)}…`),
+        r.narrative ? h("p", {}, r.narrative.slice(0, 280) + (r.narrative.length > 280 ? "…" : "")) : "", h("div", {}, dl, " ", del));
+    }) : [h("p", { class: "small" }, "No saved shares yet.")]));
+  }
+  const save = h("button", { class: "primary" }, "Save as a share");
+  save.addEventListener("click", async () => {
+    msg.className = "msg"; msg.textContent = "";
+    try { const r = await api.post("/api/share/create", body()); msg.className = "msg ok"; msg.textContent = `Saved "${r.title}": ${r.evidence.length} evidence items, ${r.files} files. Download it below.`; await drawSaved(); }
+    catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
+  });
+
   root.append(h("h2", {}, "Share"), h("p", { class: "small" }, "Choose entities and the facts to include. The cited originals can come along. You get a summary, a hash manifest and the original files; you send them yourself."),
     h("div", {}, h("label", { for: "s-q" }, "Add"), find), hits, people,
     h("div", { class: "filters" }, h("label", { class: "check", for: "s-orig" }, orig, "include the original documents the facts cite"), h("label", { class: "check", for: "s-birth" }, birth, "include birth dates (left out by default)")),
-    go, msg, out);
+    h("div", { class: "fieldblock" }, h("h3", {}, "Write-up and evidence"), h("p", { class: "small" }, "Optional: give the share a title and a write-up, and list evidence items by id (one per line, with a note on why each is there). Saved shares keep the zip exactly as built."),
+      h("div", {}, h("label", { for: "s-title" }, "Title"), " ", titleBox), h("div", {}, h("label", { for: "s-narr" }, "Write-up")), narrBox, h("div", {}, h("label", { for: "s-ev" }, "Evidence")), evBox),
+    go, " ", save, msg, out, h("h2", {}, "Saved shares"), saved);
   drawPeople();
+  drawSaved();
   if (/^[0-9a-f-]{36}$/.test(arg)) await add(arg);
 }

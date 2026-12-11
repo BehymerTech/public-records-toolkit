@@ -2,7 +2,7 @@
 
 The toolkit never sends anything. It builds the bundle (a summary in Markdown, a manifest with hashes, and the original files) and the
 person sends it with their own mail program or device sharing. Birth dates are left out unless asked for. See ui/static/pages/share.js."""
-import csv, datetime, io, re, zipfile
+import csv, datetime, hashlib, io, json, re, shutil, uuid, zipfile
 from ui.responses import Raw
 from . import _db
 
@@ -24,8 +24,8 @@ def collect(ctx, body):
         fact_ids = _ids(b.get("fact_ids"), MAX_FACTS + 1)
         if len(fact_ids) > MAX_FACTS:
             raise ValueError(f"choose at most {MAX_FACTS} facts per bundle")
-        if not entity_ids and not fact_ids:
-            raise ValueError("choose at least one person or fact")
+        if not entity_ids and not fact_ids and not _ids(b.get("ev_ids"), 1):
+            raise ValueError("choose at least one person, fact or evidence item")
         ents = {}
         for i in entity_ids:
             r = con.execute("SELECT id, name, type, description FROM entities WHERE id=?", (i,)).fetchone()
@@ -55,13 +55,14 @@ def collect(ctx, body):
                 continue
             files = [dict(x) for x in con.execute("SELECT id, path, role, size_bytes, sha256 FROM evidence_files WHERE ev_id=? AND role='original' ORDER BY path", (ev,))] if b.get("include_originals") else []
             total += sum(x["size_bytes"] for x in files)
-            evidence.append({**dict(r), "files": files})
+            evidence.append({**dict(r), "files": files, "why": str((b.get("ev_notes") or {}).get(ev, ""))[:400]})
         names = unique_names([f["path"] for ev in evidence for f in ev["files"]])
         for f, n in zip([f for ev in evidence for f in ev["files"]], names):
             f["bundle_name"] = n
         if total > MAX_BYTES:
             raise ValueError(f"the originals add up to {total // 1048576} MB; the limit is {MAX_BYTES // 1048576} MB. Leave some out or share the folder another way")
-        return {"entities": list(ents.values()), "evidence": evidence, "bytes": total, "skipped_birth": skipped_birth}
+        return {"entities": list(ents.values()), "evidence": evidence, "bytes": total, "skipped_birth": skipped_birth,
+                "title": str(b.get("title") or "").strip()[:200], "narrative": str(b.get("narrative") or "").strip()[:20000]}
     finally:
         con.close()
 
@@ -82,7 +83,12 @@ def unique_names(paths):
 
 def summary(sel):
     today = datetime.date.today().isoformat()
-    out = [f"# Records shared on {today}", "", "Excerpts from a public-records case file. Each fact cites the evidence item it came from; check it against the original before relying on it.", ""]
+    out = [f"# {sel.get('title') or 'Records shared on ' + today}", ""]
+    if sel.get("title"):
+        out += [f"Shared on {today}.", ""]
+    if sel.get("narrative"):
+        out += [sel["narrative"], ""]
+    out += ["Excerpts from a public-records case file. Each fact cites the evidence item it came from; check it against the original before relying on it.", ""]
     for e in sel["entities"]:
         out += [f"## {e['name']} ({e['type']})", ""]
         if e["aliases"]:
@@ -99,9 +105,32 @@ def summary(sel):
         out += ["## Evidence", ""]
         for ev in sel["evidence"]:
             out += [f"- **{ev['ev_id']}** {ev['title']} ({ev['type']}, tier {ev['tier'] or 'n/a'}). Source: {ev['source_location'] or 'not recorded'}. Collected {ev['collected'] or 'n/a'}."]
+            out += [f"  - why it is here: {ev['why']}"] if ev.get("why") else []
             out += [f"  - original: `{x['bundle_name']}` (sha256 {x['sha256'][:16] or 'n/a'}…)" for x in ev["files"]]
         out.append("")
     return "\n".join(out)
+
+def shares_dir(ctx):
+    d = ctx.case_dir / "shares"
+    d.mkdir(exist_ok=True)
+    return d
+
+def build_zip(ctx, sel):
+    root = ctx.case_dir.resolve()
+    buf, manifest = io.BytesIO(), io.StringIO()
+    w = csv.writer(manifest); w.writerow(["path_in_bundle", "ev_id", "sha256", "size_bytes"])
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("SUMMARY.md", summary(sel))
+        for ev in sel["evidence"]:
+            for f in ev["files"]:
+                p = (ctx.case_dir / f["path"]).resolve()
+                if root not in p.parents or not p.is_file():          # a stored path must stay inside the case folder
+                    continue
+                name = f"originals/{f['bundle_name']}"
+                z.write(p, name)
+                w.writerow([name, ev["ev_id"], f["sha256"], f["size_bytes"]])
+        z.writestr("MANIFEST.csv", manifest.getvalue())
+    return buf.getvalue()
 
 def register(routes, ctx):
     def preview(ctx, m, body, q=None):
@@ -118,22 +147,52 @@ def register(routes, ctx):
             sel = collect(ctx, body)
         except ValueError as e:
             return 400, {"error": str(e)}
-        root = ctx.case_dir.resolve()
-        buf, manifest = io.BytesIO(), io.StringIO()
-        w = csv.writer(manifest); w.writerow(["path_in_bundle", "ev_id", "sha256", "size_bytes"])
-        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-            z.writestr("SUMMARY.md", summary(sel))
-            for ev in sel["evidence"]:
-                for f in ev["files"]:
-                    p = (ctx.case_dir / f["path"]).resolve()
-                    if root not in p.parents or not p.is_file():          # a stored path must stay inside the case folder
-                        continue
-                    name = f"originals/{f['bundle_name']}"
-                    z.write(p, name)
-                    w.writerow([name, ev["ev_id"], f["sha256"], f["size_bytes"]])
-            z.writestr("MANIFEST.csv", manifest.getvalue())
         name = f"share-{datetime.date.today().isoformat()}.zip"
-        return 200, Raw(buf.getvalue(), "application/zip", {"Content-Disposition": f'attachment; filename="{name}"'})
+        return 200, Raw(build_zip(ctx, sel), "application/zip", {"Content-Disposition": f'attachment; filename="{name}"'})
+
+    def create(ctx, m, body, q=None):
+        """Save a named share: the zip is built now and kept, so what was sent can be shown again exactly."""
+        if not str((body or {}).get("title") or "").strip():
+            return 400, {"error": "give the share a title"}
+        try:
+            sel = collect(ctx, body)
+        except ValueError as e:
+            return 400, {"error": str(e)}
+        data = build_zip(ctx, sel)
+        sid = uuid.uuid4().hex[:12]
+        d = shares_dir(ctx) / sid
+        d.mkdir(parents=True)
+        (d / "share.zip").write_bytes(data)
+        rec = {"id": sid, "title": sel["title"], "created": datetime.datetime.now().isoformat(timespec="seconds"), "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+               "people": len(sel["entities"]), "facts": sum(len(e["facts"]) for e in sel["entities"]), "evidence": [e["ev_id"] for e in sel["evidence"]],
+               "files": sum(len(e["files"]) for e in sel["evidence"]), "narrative": sel["narrative"]}
+        (d / "share.json").write_text(json.dumps(rec, indent=1))
+        (d / "SUMMARY.md").write_text(summary(sel))
+        return 200, rec
+
+    def saved(ctx, m, body, q=None):
+        out = []
+        for f in sorted(shares_dir(ctx).glob("*/share.json"), reverse=True):
+            try:
+                out.append(json.loads(f.read_text()))
+            except ValueError:
+                continue
+        return 200, {"shares": sorted(out, key=lambda r: r.get("created", ""), reverse=True)}
+
+    def download(ctx, m, body, q=None):
+        f = shares_dir(ctx) / m.group(1) / "share.zip"
+        if not f.is_file():
+            return 404, {"error": "no such share"}
+        rec = json.loads((f.parent / "share.json").read_text())
+        slug = re.sub(r"[^A-Za-z0-9]+", "-", rec.get("title", "share")).strip("-").lower()[:60] or "share"
+        return 200, Raw(f.read_bytes(), "application/zip", {"Content-Disposition": f'attachment; filename="{slug}-{rec["created"][:10]}.zip"'})
+
+    def remove(ctx, m, body, q=None):
+        d = shares_dir(ctx) / m.group(1)
+        if not d.is_dir():
+            return 404, {"error": "no such share"}
+        shutil.rmtree(d)
+        return 200, {"ok": True}
 
     def facts(ctx, m, body, q=None):
         con = _db.ro(ctx)
@@ -150,4 +209,8 @@ def register(routes, ctx):
 
     routes.add("POST", r"/api/share/preview", preview)
     routes.add("POST", r"/api/share/bundle", bundle)
+    routes.add("POST", r"/api/share/create", create)
+    routes.add("GET", r"/api/share/saved", saved)
+    routes.add("GET", r"/api/share/saved/([0-9a-f]{12})/zip", download)
+    routes.add("DELETE", r"/api/share/saved/([0-9a-f]{12})", remove)
     routes.add("GET", r"/api/share/facts/([0-9a-f-]{36})", facts)
