@@ -176,6 +176,25 @@ class Sweep(unittest.TestCase):
         self.assertEqual(ai_sweep.parse_results('x {"results":[{"id":"a","result_md":" "}]} y', {"a"}), {})
         self.assertEqual(ai_sweep.parse_results("no json", {"a"}), {})
 
+class OnHold(unittest.TestCase):
+    def test_on_hold_pauses_the_task(self):
+        from datastore import aiqueue as q, triage, lifecycle
+        con = store.connect(":memory:")
+        a = q.add_task(con, "Check the deed against the roll")
+        self.assertEqual(con.execute("SELECT ai_state FROM actions WHERE id=?", (a,)).fetchone()[0], "queued")
+        self.assertTrue(triage.set_status(con, a, "on_hold", "joe", "waiting on the county"))
+        self.assertEqual(con.execute("SELECT status, ai_state FROM actions WHERE id=?", (a,)).fetchone(), ("on_hold", ""))        # out of the AI queue
+        self.assertEqual(q.claim(con, 5), []); self.assertFalse(q.hand_off(con, a, "ai"))
+        q.classify_all(con); self.assertEqual(con.execute("SELECT ai_state FROM actions WHERE id=?", (a,)).fetchone()[0], "")      # and stays out
+        self.assertEqual(q.owner({"status": "on_hold"})[0], "hold")
+        self.assertEqual(lifecycle.assess({"status": "on_hold", "kind": "records_request", "due_date": "2020-01-01", "sent_date": "2020-01-01"}, None, None), ("on hold", []))
+        self.assertEqual(triage.urgency({"status": "on_hold", "due_date": "2020-01-01"}, "2026-12-11")[0], "low")
+        ev = con.execute("SELECT summary, actor FROM action_events WHERE action_id=?", (a,)).fetchall()
+        self.assertIn(("Put on hold: waiting on the county", "joe"), ev)
+        self.assertTrue(triage.set_status(con, a, "pending", "joe")); self.assertTrue(q.hand_off(con, a, "ai"))
+        with self.assertRaises(ValueError): triage.set_status(con, a, "paused")
+
+
 if __name__ == "__main__":
     unittest.main()
 

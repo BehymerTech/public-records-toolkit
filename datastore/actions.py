@@ -88,8 +88,8 @@ def import_tracker(con, md_path, loaded_from=None):
 
 def set_status(con, ref, status, loaded_from=None):
     """A person confirms a status. Marks it manual so re-imports keep it."""
-    if status not in ("new", "pending", "complete"):
-        raise ValueError("status must be new, pending or complete")
+    if status not in ("new", "pending", "complete", "on_hold"):
+        raise ValueError("status must be new, pending, complete or on_hold")
     q = "UPDATE actions SET status=?, status_basis='manual', updated=? WHERE ref=?" + (" AND loaded_from=?" if loaded_from else "")
     cur = con.execute(q, (status, store.today(), ref) + ((loaded_from,) if loaded_from else ()))
     con.commit()

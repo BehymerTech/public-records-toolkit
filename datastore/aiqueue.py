@@ -40,7 +40,7 @@ def classify_all(con):
             cls, _ = classify(kind, title, nxt, st)
             con.execute("UPDATE actions SET ai_class=?, ai_class_basis='rule' WHERE id=? AND (ai_class!=? OR ai_class_basis!='rule')", (cls, id_, cls))
         out[cls] = out.get(cls, 0) + 1
-        if cls == "ai" and status != "complete" and state == "" and rev == "":
+        if cls == "ai" and status not in ("complete", "on_hold") and state == "" and rev == "":
             con.execute("UPDATE actions SET ai_state='queued' WHERE id=?", (id_,)); out["queued"] += 1
         elif cls == "human" and state in ("queued", "working"):
             con.execute("UPDATE actions SET ai_state='' WHERE id=?", (id_,))
@@ -50,7 +50,7 @@ def set_class(con, action_id, cls):
     """A person's choice: ai or human. Sets it manual so the rules leave it alone."""
     if cls not in ("ai", "human"):
         raise ValueError("class must be ai or human")
-    cur = con.execute("UPDATE actions SET ai_class=?, ai_class_basis='manual', ai_state=CASE WHEN ?='ai' AND status!='complete' AND ai_state='' AND review_state='' THEN 'queued' WHEN ?='human' AND ai_state IN ('queued','working') THEN '' ELSE ai_state END, updated=? WHERE id=?",
+    cur = con.execute("UPDATE actions SET ai_class=?, ai_class_basis='manual', ai_state=CASE WHEN ?='ai' AND status NOT IN ('complete','on_hold') AND ai_state='' AND review_state='' THEN 'queued' WHEN ?='human' AND ai_state IN ('queued','working') THEN '' ELSE ai_state END, updated=? WHERE id=?",
                       (cls, cls, cls, store.today(), action_id))
     return cur.rowcount
 
@@ -144,7 +144,7 @@ def context(con, row):
 def comment_added(con, action_id, actor=""):
     """The investigator commented on a task the AI has already written up (or failed): queue it again so the next sweep takes the comment into account.
     The earlier write-up stays visible until the new one replaces it. Tasks classed `human`, not yet worked, or being worked are left alone."""
-    cur = con.execute("UPDATE actions SET ai_state='queued', review_state='' WHERE id=? AND ai_class='ai' AND status!='complete' AND ai_state IN ('done','failed')", (action_id,))
+    cur = con.execute("UPDATE actions SET ai_state='queued', review_state='' WHERE id=? AND ai_class='ai' AND status NOT IN ('complete','on_hold') AND ai_state IN ('done','failed')", (action_id,))
     if cur.rowcount == 1:
         from . import triage
         triage.log(con, action_id, "A new comment queued this task for the AI pass again", actor)
@@ -154,7 +154,7 @@ def claim(con, limit=5):
     """Take up to `limit` queued tasks (oldest first), mark them working and return their context. Tasks stuck `working` past STALE_MINUTES go back to the queue first."""
     cutoff = (datetime.datetime.now() - datetime.timedelta(minutes=STALE_MINUTES)).isoformat(timespec="seconds")
     con.execute("UPDATE actions SET ai_state='queued' WHERE ai_state='working' AND COALESCE(ai_at,'')<?", (cutoff,))
-    rows = con.execute("SELECT id, ref, kind, title, status, status_text, next_step, source_evidence, subject_entity_id FROM actions WHERE ai_state='queued' AND ai_class='ai' ORDER BY COALESCE(sent_date,'') DESC, ref LIMIT ?", (limit,)).fetchall()
+    rows = con.execute("SELECT id, ref, kind, title, status, status_text, next_step, source_evidence, subject_entity_id FROM actions WHERE ai_state='queued' AND ai_class='ai' AND status!='on_hold' ORDER BY COALESCE(sent_date,'') DESC, ref LIMIT ?", (limit,)).fetchall()
     out = [context(con, r) for r in rows]
     for r in rows:
         con.execute("UPDATE actions SET ai_state='working', ai_at=? WHERE id=?", (now(), r[0]))
@@ -196,6 +196,8 @@ def owner(a):
     done: complete; ai: queued or being worked by the AI pass; you: an AI result waits for review, or a human task; agency: sent out, waiting on a reply."""
     if a.get("status") == "complete":
         return "done", "complete"
+    if a.get("status") == "on_hold":
+        return "hold", "on hold: paused until you take it off hold"
     if a.get("ai_state") in ("queued", "working"):
         return "ai", "the AI pass has it" + (" (working now)" if a["ai_state"] == "working" else " (queued for the next sweep)")
     if a.get("review_state") == "needed":
@@ -212,7 +214,7 @@ def hand_off(con, action_id, to, actor=""):
     if to not in ("ai", "you"):
         raise ValueError("to must be ai or you")
     if to == "ai":
-        cur = con.execute("UPDATE actions SET ai_class='ai', ai_class_basis='manual', ai_state='queued', review_state='', updated=? WHERE id=? AND status!='complete' AND ai_state NOT IN ('queued','working')", (store.today(), action_id))
+        cur = con.execute("UPDATE actions SET ai_class='ai', ai_class_basis='manual', ai_state='queued', review_state='', updated=? WHERE id=? AND status NOT IN ('complete','on_hold') AND ai_state NOT IN ('queued','working')", (store.today(), action_id))
     else:
         cur = con.execute("UPDATE actions SET ai_class='human', ai_class_basis='manual', ai_state='', updated=? WHERE id=?", (store.today(), action_id))
     if cur.rowcount == 1:

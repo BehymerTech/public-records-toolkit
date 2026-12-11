@@ -5,7 +5,7 @@ from datastore import actions as actions_mod, aiqueue, lifecycle, store, triage
 from . import _db
 from .. import who
 
-STATUSES = ("new", "pending", "complete")
+STATUSES = ("new", "pending", "complete", "on_hold")
 KINDS = ("records_request", "outreach", "draft", "follow_up")
 EDITABLE = {"due_date": "date", "due_basis": "basis", "jurisdiction": "text", "next_step": "text", "last_contact": "date",
             "closed_date": "date", "portal_ref": "text", "thread_ref": "text", "title": "text", "status_text": "text"}
@@ -61,7 +61,7 @@ def register(routes, ctx):
                 args += [_db.like(q["q"])] * 5
             sql = f"""SELECT {COLS} {FROM}
                       {'WHERE ' + ' AND '.join(where) if where else ''}
-                      {_db.order_by(q, SORTS, "CASE a.status WHEN 'new' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END, COALESCE(a.sent_date,'') DESC, a.ref", "a.ref")}
+                      {_db.order_by(q, SORTS, "CASE a.status WHEN 'new' THEN 0 WHEN 'pending' THEN 1 WHEN 'on_hold' THEN 2 ELSE 3 END, COALESCE(a.sent_date,'') DESC, a.ref", "a.ref")}
                       LIMIT 500"""
             rows = _decorate(con, [dict(r) for r in con.execute(sql, args)])
             if q.get("attention") == "1":
@@ -168,16 +168,14 @@ def register(routes, ctx):
     def set_status(ctx, m, body, q=None):
         status = (body or {}).get("status")
         if status not in STATUSES:
-            return 400, {"error": "status must be new, pending or complete"}
+            return 400, {"error": "status must be new, pending, complete or on_hold"}
         if not _db.path(ctx).exists():
             return 404, {"error": "no datastore"}
         con = _db.rw(ctx)
         try:
-            cur = con.execute("UPDATE actions SET status=?, status_basis='manual', updated=? WHERE id=?", (status, store.today(), m.group(1)))
-            if cur.rowcount:
-                triage.log(con, m.group(1), f"Status set to {status}", who.name())
+            ok = triage.set_status(con, m.group(1), status, who.name(), str((body or {}).get("why") or ""))
             con.commit()
-            if cur.rowcount == 0:
+            if not ok:
                 return 404, {"error": "no such action"}
             return 200, {"id": m.group(1), "status": status, "status_basis": "manual"}
         finally:
@@ -204,8 +202,8 @@ def register(routes, ctx):
             row = con.execute("SELECT status, ai_state FROM actions WHERE id=?", (m.group(1),)).fetchone()
             if row is None:
                 return 404, {"error": "no such action"}
-            if to == "ai" and row[0] == "complete":
-                return 400, {"error": "a complete task is not sent to the AI pass; reopen it first"}
+            if to == "ai" and row[0] in ("complete", "on_hold"):
+                return 400, {"error": "a task that is complete or on hold is not sent to the AI pass; reopen it first"}
             if to == "ai" and row[1] in ("queued", "working"):
                 return 400, {"error": "the AI pass already has this task"}
             aiqueue.hand_off(con, m.group(1), to, who.name())
@@ -251,7 +249,7 @@ def register(routes, ctx):
         if op not in ("hand-off-ai", "take-back", "assign", "status", "priority", "accept", "reject"):
             return 400, {"error": "unknown operation"}
         if op == "status" and val not in STATUSES:
-            return 400, {"error": "status must be new, pending or complete"}
+            return 400, {"error": "status must be new, pending, complete or on_hold"}
         me = who.name()
         if op == "assign" and val == "me":
             val = me
@@ -264,14 +262,13 @@ def register(routes, ctx):
                     continue
                 ok = False
                 if op == "hand-off-ai":
-                    ok = row[1] != "complete" and row[2] not in ("queued", "working") and aiqueue.hand_off(con, i, "ai", me)
+                    ok = row[1] not in ("complete", "on_hold") and row[2] not in ("queued", "working") and aiqueue.hand_off(con, i, "ai", me)
                 elif op == "take-back":
                     ok = aiqueue.hand_off(con, i, "you", me)
                 elif op == "assign":
                     ok = triage.assign(con, i, val, me)
                 elif op == "status":
-                    ok = con.execute("UPDATE actions SET status=?, status_basis='manual', updated=? WHERE id=?", (val, store.today(), i)).rowcount == 1
-                    if ok: triage.log(con, i, f"Status set to {val}", me)
+                    ok = triage.set_status(con, i, val, me, str(b.get("why") or ""))
                 elif op == "priority":
                     try: ok = triage.set_priority(con, i, str(val), me)
                     except ValueError as e: return 400, {"error": str(e)}

@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS actions (
   to_entity_id      TEXT REFERENCES entities(id),           -- recipient agency or person
   subject_entity_id TEXT REFERENCES entities(id),           -- who or what the action is about, when a single one
   sent_date         TEXT,
-  status            TEXT NOT NULL CHECK (status IN ('new','pending','complete')),
+  status            TEXT NOT NULL CHECK (status IN ('new','pending','complete','on_hold')),
   status_text       TEXT NOT NULL DEFAULT '',               -- the original status wording
   status_basis      TEXT NOT NULL DEFAULT 'heuristic',      -- heuristic | manual (set manual once a person confirms)
   thread_ref        TEXT NOT NULL DEFAULT '',               -- Gmail thread / portal reference
