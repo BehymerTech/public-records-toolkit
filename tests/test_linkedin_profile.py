@@ -90,7 +90,8 @@ class Parse(unittest.TestCase):
     def test_writes_nothing_when_unsure(self):
         self.assertIsNone(pf.parse(GROUPED, "memo.png"))                                   # no profile address in the name
         self.assertIsNone(pf.parse(GROUPED, "www.linkedin.com_in_someone-else-0a004991_.png"))   # the named person is not on the page
-        self.assertIsNone(pf.parse(GROUPED.replace("Experience", "Résumé"), NAME))           # no Experience section
+        d = pf.parse(GROUPED.replace("Experience", "Résumé"), NAME)                          # no Experience section: the header (counts, headline) is kept, no jobs invented
+        self.assertEqual((d["jobs"], d["connections"]), ([], 66))
         self.assertIsNone(pf.parse("Pat Example\nExperience\nnothing dated here", NAME))   # no dated jobs
         self.assertIsNone(pf.parse("Date  Doc\n10/10/2017 201700000001 ARTICLES", "a.pdf"))  # another kind of document
 

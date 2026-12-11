@@ -72,7 +72,7 @@ export function commentsPanel(api, type, id) {
     title.textContent = `Comments (${rows.length})`;
     list.replaceChildren(...rows.map((c) => {
       const edit = h("button", { class: "link" }, "edit"), del = h("button", { class: "link" }, "delete");
-      const body = h("div", { class: "commentbody" }, c.body);
+      const body = h("div", { class: "commentbody" }, md(c.body));
       edit.addEventListener("click", () => {
         const t = h("textarea", { rows: 3, "aria-label": "Edit comment" }, c.body), save = h("button", { class: "primary" }, "Save");
         save.addEventListener("click", async () => { try { await api.put("/api/comments/" + c.id, { body: t.value }); await load(); } catch (e) { msg.className = "msg err"; msg.textContent = e.message; } });
@@ -114,6 +114,9 @@ async function parse(r) {
   return data;
 }
 
+import { render as renderMd } from "/markdown.js";
+// Free text that people or the AI write as Markdown: built from DOM nodes (never innerHTML), links open in a new tab, nothing else can inject markup.
+export function md(text, cls = "") { const d = h("div", { class: ("md " + cls).trim() }); d.append(renderMd(String(text ?? ""), { resolve: (href) => /^https?:/i.test(href) ? { href, external: true } : null })); return d; }
 import { mountThemePicker } from "/theme.js";
 import { icon } from "/icons.js";
 
