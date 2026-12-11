@@ -393,3 +393,22 @@ CREATE TABLE IF NOT EXISTS saved_filters (
   created TEXT NOT NULL,
   UNIQUE (owner, page, name)
 );
+
+-- Changes the AI pass proposed while working a Triage task: a fact or a link, each with the exact quote from an evidence item that supports it.
+-- A high-confidence change whose quote checks out against the evidence text is applied at once (and can be undone); everything else waits for a person.
+CREATE TABLE IF NOT EXISTS ai_enrichments (
+  id          TEXT PRIMARY KEY,
+  action_id   TEXT NOT NULL REFERENCES actions(id),
+  kind        TEXT NOT NULL CHECK (kind IN ('fact','link')),
+  payload     TEXT NOT NULL,                                -- JSON: what to record (entity ids resolved)
+  summary     TEXT NOT NULL DEFAULT '',                     -- one readable line
+  confidence  TEXT NOT NULL DEFAULT 'low',                  -- high | medium | low, as the AI stated it
+  evidence    TEXT NOT NULL DEFAULT '',
+  quote       TEXT NOT NULL DEFAULT '',
+  status      TEXT NOT NULL CHECK (status IN ('applied','proposed','dismissed','undone')),
+  reason      TEXT NOT NULL DEFAULT '',                     -- why it was not applied automatically, or what happened
+  applied_id  TEXT NOT NULL DEFAULT '',                     -- id of the fact or link it created
+  created     TEXT NOT NULL,
+  decided_by  TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_ai_enrichments_action ON ai_enrichments(action_id);

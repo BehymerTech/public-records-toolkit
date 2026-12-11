@@ -285,3 +285,4 @@ li.aicomment { border-left:3px solid var(--accent); padding-left:.6rem; backgrou
 .bulkbar { display:flex; gap:.6rem; align-items:center; margin:.4rem 0; flex-wrap:wrap; } .badge.urg-critical { color:var(--err); } .badge.urg-high { color:var(--warn); } .badge.urg-medium { color:var(--accent); } .badge.urg-low { color:inherit; opacity:.7; }
 .badge.on_hold { color:var(--muted); }
 .commentbox { width:100%; box-sizing:border-box; min-height:7rem; resize:vertical; } .inlinecomments { margin-top:.5rem; } .inlinecomments .comments h2 { font-size:.95rem; margin:.2rem 0; }
+.aichanges { margin:.4rem 0; padding:.4rem .7rem; border-left:3px solid var(--accent); } .aichanges ul { margin:.3rem 0; padding-left:1.1rem; } .aichanges li { margin:.3rem 0; } li.chg-undone, li.chg-dismissed { opacity:.55; text-decoration:line-through; }
