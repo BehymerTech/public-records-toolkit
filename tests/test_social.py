@@ -124,3 +124,4 @@ class Api(unittest.TestCase):
         self.assertEqual(self.call("GET", "/api/entities?type=Social")[1]["total"] >= 0, True)
         self.assertEqual(self.call("POST", "/api/social/" + self.person + "/owners", {"owner_id": self.biz})[0], 400)                     # a person is not an account
         self.assertEqual(self.call("GET", "/api/social/platforms")[1]["platforms"][0], "Facebook")
+

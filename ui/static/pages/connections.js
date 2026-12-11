@@ -112,8 +112,8 @@ export async function render(root, api, arg = "") {
     for (const n of nodes) n.deg = nbrs.get(n.id).size;                                         // how many other nodes it connects to
     const H = Math.max(900, Math.min(2400, 600 + nodes.length * 14));
     if (sel && !idx.has(sel)) { location.replace("#connections/" + sel); return; }          // not in the tracker yet: show what the records tie to it
+    for (const g of new Set(nodes.flatMap((n) => [n.group, ...n.groups]))) onGroup.add(g);      // before the layout: visibleNode needs the groups to know what to place
     layout(nodes.filter(visibleNode), edges.filter((e) => visibleNode(idx.get(e.a)) && visibleNode(idx.get(e.b))), W, H);
-    for (const g of new Set(nodes.flatMap((n) => [n.group, ...n.groups]))) onGroup.add(g);
     draw(H);
   }
 
