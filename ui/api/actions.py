@@ -36,6 +36,7 @@ def _decorate(con, rows):
         sent = lifecycle.parse(a["sent_date"])
         a["age_days"] = (_today() - sent).days if sent and a["status"] != "complete" else None
         a["phase"], a["attention"] = lifecycle.assess(a, kind, la, _today())
+        a["owner"], a["owner_why"] = aiqueue.owner(a)
     return rows
 
 def register(routes, ctx):
@@ -63,11 +64,16 @@ def register(routes, ctx):
             rows = _decorate(con, [dict(r) for r in con.execute(sql, args)])
             if q.get("attention") == "1":
                 rows = [r for r in rows if r["attention"]]
+            if q.get("owner"):
+                rows = [r for r in rows if r["owner"] == q["owner"]]
             if q.get("phase"):
                 rows = [r for r in rows if r["phase"] == q["phase"]]
             counts = dict(con.execute("SELECT status, COUNT(*) FROM actions GROUP BY status").fetchall())
             allrows = _decorate(con, [dict(r) for r in con.execute(f"SELECT {COLS} {FROM}")])
-            return 200, {"datastore": True, "rows": rows, "counts": counts, "attention_count": sum(1 for r in allrows if r["attention"]), "ai": aiqueue.counts(con)}
+            owners = {}
+            for r in allrows:
+                owners[r["owner"]] = owners.get(r["owner"], 0) + 1
+            return 200, {"datastore": True, "rows": rows, "counts": counts, "owners": owners, "attention_count": sum(1 for r in allrows if r["attention"]), "ai": aiqueue.counts(con)}
         finally:
             con.close()
 
@@ -176,6 +182,26 @@ def register(routes, ctx):
         finally:
             con.close()
 
+    def hand_off(ctx, m, body, q=None):
+        to = (body or {}).get("to")
+        if to not in ("ai", "you"):
+            return 400, {"error": "to must be ai or you"}
+        con = _db.rw(ctx)
+        try:
+            row = con.execute("SELECT status, ai_state FROM actions WHERE id=?", (m.group(1),)).fetchone()
+            if row is None:
+                return 404, {"error": "no such action"}
+            if to == "ai" and row[0] == "complete":
+                return 400, {"error": "a complete task is not sent to the AI pass; reopen it first"}
+            if to == "ai" and row[1] in ("queued", "working"):
+                return 400, {"error": "the AI pass already has this task"}
+            aiqueue.hand_off(con, m.group(1), to)
+            con.execute("INSERT INTO action_events(id, action_id, event_date, kind, summary, created) VALUES (?,?,?,?,?,?)", (__import__("uuid").uuid4().hex, m.group(1), store.today(), "note", "Passed to the AI pass for another look" if to == "ai" else "Taken back by the investigator", aiqueue.now()))
+            con.commit()
+            return 200, {"id": m.group(1), "owner": "ai" if to == "ai" else "you"}
+        finally:
+            con.close()
+
     def review_ai(ctx, m, body, q=None):
         acc = (body or {}).get("accepted")
         if not isinstance(acc, bool):
@@ -203,4 +229,5 @@ def register(routes, ctx):
     routes.add("DELETE", rf"/api/actions/{ID}/events/{ID}", delete_event)
     routes.add("PUT", rf"/api/actions/{ID}/status", set_status)
     routes.add("PUT", rf"/api/actions/{ID}/ai-class", set_ai_class)
+    routes.add("PUT", rf"/api/actions/{ID}/hand-off", hand_off)
     routes.add("PUT", rf"/api/actions/{ID}/review", review_ai)
