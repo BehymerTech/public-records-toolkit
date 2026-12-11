@@ -6,6 +6,10 @@ tesseract, scanned pages are reported as unread instead of failing the file. Sta
 import json, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
+STAMP = re.compile(r"^\s*DOC ID\s*-*>?\s*\d+\s*$", re.M | re.I)     # the Secretary of State prints this on every page of a scanned filing; it is not content
+def body_chars(t):
+    return len(STAMP.sub("", t).strip())
+
 MIN_CHARS = 25                       # a page with fewer characters than this is treated as a scan
 IMAGES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".gif", ".webp"}
 
@@ -75,7 +79,7 @@ def extract(path, dpi=200, have_ocr=None):
     with tempfile.TemporaryDirectory() as tmp:
         for i in range(1, n + 1):
             t = layer_text(path, i)
-            if len(t.strip()) >= MIN_CHARS:
+            if body_chars(t) >= MIN_CHARS:
                 pages.append(t); methods.append("text")
             elif have_ocr:
                 pages.append(ocr_page(path, i, dpi, tmp)); methods.append("ocr")
