@@ -1,10 +1,11 @@
 // Actions page: records requests, outreach, drafts and follow-ups. Statuses are guesses until a person confirms them.
 import { h, qs, evLinks, sortHead, commentsPanel, md } from "/app.js";
 
-const STATUSES = ["new", "pending", "complete"];
+const STATUSES = ["new", "pending", "complete", "on_hold"];
+const SLABEL = (s) => (s === "on_hold" ? "on hold" : s);
 const ASSIGNEES = { "": "Anyone", me: "Me", none: "Unassigned" };
 const URGENCIES = { "": "Any", critical: "Critical", high: "High", medium: "Medium", low: "Low" };
-const OWNERS = { "": "Anyone", you: "Investigator (you)", ai: "AI pass", agency: "Agency", done: "Done" };
+const OWNERS = { "": "Anyone", you: "Investigator (you)", ai: "AI pass", agency: "Agency", hold: "On hold", done: "Done" };
 const AI_FILTERS = { "": "Any", review: "AI result needs my review", queued: "Queued for the AI pass", ai: "AI tasks", human: "Human tasks", reviewed: "Reviewed AI results" };
 const KINDS = { records_request: "Records request", outreach: "Outreach", draft: "Draft", follow_up: "Follow-up" };
 
@@ -16,7 +17,7 @@ export async function render(root, api, arg = "") {
   const body = h("tbody");
   let timer;
 
-  const status = h("select", { id: "f-status", "aria-label": "Status" }, [h("option", { value: "" }, "Any"), ...STATUSES.map((s) => h("option", { value: s, selected: s === f.status }, s))]);
+  const status = h("select", { id: "f-status", "aria-label": "Status" }, [h("option", { value: "" }, "Any"), ...STATUSES.map((s) => h("option", { value: s, selected: s === f.status }, SLABEL(s)))]);
   const kind = h("select", { id: "f-kind", "aria-label": "Kind" }, [h("option", { value: "" }, "Any"), ...Object.entries(KINDS).map(([k, v]) => h("option", { value: k }, v))]);
   const ai = h("select", { id: "f-ai", "aria-label": "AI pass" }, Object.entries(AI_FILTERS).map(([k, v]) => h("option", { value: k, selected: k === f.ai }, v)));
   ai.addEventListener("change", () => { f.ai = ai.value; load(); });
@@ -41,7 +42,7 @@ export async function render(root, api, arg = "") {
   delBtn.addEventListener("click", async () => { if (saved.value) { await api.del("/api/triage/filters/" + saved.value); await loadSaved(); } });
   // Bulk actions on the ticked rows.
   const bulkMsg = h("span", { class: "small", role: "status" });
-  const bulkSel = h("select", { id: "bulk-op", "aria-label": "Do this to the ticked rows" }, [["", "With the ticked rows…"], ["hand-off-ai", "Send to the AI pass"], ["take-back", "Take back (human task)"], ["assign:me", "Assign to me"], ["assign:", "Unassign"], ["accept", "Accept AI results"], ["reject", "Reject AI results"], ["status:pending", "Mark pending"], ["status:complete", "Mark complete"], ["priority:critical", "Priority: critical"], ["priority:high", "Priority: high"], ["priority:low", "Priority: low"], ["priority:", "Priority: automatic"]].map(([v, t]) => h("option", { value: v }, t)));
+  const bulkSel = h("select", { id: "bulk-op", "aria-label": "Do this to the ticked rows" }, [["", "With the ticked rows…"], ["hand-off-ai", "Send to the AI pass"], ["take-back", "Take back (human task)"], ["assign:me", "Assign to me"], ["assign:", "Unassign"], ["accept", "Accept AI results"], ["reject", "Reject AI results"], ["status:pending", "Mark pending"], ["status:on_hold", "Put on hold"], ["status:complete", "Mark complete"], ["priority:critical", "Priority: critical"], ["priority:high", "Priority: high"], ["priority:low", "Priority: low"], ["priority:", "Priority: automatic"]].map(([v, t]) => h("option", { value: v }, t)));
   const bulkGo = h("button", { type: "button", class: "primary" }, "Apply");
   bulkGo.addEventListener("click", async () => {
     if (!bulkSel.value || !picked.size) { bulkMsg.textContent = "Tick some rows and choose what to do."; return; }
@@ -80,11 +81,12 @@ export async function render(root, api, arg = "") {
     return h("span", {}, c, " ");
   }
   function row(a) {
-    const sel = h("select", { "aria-label": `Status of ${a.ref}` }, STATUSES.map((s) => h("option", { value: s, selected: s === a.status }, s)));
+    const sel = h("select", { "aria-label": `Status of ${a.ref}` }, STATUSES.map((s) => h("option", { value: s, selected: s === a.status }, SLABEL(s))));
     const note = h("div", { class: "guess" }, a.status_basis === "manual" ? "confirmed" : "guessed from wording; not yet confirmed");
     sel.addEventListener("change", async () => {
       try {
-        await api.put(`/api/actions/${a.id}/status`, { status: sel.value });
+        const why = sel.value === "on_hold" ? (prompt("Why is it on hold? (optional; goes in the history)") || "") : "";
+        await api.put(`/api/actions/${a.id}/status`, { status: sel.value, why });
         note.textContent = "confirmed";
         a.status_basis = "manual";
         load(false);
@@ -95,7 +97,7 @@ export async function render(root, api, arg = "") {
       h("td", { class: "cell-title" }, h("a", { href: "#triage/" + a.id }, a.title), ownerLine(a), aiBlock(a), a.status_text ? h("div", { class: "small" }, a.status_text) : "", a.next_step ? h("div", { class: "small" }, "Next: " + a.next_step) : ""),
       h("td", {}, a.to_name || ""), h("td", {}, a.sent_date || "", a.age_days != null ? h("div", { class: "small" }, a.age_days + " days") : ""),
       h("td", {}, a.due_date || ""),
-      h("td", {}, h("span", { class: "badge " + a.status }, a.status), " ", sel, note,
+      h("td", {}, h("span", { class: "badge " + a.status }, SLABEL(a.status)), " ", sel, note,
         h("div", { class: "small" }, "Phase: " + a.phase), a.attention.map((r) => h("div", { class: "warnflag small" }, r))),
       h("td", {}, evLinks(a.source_evidence)),
       h("td", {}, commentBtn(a)));
@@ -157,7 +159,7 @@ export async function render(root, api, arg = "") {
     const d = await api.get("/api/actions" + qs(f));
     if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 9, class: "empty" }, "No datastore in this case yet. Build one with: python3 -m datastore.ingest <case folder>"))); summary.textContent = ""; return; }
     const c = d.counts;
-    summary.textContent = `${STATUSES.map((s) => `${c[s] || 0} ${s}`).join(" · ")} (all actions) · ${d.attention_count} need attention · AI pass: ${d.ai.queued} queued, ${d.ai.to_review} to review. Showing ${d.rows.length}.`;
+    summary.textContent = `${STATUSES.map((s) => `${c[s] || 0} ${SLABEL(s)}`).join(" · ")} (all actions) · ${d.attention_count} need attention · AI pass: ${d.ai.queued} queued, ${d.ai.to_review} to review. Showing ${d.rows.length}.`;
     tiles.replaceChildren(tile("mine to do", d.tiles.mine, { owner: "you", assignee: "me" }), tile("AI results to review", d.tiles.review, { ai: "review" }, d.tiles.review ? "hot" : ""),
       tile("with the AI pass", d.owners.ai, { owner: "ai" }), tile("with an agency", d.owners.agency, { owner: "agency" }), tile("critical", d.tiles.critical, { urgency: "critical" }, d.tiles.critical ? "hot" : ""), tile("high", d.tiles.high, { urgency: "high" }));
     counts = await api.get("/api/comments/counts?type=action");
@@ -238,8 +240,8 @@ async function detail(root, api, id) {
   });
   const assignBtn = () => { const b = h("button", { class: "link", type: "button" }, a.assignee ? "unassign" : "assign to me"); b.addEventListener("click", async () => { try { await api.put(`/api/actions/${id}/assign`, { assignee: a.assignee ? "" : "me" }); root.replaceChildren(); await detail(root, api, id); } catch (e) { say(e.message, false); } }); return b; };
   const prioSel = () => { const s = h("select", { "aria-label": "Set urgency" }, [["", "automatic"], ["critical", "critical"], ["high", "high"], ["medium", "medium"], ["low", "low"]].map(([v, t]) => h("option", { value: v, selected: v === (a.priority || "") }, t))); s.addEventListener("change", async () => { try { await api.put(`/api/actions/${id}/priority`, { priority: s.value }); root.replaceChildren(); await detail(root, api, id); } catch (e) { say(e.message, false); } }); return s; };
-  const sel = h("select", { id: "d-status" }, STATUSES.map((s) => h("option", { value: s, selected: s === a.status }, s)));
-  sel.addEventListener("change", async () => { try { await api.put(`/api/actions/${id}/status`, { status: sel.value }); say("Status confirmed."); } catch (e) { say(e.message, false); } });
+  const sel = h("select", { id: "d-status" }, STATUSES.map((s) => h("option", { value: s, selected: s === a.status }, SLABEL(s))));
+  sel.addEventListener("change", async () => { try { const why = sel.value === "on_hold" ? (prompt("Why is it on hold? (optional; goes in the history)") || "") : ""; await api.put(`/api/actions/${id}/status`, { status: sel.value, why }); say("Status confirmed."); } catch (e) { say(e.message, false); } });
 
   root.replaceChildren(h("a", { class: "back", href: "#triage" }, "← Triage"), h("h2", {}, `${a.ref}: ${a.title}`),
     h("dl", { class: "kv" }, h("dt", {}, "Kind"), h("dd", {}, KINDS[a.kind] || a.kind), h("dt", {}, "To"), h("dd", {}, a.to_name || ""), h("dt", {}, "Sent"), h("dd", {}, (a.sent_date || "") + (a.age_days != null ? ` (${a.age_days} days ago)` : "")),

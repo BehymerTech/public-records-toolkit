@@ -29,7 +29,7 @@ export async function render(root, api) {
         h("div", { class: "tile" }, h("div", { class: "label" }, icon("doc", 16), " Facts"), h("div", { class: "stat" }, n(d.facts)), h("div", { class: "sub" }, "each with its source evidence")),
         h("div", { class: "tile" }, h("div", { class: "label" }, icon("triage", 16), " Triage"),
           h("div", { class: "stat" }, n(Object.values(d.actions).reduce((a, b) => a + b, 0))),
-          h("div", { class: "chips" }, ["new", "pending", "complete"].map((s) => chip(`${n(d.actions[s])} ${s}`, "#triage/" + s))),
+          h("div", { class: "chips" }, ["new", "pending", "on_hold", "complete"].filter((s) => s !== "on_hold" || d.actions.on_hold).map((s) => chip(`${n(d.actions[s])} ${s === "on_hold" ? "on hold" : s}`, "#triage/" + s))),
           d.actions_attention ? h("div", { class: "sub" }, h("a", { class: "warnflag", href: "#triage/attention" }, `${n(d.actions_attention)} need attention (overdue, a reply is owed, or no activity)`)) : "",
           d.actions_unconfirmed ? h("div", { class: "sub warnflag" }, `${n(d.actions_unconfirmed)} statuses are guesses, not yet confirmed`) : ""),
         h("a", { class: "tile", href: "#boards/notes" }, h("div", { class: "label" }, icon("board-notes", 16), " Board notes"), h("div", { class: "stat" }, n(Object.values(d.board_notes).reduce((a, b) => a + b, 0))),

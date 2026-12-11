@@ -13,6 +13,19 @@ def log(con, action_id, summary, actor=""):
                 (eid, action_id, store.today(), "note", summary[:2000], store.today(), actor or ""))
     return eid
 
+STATUSES = ("new", "pending", "complete", "on_hold")
+
+def set_status(con, action_id, status, actor="", why=""):
+    """A person sets a task's status (always manual). Putting a task on hold takes it out of the AI queue and stops it being flagged overdue; the history says who and why."""
+    if status not in STATUSES:
+        raise ValueError("status must be new, pending, complete or on hold")
+    cur = con.execute("UPDATE actions SET status=?, status_basis='manual', updated=? WHERE id=?", (status, store.today(), action_id))
+    if cur.rowcount:
+        if status == "on_hold":
+            con.execute("UPDATE actions SET ai_state='' WHERE id=? AND ai_state='queued'", (action_id,))
+        log(con, action_id, "Put on hold" + (f": {why.strip()[:300]}" if why.strip() else "") if status == "on_hold" else f"Status set to {status}", actor)
+    return cur.rowcount == 1
+
 def assign(con, action_id, username, actor=""):
     """Give a task to a person ('' to unassign). Returns False when the task does not exist."""
     old = con.execute("SELECT assignee FROM actions WHERE id=?", (action_id,)).fetchone()
@@ -35,8 +48,8 @@ def set_priority(con, action_id, priority, actor=""):
 def urgency(a, today):
     """('critical'|'high'|'medium'|'low', why). A person's override wins. Otherwise: overdue is critical; a flag from the lifecycle rules (a reply is owed, no activity)
     or a due date within a week is high; an AI result waiting for review is medium; the rest is low. Complete tasks are always low."""
-    if a.get("status") == "complete":
-        return "low", "complete"
+    if a.get("status") in ("complete", "on_hold"):
+        return "low", "complete" if a["status"] == "complete" else "on hold"
     if a.get("priority") in PRIORITIES:
         return a["priority"], "set by a person"
     due = a.get("due_date")

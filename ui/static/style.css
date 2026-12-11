@@ -283,3 +283,4 @@ li.aicomment { border-left:3px solid var(--accent); padding-left:.6rem; backgrou
 .tiles { display:flex; gap:.6rem; flex-wrap:wrap; margin:.4rem 0 .8rem; } .tile { display:flex; flex-direction:column; align-items:flex-start; min-width:7.5rem; padding:.5rem .8rem; border:1px solid var(--line); border-radius:8px; background:var(--card, transparent); color:inherit; cursor:pointer; text-align:left; }
 .tile .n { font-size:1.6rem; font-weight:700; line-height:1.1; } .tile .l { font-size:.78rem; opacity:.8; } .tile:hover { border-color:var(--accent); } .tile.hot .n { color:var(--warn); }
 .bulkbar { display:flex; gap:.6rem; align-items:center; margin:.4rem 0; flex-wrap:wrap; } .badge.urg-critical { color:var(--err); } .badge.urg-high { color:var(--warn); } .badge.urg-medium { color:var(--accent); } .badge.urg-low { color:inherit; opacity:.7; }
+.badge.on_hold { color:var(--muted); }

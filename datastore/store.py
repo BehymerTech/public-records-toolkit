@@ -47,6 +47,39 @@ def _allow_social(con):
     finally:
         con.execute("PRAGMA foreign_keys=ON")
 
+def _allow_on_hold(con):
+    """Databases made before the On hold status have a CHECK that refuses it: rebuild the actions table the same way (new table, copy, drop, rename)."""
+    row = con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='actions'").fetchone()
+    if not row or "on_hold" in row[0] or "'complete'" not in row[0]:
+        return
+    new_sql, n = re.subn(r"CREATE TABLE (IF NOT EXISTS )?[\"`\[]?actions[\"`\]]?", "CREATE TABLE actions_new", row[0], count=1)
+    new_sql = new_sql.replace("'complete')", "'complete','on_hold')", 1)
+    if n != 1 or "on_hold" not in new_sql:
+        raise RuntimeError("cannot upgrade the actions table: unexpected definition")
+    cols = [r[1] for r in con.execute("PRAGMA table_info(actions)")]
+    idx = [r[0] for r in con.execute("SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='actions' AND sql IS NOT NULL")]
+    con.commit()
+    con.execute("PRAGMA foreign_keys=OFF")
+    try:
+        con.execute("BEGIN")
+        con.execute("DROP TABLE IF EXISTS actions_new")
+        con.execute(new_sql)
+        cl = ",".join(cols)
+        con.execute(f"INSERT INTO actions_new({cl}) SELECT {cl} FROM actions")
+        con.execute("DROP TABLE actions")
+        con.execute("ALTER TABLE actions_new RENAME TO actions")
+        for s in idx:
+            con.execute(s)
+        bad = con.execute("PRAGMA foreign_key_check").fetchall()
+        if bad:
+            raise RuntimeError(f"upgrading the actions table broke {len(bad)} references; nothing was changed")
+        con.execute("COMMIT")
+    except Exception:
+        con.execute("ROLLBACK")
+        raise
+    finally:
+        con.execute("PRAGMA foreign_keys=ON")
+
 def _migrate(con):
     """Bring a database made by an earlier version up to date (columns added later)."""
     _allow_social(con)
@@ -63,6 +96,7 @@ def _migrate(con):
                    ("ai_result", "TEXT NOT NULL DEFAULT ''"), ("ai_at", "TEXT"), ("review_state", "TEXT NOT NULL DEFAULT ''"), ("assignee", "TEXT NOT NULL DEFAULT ''"), ("priority", "TEXT NOT NULL DEFAULT ''")):
         if acols and c not in acols:
             con.execute(f"ALTER TABLE actions ADD COLUMN {c} {ddl}")
+    _allow_on_hold(con)
     fcols = {r[1] for r in con.execute("PRAGMA table_info(findings)")}
     if fcols and "status_manual" not in fcols:
         con.execute("ALTER TABLE findings ADD COLUMN status_manual INTEGER NOT NULL DEFAULT 0")     # 1 = a person set the status; a reload of the source file keeps it
