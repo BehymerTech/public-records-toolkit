@@ -24,7 +24,7 @@ terms_note: "Public record; see the source site's terms."
 
 ## Runtime
 - The runner passes inputs as one JSON object on **stdin** and reads one JSON document from **stdout**. Non-zero exit, invalid JSON or failed validation means nothing is written.
-- The connector never receives the case path. The **runner** assigns the next `EV-NNNN`, writes the evidence folder, hashes every file, writes `manifest.csv`, and loads facts, so provenance is uniform.
+- The connector never receives the case path. The **runner** assigns the next `EV-NNNN`, writes the evidence folder, hashes every file, records the item in the database (summary, text, SHA-256 of every original, chain of custody) and loads facts, so provenance is uniform.
 
 ## Output document
 ```json

@@ -2,6 +2,7 @@ import sqlite3, importlib.util, json, shutil, sys, tempfile, unittest
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+import evhelp
 from datastore import ingest, layout
 from runner import pipeline, run as runner
 
@@ -37,8 +38,8 @@ class Pipeline(unittest.TestCase):
         folder = next(layout.evidence_items_dir(self.case).glob(f"{ev}-*"))
         self.assertEqual(ingest.verify_manifest(folder), [])
         self.assertTrue((folder / "originals" / "Budget memo.pdf").read_bytes().startswith(b"%PDF"))                 # the original, byte for byte
-        self.assertIn("Example budget memo for the board", (folder / "text" / "Budget memo.txt").read_text())
-        self.assertIn("1 page(s): 1 read from the text layer", (folder / "content.md").read_text())
+        self.assertIn("Example budget memo for the board", evhelp.read(folder, "text/Budget memo.txt"))
+        self.assertIn("1 page(s): 1 read from the text layer", evhelp.read(folder, "content.md"))
         self.assertTrue((self.case / "dropbox" / "processed" / f"{ev}--Budget memo.pdf").exists())
         self.assertEqual(list((self.case / "dropbox" / "inbox").glob("*")), [])
         steps = [(e["stage"], e["status"]) for e in pipeline.events(self.case) if e["file"] == "Budget memo.pdf"]

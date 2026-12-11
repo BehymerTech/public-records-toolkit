@@ -30,7 +30,7 @@ Public-interest oversight of public bodies and public officials' official conduc
 6. **Nothing is sent on the user's behalf.** Drafts only.
 
 ## Reuse of upstream work
-Selected pieces from assafkip/investigators-copilot (MIT) may be copied with notices kept: the evidence-item format, chain-of-custody protocol, claims-ledger and sycophancy rules, structured analysis. Nothing else is taken.
+Selected pieces from assafkip/investigators-copilot (MIT) may be copied with notices kept: the evidence-item format, chain-of-custody protocol, claims-ledger and sycophancy rules, structured analysis. Nothing else is taken. The toolkit is self-contained: it does not import, call or modify the investigators-copilot repository, and it no longer writes the evidence files that repository's scripts expect (`manifest.csv`, `chain-of-custody.md`); tools that need them use the generated custody bundle. New capabilities are built here, with that repository credited as the source where something was adapted.
 
 ## Open decisions
 - License (MIT, Apache-2.0, or AGPL).

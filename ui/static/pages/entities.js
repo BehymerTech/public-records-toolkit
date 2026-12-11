@@ -34,7 +34,7 @@ function ownerPicker(api, fixed) {
 }
 
 // Manage the tag list: see every tag with how many entities carry it, add one, rename it (label, description, colour, "important"), or delete it.
-// Tags that come from config/tags.yaml (rules) are listed read-only: change them in that file.
+// Tags that come from config/tags.yaml are rules: their name, description, colour and importance can be changed here (what they match stays in that file).
 function manageTags(api, done) {
   const COLORS = ["", "accent", "good", "warn", "bad", "info"], box = h("div"), msg = h("p", { class: "msg", role: "status" });
   const fail = (e) => { msg.className = "msg err"; msg.textContent = e.message; };
@@ -49,16 +49,17 @@ function manageTags(api, done) {
       catch (e) { fail(e); }
     });
     const rows = tags.map((t) => {
-      const mine = t.source !== "config", name = h("input", { size: 22, value: t.label, disabled: !mine, "aria-label": `Name of ${t.label}` }), desc = h("input", { size: 34, value: t.description || "", disabled: !mine, "aria-label": `Description of ${t.label}` });
+      const mine = true, rule = t.source === "config", name = h("input", { size: 22, value: t.label, disabled: !mine, "aria-label": `Name of ${t.label}` }), desc = h("input", { size: 34, value: t.description || "", disabled: !mine, "aria-label": `Description of ${t.label}` });
       const col = colorSel(t.color || ""), imp = h("input", { type: "checkbox", checked: t.important, "aria-label": `${t.label} is important` });
       col.disabled = imp.disabled = !mine;
-      const save = h("button", { class: "secondary", type: "button" }, "Save"), del = h("button", { class: "link", type: "button" }, "Delete");
+      const save = h("button", { class: "secondary", type: "button" }, "Save"), del = h("button", { class: "link", type: "button" }, "Delete"), reset = h("button", { class: "link", type: "button", title: "Go back to the name and colour in config/tags.yaml" }, "reset");
+      reset.addEventListener("click", async () => { try { await api.put("/api/tags/" + t.id, { reset: true }); msg.className = "msg"; msg.textContent = `${t.label} is back to what config/tags.yaml says.`; await load(); done && done(); } catch (e) { fail(e); } });
       save.addEventListener("click", async () => { try { await api.put("/api/tags/" + t.id, { label: name.value.trim() || t.id, description: desc.value, color: col.value, important: imp.checked }); msg.className = "msg"; msg.textContent = `Saved ${name.value}.`; await load(); done && done(); } catch (e) { fail(e); } });
       del.addEventListener("click", async () => {
         if (!confirm(`Delete the tag "${t.label}"? It is removed from ${t.count} ${t.count === 1 ? "entity" : "entities"}.`)) return;
         try { await api.del("/api/tags/" + t.id); msg.className = "msg"; msg.textContent = `Deleted ${t.label}.`; await load(); done && done(); } catch (e) { fail(e); }
       });
-      return h("tr", {}, h("td", {}, name, h("div", { class: "small" }, t.id + (mine ? "" : " · set in config/tags.yaml"))), h("td", {}, desc), h("td", {}, col), h("td", {}, imp), h("td", { class: "num" }, String(t.count)), h("td", {}, mine ? [save, " ", del] : ""));
+      return h("tr", {}, h("td", {}, name, h("div", { class: "small" }, t.id + (rule ? " · rule in config/tags.yaml (what it matches is set there)" + (t.edited ? " · edited here" : "") : ""))), h("td", {}, desc), h("td", {}, col), h("td", {}, imp), h("td", { class: "num" }, String(t.count)), h("td", {}, save, " ", rule ? (t.edited ? reset : "") : del));
     });
     box.replaceChildren(
       h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Name", "Description", "Colour", "Important", "Entities", ""].map((x) => h("th", { scope: "col" }, x)))), h("tbody", {}, rows))),
@@ -168,7 +169,7 @@ export async function render(root, api, arg = "") {
   const hist = h("div");
   root.append(h("h2", {}, "Entities"), summary,
     h("details", { class: "gap" }, h("summary", {}, "Add Entity"), h("p", { class: "small" }, "Choose a type and fill in what it needs (* is required). Something already recorded is shown instead of added twice. A social handle is an entity of type Social: tie it to the person or business that runs it and say how well that is known."), addEntityForm(api, () => load())),
-    h("details", { class: "gap" }, h("summary", {}, "Manage tags"), h("p", { class: "small" }, "Add, rename or delete the tags you can put on entities. To put a tag on one entity, open it and use its tag box. Tags that come from rules in config/tags.yaml are shown read-only."), manageTags(api, () => load())),
+    h("details", { class: "gap" }, h("summary", {}, "Manage tags"), h("p", { class: "small" }, "Add, rename or delete the tags you can put on entities. To put a tag on one entity, open it and use its tag box. Tags that come from rules in config/tags.yaml can be renamed and recoloured here; what they match is set in that file."), manageTags(api, () => load())),
     h("div", { class: "filters" }, h("div", {}, h("label", { for: "p-type" }, "Type"), type), h("div", {}, h("label", { for: "p-flag" }, "Show"), flag), h("div", {}, h("label", { for: "p-q" }, "Search or query"), search)), qmsg, tagBar, help,
     bar, panel,
     h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "" }, { label: "Name", key: "name" }, { label: "Type", key: "type" }, { label: "Official ID", key: "state_id" }, { label: "Born", key: "birth" }, { label: "Tags" }, { label: "Facts", key: "facts" }, { label: "Sources", key: "sources" }, { label: "Updated", key: "updated" }], f, load), body)), pg, hist);

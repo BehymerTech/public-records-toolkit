@@ -8,6 +8,7 @@ from runner import run as runner
 PF = ROOT / "connectors" / "tools" / "linkedin-profile"
 FE = ROOT / "connectors" / "tools" / "file-evidence"
 sys.path.insert(0, str(PF))
+import evhelp
 import fetch as pf
 
 # Synthetic text shaped like a real OCR of a LinkedIn page: icon junk before titles, "Present" glued onto a title, a grouped employer with
@@ -167,7 +168,7 @@ class Step(unittest.TestCase):
         self.run_step(GROUPED)
         (case / "dropbox" / "processing").mkdir(parents=True, exist_ok=True); png = case / "dropbox" / "processing" / NAME; png.write_bytes(b"\x89PNG\r\n")
         out = runner.run(FE, case, {"file": str(png), "work_dir": str(self.work)})
-        md = next((Path(out["folder"])).glob("content.md")).read_text()
+        md = evhelp.read(out["folder"], "content.md")
         self.assertIn("Profile warning", md)
         self.assertIn("close but not exact name match", md); self.assertNotIn("Pay records", md)      # a profile is not a pay list
 

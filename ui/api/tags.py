@@ -20,7 +20,8 @@ def register(routes, ctx):
         try:
             rows = [dict(r) for r in con.execute("""
                 SELECT d.id, d.label, d.description, d.important, d.color, d.source,
-                       (SELECT COUNT(*) FROM entity_tags t WHERE t.tag_id=d.id AND t.source!='suppressed') AS count
+                       (SELECT COUNT(*) FROM entity_tags t WHERE t.tag_id=d.id AND t.source!='suppressed') AS count,
+                       EXISTS (SELECT 1 FROM tag_overrides o WHERE o.tag_id=d.id) AS edited
                 FROM tag_defs d ORDER BY d.important DESC, d.position, d.label""")]
             for r in rows:
                 r["important"] = bool(r["important"])
@@ -50,8 +51,16 @@ def register(routes, ctx):
                 return 404, {"error": "no such tag"}
             if b.get("color", "") not in tags.COLORS:
                 return 400, {"error": "unknown color"}
-            if r[0] == "config":
-                return 400, {"error": "this tag comes from config/tags.yaml; change it there"}
+            if r[0] == "config":                           # a rule tag: what it matches stays in config/tags.yaml; its name, description, colour and importance can be changed here
+                if b.get("reset"):
+                    tags.reset_display(con, m.group(1))
+                else:
+                    try:
+                        tags.set_display(con, m.group(1), b.get("label", ""), b.get("description", ""), b.get("important"), b.get("color", ""))
+                    except ValueError as e:
+                        return 400, {"error": str(e)}
+                con.commit()
+                return 200, {"ok": True}
             con.execute("UPDATE tag_defs SET label=?, description=?, important=?, color=? WHERE id=?",
                         (str(b.get("label", m.group(1)))[:60], str(b.get("description", ""))[:300], int(bool(b.get("important"))), b.get("color", ""), m.group(1)))
             con.commit()
@@ -66,7 +75,7 @@ def register(routes, ctx):
             if r is None:
                 return 404, {"error": "no such tag"}
             if r[0] == "config":
-                return 400, {"error": "this tag comes from config/tags.yaml; remove it there"}
+                return 400, {"error": "this tag is a rule in config/tags.yaml; remove the rule there (you can rename it or change its colour here)"}
             con.execute("DELETE FROM entity_tags WHERE tag_id=?", (m.group(1),))
             con.execute("DELETE FROM tag_defs WHERE id=?", (m.group(1),))
             con.commit()

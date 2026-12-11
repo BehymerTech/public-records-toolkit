@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Read evidence that was saved without text. stdin: {"case_dir", "limit"?, "redo"?, "dpi"?}; stdout: a JSON summary.
-For each evidence item with an original PDF or image and little or no text, runs the toolkit's tool-pdf-ocr on every such original, saves the result
-as <item>/text/<original name>.txt, appends it to manifest.csv with its SHA-256, adds a line to chain-of-custody.md and re-indexes the item.
+For each evidence item with an original PDF or image and little or no text, runs the toolkit's tool-pdf-ocr on every such original and records the result.
+A newer item (originals only; its record is in the database) gets the text added to the database and a "text-added" line in its chain of custody. An older item
+(with manifest.csv) gets <item>/text/<original name>.txt, a manifest line with its SHA-256 and a line in chain-of-custody.md, and is re-indexed.
 Items already tried are listed in <case>/config/state/ocr-existing.json so an image with no readable text is not retried every run. Standard library only."""
 import csv, datetime as dt, hashlib, io, json, re, subprocess, sys, tempfile
 from pathlib import Path
@@ -27,6 +28,10 @@ def text_chars(d):
     files = list((d / "text").glob("*.txt")) if (d / "text").is_dir() else []
     files += [d / "text_extract.txt"] if (d / "text_extract.txt").exists() else []
     return sum(len(re.sub(r"^\s*DOC ID\s*-*>?\s*\d+\s*$", "", p.read_text(errors="replace"), flags=re.M | re.I).strip()) for p in files)
+
+def db_text_chars(con, ev):
+    rows = con.execute("SELECT text_md FROM evidence_files WHERE ev_id=? AND role='text' AND text_md IS NOT NULL", (ev,)).fetchall()
+    return sum(len(re.sub(r"^\s*DOC ID\s*-*>?\s*\d+\s*$", "", r[0], flags=re.M | re.I).strip()) for r in rows)
 
 def list_in_manifest(mf, d, wrote):
     """Add the new text files, and the custody log's new hash, to a manifest in whatever layout it uses: header columns with file (or path) and
@@ -66,11 +71,15 @@ def main():
     state = json.loads(state_f.read_text()) if state_f.exists() else {}
     items = layout.evidence_items_dir(case)
     todo = []
+    dbcon = store.connect(case / "datastore" / "case.db")
     for d in sorted(items.glob("EV-*")):
         ev = d.name[:7]
-        if (ev in state or text_chars(d) >= MIN_CHARS) and ev not in redo:
+        newer = not (d / "manifest.csv").exists() and not (d / "source.json").exists()
+        if (ev in state or (db_text_chars(dbcon, ev) if newer else text_chars(d)) >= MIN_CHARS) and ev not in redo:
             continue
-        if originals(d) and (d / "manifest.csv").exists():
+        if newer and originals(d):
+            todo.append((ev, d))
+        elif originals(d) and (d / "manifest.csv").exists():
             first = (d / "manifest.csv").read_text().splitlines()[:1]
             head = [c.strip() for c in first[0].split(",")] if first else []
             if ("sha256" in head and ("file" in head or "path" in head)) or re.match(r"^[0-9a-f]{64} [ *]", first[0] if first else ""):
@@ -90,11 +99,19 @@ def main():
                     body = t.read_text(errors="replace")
                     if len(body.strip()) < 20:
                         continue
-                    (d / "text").mkdir(exist_ok=True)
-                    out = d / "text" / f"{src.stem[:80]}-ocr.txt"
-                    out.write_text(body)
-                    wrote.append(out)
-        if wrote:
+                    name = f"{src.stem[:80]}-ocr.txt"
+                    if (d / "manifest.csv").exists() or (d / "source.json").exists():
+                        (d / "text").mkdir(exist_ok=True)
+                        out = d / "text" / name
+                        out.write_text(body)
+                        wrote.append(out)
+                    else:                                                   # a newer item: the text goes to the database only
+                        ingest.add_text(dbcon, case, ev, name, body, tool="tool-ocr-existing", original=src.name, note="read by OCR; the original was not changed; OCR can contain errors")
+                        dbcon.commit(); store.rebuild_search(dbcon)
+                        wrote.append(Path(name))
+        if wrote and not (d / "manifest.csv").exists() and not (d / "source.json").exists():
+            done.append(ev)
+        elif wrote:
             with open(d / "chain-of-custody.md", "a") as cc:
                 cc.write(f"\n{today}: text read from the original by OCR (tool-ocr-existing) and added as {', '.join('text/' + o.name for o in wrote)}; the original was not changed. OCR can contain errors.\n")
             list_in_manifest(d / "manifest.csv", d, wrote)

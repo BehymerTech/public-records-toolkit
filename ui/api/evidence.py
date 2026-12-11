@@ -1,5 +1,7 @@
 """API for the Evidence page: list and search evidence items, open one with its files and what cites it, preview text, serve originals."""
-import mimetypes
+import json, mimetypes
+from pathlib import Path
+from datastore import ingest, store
 from ui.responses import Raw
 from . import _db
 
@@ -68,7 +70,8 @@ def register(routes, ctx):
             files = [dict(r) for r in con.execute(
                 "SELECT id, path, role, ext, size_bytes, sha256, text_of, (text_md IS NOT NULL) AS has_text FROM evidence_files WHERE ev_id=? ORDER BY role, path", (e["ev_id"],))]
             d = dict(e)
-            return 200, {"evidence": d, "files": files, "cited_by": cited(con, e["ev_id"])}
+            custody = [{"at": r["at"], "action": r["action"], "detail": json.loads(r["detail"] or "{}")} for r in con.execute("SELECT at, action, detail FROM evidence_events WHERE ev_id=? ORDER BY at, rowid", (e["ev_id"],))]
+            return 200, {"evidence": d, "files": files, "custody": custody, "cited_by": cited(con, e["ev_id"])}
         finally:
             con.close()
 
@@ -100,6 +103,8 @@ def register(routes, ctx):
             return 404, {"error": "no such file"}
         root = ctx.case_dir.resolve()
         p = (ctx.case_dir / r["path"]).resolve()
+        if r["text_md"] is not None and not p.is_file():       # kept in the database only (the summary and extracted text of newer items): served from there
+            return 200, Raw(r["text_md"].encode(), "text/plain; charset=utf-8", {"Content-Disposition": f'inline; filename="{Path(r["path"]).name}"', "Content-Security-Policy": "sandbox"})
         if root not in p.parents or not p.is_file():          # the database path must stay inside the case folder
             return 404, {"error": "file not available"}
         if p.stat().st_size > MAX_RAW:
@@ -113,7 +118,19 @@ def register(routes, ctx):
             hdr = {"Content-Disposition": f'inline; filename="{p.name}"', "X-Content-Type-Options": "nosniff"}      # the browser's PDF viewer will not start in a sandboxed response; only real PDFs get this
         return 200, Raw(data, ctype, hdr)
 
+    def bundle(ctx, m, body, q=None):
+        con = store.connect(_db.path(ctx))
+        try:
+            try:
+                data, name = ingest.export_bundle(con, ctx.case_dir, m.group(1))
+            except LookupError as e:
+                return 404, {"error": str(e)}
+            return 200, Raw(data, "application/zip", {"Content-Disposition": f'attachment; filename="{name}"'})
+        finally:
+            con.close()
+
     routes.add("GET", r"/api/evidence", listing)
+    routes.add("GET", rf"/api/evidence/(EV-\d{{4}})/bundle", bundle)
     routes.add("GET", r"/api/evidence/(EV-\d{4})", detail)
     routes.add("GET", r"/api/evidence/(EV-\d{4})/files/([0-9a-f-]{36})/text", text)
     routes.add("GET", r"/api/evidence/(EV-\d{4})/files/([0-9a-f-]{36})/raw", raw)

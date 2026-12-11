@@ -2,6 +2,7 @@ import json, shutil, sqlite3, sys, tempfile, textwrap, unittest
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+import evhelp
 from datastore import ingest
 from runner import run as runner
 
@@ -143,7 +144,7 @@ class BoardDocsTests(unittest.TestCase):
                                                "to": "2025-04-30", "fixture": str(self.CONN / "fixtures" / "feed.json")})
             self.assertEqual(out["board_notes"], 2)
             folder = Path(out["folder"])
-            self.assertIn("pump-station", (folder / "text" / "agenda-20250312-AAA111.txt").read_text())
+            self.assertIn("pump-station", evhelp.read(folder, "text/agenda-20250312-AAA111.txt"))
             self.assertTrue((folder / "originals" / "agenda-20250312-AAA111.html").exists())
             self.assertEqual(ingest.verify_manifest(folder), [])
             con = sqlite3.connect(case / "datastore" / "case.db")

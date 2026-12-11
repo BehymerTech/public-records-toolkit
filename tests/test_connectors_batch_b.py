@@ -2,6 +2,7 @@ import json, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+import evhelp
 from datastore import ingest
 from runner import connector, run as runner
 
@@ -48,7 +49,7 @@ class BatchB(unittest.TestCase):
             for inp in runs:
                 out = runner.run(d, self.case, inp)
                 self.assertEqual(ingest.verify_manifest(out["folder"]), [])
-                self.assertTrue((Path(out["folder"]) / "content.md").read_text().strip())
+                self.assertTrue(evhelp.read(out["folder"], "content.md").strip())
 
     def test_legistar_votes_carry_per_member_ballots(self):
         doc = json.loads(fetch(LG, INPUTS[LG][2]).stdout)
@@ -69,7 +70,7 @@ class BatchB(unittest.TestCase):
 
     def test_civicclerk_lists_files_and_keeps_the_downloaded_one(self):
         out = runner.run(CC, self.case, INPUTS[CC][0])
-        md = (Path(out["folder"]) / "content.md").read_text()
+        md = evhelp.read(out["folder"], "content.md")
         self.assertIn("GetMeetingFileStream(fileId=9102", md)
         self.assertEqual([p.name for p in sorted(Path(out["folder"], "originals").iterdir())], ["9101-Agenda.pdf", "events.json"])
         self.assertTrue(Path(out["folder"], "originals", "9101-Agenda.pdf").read_bytes().startswith(b"%PDF"))

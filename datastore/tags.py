@@ -187,6 +187,8 @@ def sync_config(con, rules):
                        ON CONFLICT(id) DO UPDATE SET label=excluded.label, description=excluded.description, important=excluded.important, color=excluded.color,
                                                      source='config', rule_json=excluded.rule_json, position=excluded.position""",
                     (r["id"], r["label"], r["description"], int(r["important"]), r["color"], json.dumps(r), i, store.today()))
+    for tid, label, desc, imp, color in con.execute("SELECT tag_id, label, description, important, color FROM tag_overrides").fetchall():
+        con.execute("UPDATE tag_defs SET label=?, description=?, important=?, color=? WHERE id=? AND source='config'", (label, desc, imp, color, tid))     # a person's edits win over the file's display fields
     gone = [x[0] for x in con.execute("SELECT id FROM tag_defs WHERE source='config'") if x[0] not in seen]
     for t in gone:                                                      # removed from the file: drop its computed tags, keep nothing a person typed
         con.execute("DELETE FROM entity_tags WHERE tag_id=? AND source IN ('rule','suppressed')", (t,))
@@ -195,6 +197,25 @@ def sync_config(con, rules):
         else:
             con.execute("DELETE FROM tag_defs WHERE id=?", (t,))
     return cleaned, problems
+
+def set_display(con, tag_id, label, description="", important=False, color=""):
+    """Change how a config tag is shown (not what it matches; that stays in config/tags.yaml). Remembered across syncs."""
+    if color not in COLORS:
+        raise ValueError("unknown color")
+    label = " ".join(str(label or "").split())[:60]
+    if not label:
+        raise ValueError("a tag needs a name")
+    con.execute("INSERT INTO tag_overrides(tag_id,label,description,important,color) VALUES (?,?,?,?,?) ON CONFLICT(tag_id) DO UPDATE SET label=excluded.label,description=excluded.description,important=excluded.important,color=excluded.color",
+                (tag_id, label, str(description)[:300], int(bool(important)), color))
+    con.execute("UPDATE tag_defs SET label=?, description=?, important=?, color=? WHERE id=?", (label, str(description)[:300], int(bool(important)), color, tag_id))
+
+def reset_display(con, tag_id):
+    """Drop a person's edits to a config tag and go back to what config/tags.yaml says."""
+    con.execute("DELETE FROM tag_overrides WHERE tag_id=?", (tag_id,))
+    r = con.execute("SELECT rule_json FROM tag_defs WHERE id=?", (tag_id,)).fetchone()
+    rule = json.loads(r[0]) if r and r[0] else None
+    if rule:
+        con.execute("UPDATE tag_defs SET label=?, description=?, important=?, color=? WHERE id=?", (rule["label"], rule["description"], int(rule["important"]), rule["color"], tag_id))
 
 def apply(con, rules=None):
     """Recompute every rule tag. `rules` (raw mappings from config/tags.yaml) are synced first when given. Returns a summary dict. Caller commits."""

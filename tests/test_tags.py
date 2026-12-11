@@ -145,7 +145,17 @@ class Api(unittest.TestCase):
         self.assertEqual(self.call("GET", f"/api/entities/{self.a}")[1]["tags"], [])
         self.call("POST", "/api/tags/apply")
         self.assertEqual(self.call("GET", f"/api/entities/{self.a}")[1]["tags"], [])                       # removal sticks across a rerun
-        self.assertEqual(self.call("PUT", "/api/tags/revoked", {"label": "x"})[0], 400)                    # config tags are edited in the file
+        self.assertEqual(self.call("PUT", "/api/tags/revoked", {"label": "x", "color": "nope"})[0], 400)  # a bad colour is refused
+        self.assertEqual(self.call("PUT", "/api/tags/revoked", {"label": "Revoked (renamed)", "description": "mine", "color": "info", "important": False})[0], 200)
+        row = [t for t in self.call("GET", "/api/tags")[1]["tags"] if t["id"] == "revoked"][0]
+        self.assertEqual((row["label"], row["color"], row["edited"], row["source"]), ("Revoked (renamed)", "info", 1, "config"))
+        self.call("POST", "/api/tags/apply")                                                              # syncing the file does not undo the edit
+        row = [t for t in self.call("GET", "/api/tags")[1]["tags"] if t["id"] == "revoked"][0]
+        self.assertEqual(row["label"], "Revoked (renamed)")
+        self.assertEqual(self.call("DELETE", "/api/tags/revoked")[0], 400)                                # the rule itself is removed in the file
+        self.assertEqual(self.call("PUT", "/api/tags/revoked", {"reset": True})[0], 200)
+        row = [t for t in self.call("GET", "/api/tags")[1]["tags"] if t["id"] == "revoked"][0]
+        self.assertEqual((row["label"] != "Revoked (renamed)", row["edited"]), (True, 0))
         self.assertEqual(self.call("DELETE", "/api/tags/watch")[0], 200)
         self.assertEqual(self.call("GET", "/api/query/check?q=a%20and")[1]["ok"], False)
         self.assertIn("role", [f["name"] for f in self.call("GET", "/api/query/vocabulary")[1]["fields"]])
