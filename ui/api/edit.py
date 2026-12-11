@@ -1,5 +1,5 @@
 """API for editing entities and facts by hand (cleanup). See datastore/edit.py for the rules; every change is logged."""
-from datastore import edit, store
+from datastore import create, edit, store
 from . import _db
 
 def register(routes, ctx):
@@ -16,6 +16,20 @@ def register(routes, ctx):
                 return 400, {"error": str(e)}
             con.commit()
             return ok, out
+        finally:
+            con.close()
+
+    def post_entity(ctx, m, body, q=None):
+        b = body or {}
+        con = store.connect(_db.path(ctx))
+        try:
+            try:
+                out = create.create(con, b.get("type", ""), b.get("fields") or {}, force=bool(b.get("force")))
+            except ValueError as e:
+                con.rollback()
+                return 400, {"error": str(e)}
+            con.commit()
+            return (200, out) if out["created"] else (409, dict(out, error="already recorded"))
         finally:
             con.close()
 
@@ -60,6 +74,7 @@ def register(routes, ctx):
             con.close()
 
     ID = r"([0-9a-f-]{36})"
+    routes.add("POST", r"/api/entities", post_entity)
     routes.add("PUT", rf"/api/entities/{ID}", put_entity)
     routes.add("DELETE", rf"/api/entities/{ID}", del_entity)
     routes.add("GET", rf"/api/entities/{ID}/references", refs)

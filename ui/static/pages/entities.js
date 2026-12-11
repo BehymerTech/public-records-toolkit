@@ -33,6 +33,84 @@ function ownerPicker(api, fixed) {
   return { el: fixed ? h("span", {}, label) : h("div", {}, h("div", { class: "small" }, "Owner: ", label), q, hits), get: () => chosen };
 }
 
+// Manage the tag list: see every tag with how many entities carry it, add one, rename it (label, description, colour, "important"), or delete it.
+// Tags that come from config/tags.yaml (rules) are listed read-only: change them in that file.
+function manageTags(api, done) {
+  const COLORS = ["", "accent", "good", "warn", "bad", "info"], box = h("div"), msg = h("p", { class: "msg", role: "status" });
+  const fail = (e) => { msg.className = "msg err"; msg.textContent = e.message; };
+  const colorSel = (v) => h("select", { "aria-label": "Colour" }, COLORS.map((c) => h("option", { value: c, selected: c === v }, c || "no colour")));
+  const slug = (t) => String(t).toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  async function load() {
+    const { tags } = await api.get("/api/tags");
+    const nl = h("input", { id: "tg-label", size: 22, placeholder: "e.g. Needs review", "aria-label": "New tag name" }), nd = h("input", { size: 34, placeholder: "what it means (optional)", "aria-label": "Description" });
+    const nc = colorSel(""), ni = h("input", { type: "checkbox", "aria-label": "Important" }), add = h("button", { class: "primary", type: "button" }, "Add tag");
+    add.addEventListener("click", async () => {
+      try { await api.post("/api/tags", { id: slug(nl.value), label: nl.value.trim(), description: nd.value, color: nc.value, important: ni.checked }); msg.className = "msg"; msg.textContent = `Added ${nl.value.trim()}.`; await load(); done && done(); }
+      catch (e) { fail(e); }
+    });
+    const rows = tags.map((t) => {
+      const mine = t.source !== "config", name = h("input", { size: 22, value: t.label, disabled: !mine, "aria-label": `Name of ${t.label}` }), desc = h("input", { size: 34, value: t.description || "", disabled: !mine, "aria-label": `Description of ${t.label}` });
+      const col = colorSel(t.color || ""), imp = h("input", { type: "checkbox", checked: t.important, "aria-label": `${t.label} is important` });
+      col.disabled = imp.disabled = !mine;
+      const save = h("button", { class: "secondary", type: "button" }, "Save"), del = h("button", { class: "link", type: "button" }, "Delete");
+      save.addEventListener("click", async () => { try { await api.put("/api/tags/" + t.id, { label: name.value.trim() || t.id, description: desc.value, color: col.value, important: imp.checked }); msg.className = "msg"; msg.textContent = `Saved ${name.value}.`; await load(); done && done(); } catch (e) { fail(e); } });
+      del.addEventListener("click", async () => {
+        if (!confirm(`Delete the tag "${t.label}"? It is removed from ${t.count} ${t.count === 1 ? "entity" : "entities"}.`)) return;
+        try { await api.del("/api/tags/" + t.id); msg.className = "msg"; msg.textContent = `Deleted ${t.label}.`; await load(); done && done(); } catch (e) { fail(e); }
+      });
+      return h("tr", {}, h("td", {}, name, h("div", { class: "small" }, t.id + (mine ? "" : " · set in config/tags.yaml"))), h("td", {}, desc), h("td", {}, col), h("td", {}, imp), h("td", { class: "num" }, String(t.count)), h("td", {}, mine ? [save, " ", del] : ""));
+    });
+    box.replaceChildren(
+      h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Name", "Description", "Colour", "Important", "Entities", ""].map((x) => h("th", { scope: "col" }, x)))), h("tbody", {}, rows))),
+      h("h3", { class: "gap" }, "Add a tag"), h("div", { class: "form" }, h("label", { for: "tg-label" }, "Name"), nl, " ", nd, " ", nc, " ", h("label", {}, ni, " important"), " ", add));
+  }
+  load().catch(fail);
+  return h("div", {}, box, msg);
+}
+
+// Add an entity of any type, with the fields that type needs (a * marks what is required). A match that already exists is shown, not duplicated.
+function addEntityForm(api, done) {
+  const SPEC = {
+    Person: [["first", "First name", 1], ["middle", "Middle name"], ["last", "Last name", 1], ["state_id", "State ID"], ["birth_year", "Birth year"], ["description", "Description"]],
+    Business: [["name", "Business name", 1], ["entity_no", "Entity number"], ["ein", "EIN"], ["description", "Description"]],
+    Address: [["street", "Street", 1], ["city", "City", 1], ["state", "State (2 letters)", 1], ["zip", "ZIP", 1], ["description", "Description"]],
+  };
+  const type = h("select", { id: "ae-type", "aria-label": "Type" }, ["Person", "Business", "Address", "Social"].map((t) => h("option", { value: t }, t)));
+  const body = h("div", { class: "form" }), msg = h("p", { class: "msg", role: "status" });
+  let inputs = {}, social = null;
+  const draw = () => {
+    msg.textContent = ""; msg.className = "msg";
+    if (type.value === "Social") { body.replaceChildren(socialForm(api, null, (r) => { msg.textContent = r.created ? `Added ${r.name}.` : `${r.name} was already recorded.`; done && done(r); })); return; }
+    inputs = {};
+    const go = h("button", { class: "primary", type: "button" }, "Add entity");
+    const rows = SPEC[type.value].map(([k, label, req]) => {
+      const i = h("input", { id: "ae-" + k, size: k === "description" ? 40 : 22, "aria-required": req ? "true" : null, autocomplete: "off" }); inputs[k] = i;
+      return [h("label", { for: "ae-" + k }, label + (req ? " *" : "")), i];
+    });
+    const save = async (force) => {
+      msg.className = "msg"; msg.replaceChildren();
+      try {
+        const fields = Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value]));
+        const r = await api.post("/api/entities", { type: type.value, fields, force });
+        msg.textContent = `Added ${r.name}. `; msg.append(h("a", { href: "#entities/" + r.id }, "Open it"));
+        Object.values(inputs).forEach((i) => { i.value = ""; }); done && done(r);
+      } catch (e) {
+        msg.className = "msg err"; msg.textContent = e.message;
+        const ex = e.data && e.data.existing;
+        if (ex && ex.length) {
+          msg.textContent = `Already recorded (${e.data.reason}): `;
+          ex.forEach((x) => msg.append(h("a", { href: "#entities/" + x.id }, x.name), " "));
+          if (type.value === "Person") { const again = h("button", { class: "link", type: "button" }, "Add as a separate person anyway"); again.addEventListener("click", () => save(true)); msg.append(again); }
+        }
+      }
+    };
+    go.addEventListener("click", () => save(false));
+    body.replaceChildren(...rows.flat(), go);
+  };
+  type.addEventListener("change", draw); draw();
+  return h("div", {}, h("label", { for: "ae-type" }, "Type"), type, body, msg);
+}
+
 // Add a social handle (or open an existing one), optionally tied to an owner. `owner` fixes the owner (used on a person or business page).
 function socialForm(api, owner, done) {
   const platform = h("select", { id: "so-platform", "aria-label": "Platform" }), handle = h("input", { id: "so-handle", size: 28, placeholder: "@handle or a profile address", autocomplete: "off" });
@@ -89,7 +167,8 @@ export async function render(root, api, arg = "") {
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { f.q = search.value.trim(); go(); }, 250); });
   const hist = h("div");
   root.append(h("h2", {}, "Entities"), summary,
-    h("details", { class: "gap" }, h("summary", {}, "Add a social media handle"), h("p", { class: "small" }, "A handle is an entity of type Social. Tie it to the person or business that runs it, and say how well that is known. The same handle on the same platform is never recorded twice."), socialForm(api, null, () => load())),
+    h("details", { class: "gap" }, h("summary", {}, "Add Entity"), h("p", { class: "small" }, "Choose a type and fill in what it needs (* is required). Something already recorded is shown instead of added twice. A social handle is an entity of type Social: tie it to the person or business that runs it and say how well that is known."), addEntityForm(api, () => load())),
+    h("details", { class: "gap" }, h("summary", {}, "Manage tags"), h("p", { class: "small" }, "Add, rename or delete the tags you can put on entities. To put a tag on one entity, open it and use its tag box. Tags that come from rules in config/tags.yaml are shown read-only."), manageTags(api, () => load())),
     h("div", { class: "filters" }, h("div", {}, h("label", { for: "p-type" }, "Type"), type), h("div", {}, h("label", { for: "p-flag" }, "Show"), flag), h("div", {}, h("label", { for: "p-q" }, "Search or query"), search)), qmsg, tagBar, help,
     bar, panel,
     h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "" }, { label: "Name", key: "name" }, { label: "Type", key: "type" }, { label: "Official ID", key: "state_id" }, { label: "Born", key: "birth" }, { label: "Tags" }, { label: "Facts", key: "facts" }, { label: "Sources", key: "sources" }, { label: "Updated", key: "updated" }], f, load), body)), pg, hist);

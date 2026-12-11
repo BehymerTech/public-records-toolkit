@@ -110,7 +110,7 @@ export const api = {
 };
 async function parse(r) {
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+  if (!r.ok) { const e = new Error(data.error || `HTTP ${r.status}`); e.data = data; throw e; }
   return data;
 }
 
