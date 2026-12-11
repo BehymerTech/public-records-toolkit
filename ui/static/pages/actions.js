@@ -2,13 +2,16 @@
 import { h, qs, evLinks, sortHead, commentsPanel, md } from "/app.js";
 
 const STATUSES = ["new", "pending", "complete"];
+const ASSIGNEES = { "": "Anyone", me: "Me", none: "Unassigned" };
+const URGENCIES = { "": "Any", critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 const OWNERS = { "": "Anyone", you: "Investigator (you)", ai: "AI pass", agency: "Agency", done: "Done" };
 const AI_FILTERS = { "": "Any", review: "AI result needs my review", queued: "Queued for the AI pass", ai: "AI tasks", human: "Human tasks", reviewed: "Reviewed AI results" };
 const KINDS = { records_request: "Records request", outreach: "Outreach", draft: "Draft", follow_up: "Follow-up" };
 
 export async function render(root, api, arg = "") {
   if (/^[0-9a-f-]{36}$/.test(arg)) return detail(root, api, arg);
-  const f = { status: STATUSES.includes(arg) ? arg : "", kind: "", q: "", ai: arg === "ai-review" ? "review" : "", owner: ["you", "ai", "agency"].includes(arg) ? arg : "", attention: arg === "attention" ? "1" : "", sort: "", dir: "" };
+  const f = { status: STATUSES.includes(arg) ? arg : "", kind: "", q: "", ai: arg === "ai-review" ? "review" : "", owner: ["you", "ai", "agency"].includes(arg) ? arg : "", attention: arg === "attention" ? "1" : "", assignee: arg === "mine" ? "me" : "", urgency: ["critical", "high"].includes(arg) ? arg : "", sort: "", dir: "" };
+  const picked = new Set();
   const summary = h("p", { class: "small", role: "status" });
   const body = h("tbody");
   let timer;
@@ -19,6 +22,35 @@ export async function render(root, api, arg = "") {
   ai.addEventListener("change", () => { f.ai = ai.value; load(); });
   const owner = h("select", { id: "f-owner", "aria-label": "Next owner" }, Object.entries(OWNERS).map(([k, v]) => h("option", { value: k, selected: k === f.owner }, v)));
   owner.addEventListener("change", () => { f.owner = owner.value; load(); });
+  const asg = h("select", { id: "f-asg", "aria-label": "Assigned to" }, Object.entries(ASSIGNEES).map(([k, v]) => h("option", { value: k, selected: k === f.assignee }, v)));
+  asg.addEventListener("change", () => { f.assignee = asg.value; load(); });
+  const urg = h("select", { id: "f-urg", "aria-label": "Urgency" }, Object.entries(URGENCIES).map(([k, v]) => h("option", { value: k, selected: k === f.urgency }, v)));
+  urg.addEventListener("change", () => { f.urgency = urg.value; load(); });
+  const tiles = h("div", { class: "tiles" });
+  const tile = (label, n, apply, cls = "") => { const b = h("button", { type: "button", class: "tile " + cls, title: "Show these" }, h("span", { class: "n" }, String(n ?? 0)), h("span", { class: "l" }, label)); b.addEventListener("click", () => { Object.assign(f, { status: "", kind: "", q: "", ai: "", owner: "", assignee: "", urgency: "", attention: "" }, apply); syncControls(); load(); }); return b; };
+  const syncControls = () => { status.value = f.status; kind.value = f.kind; ai.value = f.ai; owner.value = f.owner; asg.value = f.assignee; urg.value = f.urgency; search.value = f.q; attn.checked = f.attention === "1"; };
+  // Saved filters: named sets of the choices above, kept per person.
+  const saved = h("select", { id: "f-saved", "aria-label": "Saved filters" }), saveBtn = h("button", { type: "button", class: "link" }, "save this view"), delBtn = h("button", { type: "button", class: "link", hidden: true }, "delete");
+  let savedList = [];
+  async function loadSaved() {
+    savedList = await api.get("/api/triage/filters").catch(() => []);
+    saved.replaceChildren(h("option", { value: "" }, "Saved views…"), ...savedList.map((s) => h("option", { value: s.id }, s.name))); delBtn.hidden = true;
+  }
+  saved.addEventListener("change", () => { const s = savedList.find((x) => x.id === saved.value); delBtn.hidden = !s; if (!s) return; Object.assign(f, { status: "", kind: "", q: "", ai: "", owner: "", assignee: "", urgency: "", attention: "", sort: "", dir: "" }, s.params); syncControls(); load(); });
+  saveBtn.addEventListener("click", async () => { const name = prompt("Name this view"); if (!name) return; await api.post("/api/triage/filters", { name, params: f }); await loadSaved(); });
+  delBtn.addEventListener("click", async () => { if (saved.value) { await api.del("/api/triage/filters/" + saved.value); await loadSaved(); } });
+  // Bulk actions on the ticked rows.
+  const bulkMsg = h("span", { class: "small", role: "status" });
+  const bulkSel = h("select", { id: "bulk-op", "aria-label": "Do this to the ticked rows" }, [["", "With the ticked rows…"], ["hand-off-ai", "Send to the AI pass"], ["take-back", "Take back (human task)"], ["assign:me", "Assign to me"], ["assign:", "Unassign"], ["accept", "Accept AI results"], ["reject", "Reject AI results"], ["status:pending", "Mark pending"], ["status:complete", "Mark complete"], ["priority:critical", "Priority: critical"], ["priority:high", "Priority: high"], ["priority:low", "Priority: low"], ["priority:", "Priority: automatic"]].map(([v, t]) => h("option", { value: v }, t)));
+  const bulkGo = h("button", { type: "button", class: "primary" }, "Apply");
+  bulkGo.addEventListener("click", async () => {
+    if (!bulkSel.value || !picked.size) { bulkMsg.textContent = "Tick some rows and choose what to do."; return; }
+    const [op, ...v] = bulkSel.value.split(":");
+    try { const r = await api.post("/api/actions/bulk", { ids: [...picked], op, value: v.join(":") }); bulkMsg.textContent = `${r.done} done${r.skipped.length ? `; skipped ${r.skipped.join(", ")} (not applicable)` : ""}.`; picked.clear(); bulkSel.value = ""; load(); }
+    catch (e) { bulkMsg.textContent = e.message; }
+  });
+  const pickAll = h("input", { type: "checkbox", "aria-label": "Tick every row shown" });
+  pickAll.addEventListener("change", () => { body.querySelectorAll("input.pick").forEach((c) => { c.checked = pickAll.checked; c.dispatchEvent(new Event("change")); }); });
   const search = h("input", { id: "f-q", type: "search", placeholder: "title, ref, recipient, next step", autocomplete: "off" });
   const attn = h("input", { id: "f-attn", type: "checkbox", checked: f.attention === "1" });
   attn.addEventListener("change", () => { f.attention = attn.checked ? "1" : ""; load(); });
@@ -27,17 +59,26 @@ export async function render(root, api, arg = "") {
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { f.q = search.value.trim(); load(); }, 250); });
 
   root.append(
-    h("h2", {}, "Triage"), summary,
+    h("h2", {}, "Triage"), tiles, summary,
     h("div", { class: "filters" },
+      h("div", {}, h("label", { for: "f-asg" }, "Assigned to"), asg),
+      h("div", {}, h("label", { for: "f-urg" }, "Urgency"), urg),
+      h("div", {}, h("label", { for: "f-saved" }, "Saved views"), saved, " ", saveBtn, " ", delBtn),
       h("div", {}, h("label", { for: "f-status" }, "Status"), status),
       h("div", {}, h("label", { for: "f-kind" }, "Kind"), kind),
       h("div", {}, h("label", { for: "f-owner" }, "Next owner"), owner),
       h("div", {}, h("label", { for: "f-ai" }, "AI pass"), ai),
       h("div", {}, h("label", { for: "f-q" }, "Search"), search),
       h("label", { class: "check", for: "f-attn" }, attn, "only what needs attention")),
+    h("div", { class: "bulkbar" }, h("label", { class: "check" }, pickAll, "all"), bulkSel, bulkGo, bulkMsg),
     h("div", { class: "tablewrap" }, h("table", {},
       sortHead([{ label: "Ref", key: "ref" }, { label: "Kind", key: "kind" }, { label: "Title", key: "title" }, { label: "To", key: "to" }, { label: "Sent", key: "sent" }, { label: "Due", key: "due" }, { label: "Status", key: "status" }, { label: "Evidence", key: "evidence" }, { label: "Comments" }], f, () => load()), body)));
 
+  function pick(a) {
+    const c = h("input", { type: "checkbox", class: "pick", "aria-label": "Tick " + a.ref, checked: picked.has(a.id) });
+    c.addEventListener("change", () => { c.checked ? picked.add(a.id) : picked.delete(a.id); });
+    return h("span", {}, c, " ");
+  }
   function row(a) {
     const sel = h("select", { "aria-label": `Status of ${a.ref}` }, STATUSES.map((s) => h("option", { value: s, selected: s === a.status }, s)));
     const note = h("div", { class: "guess" }, a.status_basis === "manual" ? "confirmed" : "guessed from wording; not yet confirmed");
@@ -50,7 +91,7 @@ export async function render(root, api, arg = "") {
       } catch (e) { note.textContent = "could not save: " + e.message; }
     });
     return h("tr", {},
-      h("td", {}, a.ref), h("td", {}, KINDS[a.kind] || a.kind),
+      h("td", {}, pick(a), a.ref), h("td", {}, KINDS[a.kind] || a.kind),
       h("td", { class: "cell-title" }, h("a", { href: "#triage/" + a.id }, a.title), ownerLine(a), aiBlock(a), a.status_text ? h("div", { class: "small" }, a.status_text) : "", a.next_step ? h("div", { class: "small" }, "Next: " + a.next_step) : ""),
       h("td", {}, a.to_name || ""), h("td", {}, a.sent_date || "", a.age_days != null ? h("div", { class: "small" }, a.age_days + " days") : ""),
       h("td", {}, a.due_date || ""),
@@ -63,7 +104,7 @@ export async function render(root, api, arg = "") {
   // Whose turn it is, and the button that passes the task on: to the AI pass (with every comment so far) or back to the investigator.
   function ownerLine(a) {
     const who = { you: "Investigator", ai: "AI pass", agency: "Agency", done: "Done" }[a.owner] || a.owner;
-    const line = h("div", { class: "small" }, h("span", { class: "badge " + (a.owner === "you" ? "new" : a.owner === "done" ? "complete" : "pending"), title: a.owner_why }, "Next: " + who), " " + a.owner_why);
+    const line = h("div", { class: "small" }, h("span", { class: "badge urg-" + a.urgency, title: a.urgency_why || "" }, a.urgency), " ", h("span", { class: "badge " + (a.owner === "you" ? "new" : a.owner === "done" ? "complete" : "pending"), title: a.owner_why }, "Next: " + who + (a.owner === "you" && a.assignee ? " (" + a.assignee + ")" : "")), " " + a.owner_why + (a.assignee && a.owner !== "you" ? " · assigned to " + a.assignee : ""));
     const pass = async (to) => { try { await api.put(`/api/actions/${a.id}/hand-off`, { to }); load(); } catch (e) { line.textContent = "could not pass it on: " + e.message; } };
     if (a.owner === "you" || a.owner === "agency") {
       const b = h("button", { class: "link", type: "button", title: "Queue this for the AI pass again; it will read your comments and its earlier write-up" }, "send to the AI pass");
@@ -84,10 +125,16 @@ export async function render(root, api, arg = "") {
     box.append(h("span", { class: "badge " + (a.review_state === "needed" ? "new" : "") }, "AI pass"), " " + state + " · ", flip);
     if (a.ai_result) {
       const dec = (accepted) => async () => { try { await api.put(`/api/actions/${a.id}/review`, { accepted }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } };
-      const yes = h("button", { class: "primary", type: "button" }, "Accept"), no = h("button", { class: "secondary", type: "button" }, "Reject");
+      const yes = h("button", { class: "primary", type: "button" }, "Accept"), no = h("button", { class: "secondary", type: "button" }, "Reject"), more = h("button", { class: "secondary", type: "button" }, "Accept with comment…");
       yes.addEventListener("click", dec(true)); no.addEventListener("click", dec(false));
+      const note = h("textarea", { rows: 3, "aria-label": "Your comment", placeholder: "What should happen next? (Markdown works)" });
+      const thenSel = h("select", { "aria-label": "Then" }, [["", "Then: I decide the next step"], ["ai", "Then: send it back to the AI pass"]].map(([v, t]) => h("option", { value: v }, t)));
+      const okBtn = h("button", { class: "primary", type: "button" }, "Accept with this comment");
+      okBtn.addEventListener("click", async () => { try { await api.put(`/api/actions/${a.id}/review`, { accepted: true, comment: note.value, then: thenSel.value }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } });
+      const panel = h("div", { hidden: true }, note, h("div", {}, thenSel, " ", okBtn));
+      more.addEventListener("click", () => { panel.hidden = !panel.hidden; });
       box.append(h("details", { open: a.review_state === "needed" }, h("summary", {}, "What the AI wrote (a suggestion; check it against the evidence)"), md(a.ai_result, "aiout"),
-        a.review_state === "needed" ? h("div", {}, yes, " ", no) : ""));
+        a.review_state === "needed" ? h("div", {}, yes, " ", more, " ", no, panel) : ""));
     }
     return box;
   }
@@ -111,9 +158,12 @@ export async function render(root, api, arg = "") {
     if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 9, class: "empty" }, "No datastore in this case yet. Build one with: python3 -m datastore.ingest <case folder>"))); summary.textContent = ""; return; }
     const c = d.counts;
     summary.textContent = `${STATUSES.map((s) => `${c[s] || 0} ${s}`).join(" · ")} (all actions) · ${d.attention_count} need attention · AI pass: ${d.ai.queued} queued, ${d.ai.to_review} to review. Showing ${d.rows.length}.`;
+    tiles.replaceChildren(tile("mine to do", d.tiles.mine, { owner: "you", assignee: "me" }), tile("AI results to review", d.tiles.review, { ai: "review" }, d.tiles.review ? "hot" : ""),
+      tile("with the AI pass", d.owners.ai, { owner: "ai" }), tile("with an agency", d.owners.agency, { owner: "agency" }), tile("critical", d.tiles.critical, { urgency: "critical" }, d.tiles.critical ? "hot" : ""), tile("high", d.tiles.high, { urgency: "high" }));
     counts = await api.get("/api/comments/counts?type=action");
     if (redraw) body.replaceChildren(...(d.rows.length ? d.rows.map(row) : [h("tr", {}, h("td", { colspan: 9, class: "empty" }, "No actions match these filters."))]));
   }
+  await loadSaved();
   await load();
   root.append(mailPanel(api, load));
 }
@@ -186,12 +236,16 @@ async function detail(root, api, id) {
     try { await api.post(`/api/actions/${id}/events`, { kind: kinds.value, date: date.value, summary: text.value, source_evidence: evid.value }); root.replaceChildren(); await detail(root, api, id); }
     catch (e) { say(e.message, false); }
   });
+  const assignBtn = () => { const b = h("button", { class: "link", type: "button" }, a.assignee ? "unassign" : "assign to me"); b.addEventListener("click", async () => { try { await api.put(`/api/actions/${id}/assign`, { assignee: a.assignee ? "" : "me" }); root.replaceChildren(); await detail(root, api, id); } catch (e) { say(e.message, false); } }); return b; };
+  const prioSel = () => { const s = h("select", { "aria-label": "Set urgency" }, [["", "automatic"], ["critical", "critical"], ["high", "high"], ["medium", "medium"], ["low", "low"]].map(([v, t]) => h("option", { value: v, selected: v === (a.priority || "") }, t))); s.addEventListener("change", async () => { try { await api.put(`/api/actions/${id}/priority`, { priority: s.value }); root.replaceChildren(); await detail(root, api, id); } catch (e) { say(e.message, false); } }); return s; };
   const sel = h("select", { id: "d-status" }, STATUSES.map((s) => h("option", { value: s, selected: s === a.status }, s)));
   sel.addEventListener("change", async () => { try { await api.put(`/api/actions/${id}/status`, { status: sel.value }); say("Status confirmed."); } catch (e) { say(e.message, false); } });
 
   root.replaceChildren(h("a", { class: "back", href: "#triage" }, "← Triage"), h("h2", {}, `${a.ref}: ${a.title}`),
     h("dl", { class: "kv" }, h("dt", {}, "Kind"), h("dd", {}, KINDS[a.kind] || a.kind), h("dt", {}, "To"), h("dd", {}, a.to_name || ""), h("dt", {}, "Sent"), h("dd", {}, (a.sent_date || "") + (a.age_days != null ? ` (${a.age_days} days ago)` : "")),
       h("dt", {}, "Status"), h("dd", {}, sel, " ", h("span", { class: "guess" }, a.status_basis === "manual" ? "confirmed" : "guessed from wording"), a.status_text ? h("div", { class: "small" }, a.status_text) : ""),
+      h("dt", {}, "Next owner"), h("dd", {}, `${{ you: "Investigator", ai: "AI pass", agency: "Agency", done: "Done" }[a.owner]}: ${a.owner_why}`, a.assignee ? ` · assigned to ${a.assignee}` : "", " ", assignBtn()),
+      h("dt", {}, "Urgency"), h("dd", {}, h("span", { class: "badge urg-" + a.urgency }, a.urgency), " " + (a.urgency_why || ""), " ", prioSel()),
       h("dt", {}, "Phase"), h("dd", {}, a.phase, a.attention.map((r) => h("span", { class: "badge new" }, r))),
       h("dt", {}, "Evidence"), h("dd", {}, evLinks(a.source_evidence))),
     h("h2", {}, "Tracking"), h("div", { class: "form" }, Object.values(inputs).flat()), sugg, h("div", { class: "gap" }, save), msg,
@@ -199,7 +253,7 @@ async function detail(root, api, id) {
     d.events.length ? h("ul", { class: "runs" }, d.events.map((e) => {
       const del = h("button", { class: "link" }, "remove");
       del.addEventListener("click", async () => { await api.del(`/api/actions/${id}/events/${e.id}`); root.replaceChildren(); await detail(root, api, id); });
-      return h("li", {}, `${e.event_date} · ${d.event_kinds[e.kind] || e.kind}`, e.summary ? ": " + e.summary : "", " ", evLinks(e.source_evidence), " ", del);
+      return h("li", {}, `${e.event_date} · ${d.event_kinds[e.kind] || e.kind}`, e.summary ? ": " + e.summary : "", e.actor ? h("span", { class: "small" }, " · " + (e.actor === "ai" ? "AI pass" : e.actor)) : "", " ", evLinks(e.source_evidence), " ", del);
     })) : h("p", { class: "small" }, "Nothing recorded yet."),
     h("div", { class: "filters" }, h("div", {}, h("label", { for: "ev-kind" }, "What happened"), kinds), h("div", {}, h("label", { for: "ev-date" }, "Date"), date),
       h("div", {}, h("label", { for: "ev-text" }, "Summary"), text), h("div", {}, h("label", { for: "ev-ev" }, "Evidence"), evid), add),

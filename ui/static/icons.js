@@ -1,6 +1,7 @@
 // Shared 24x24 line icons (stroke = currentColor). Used for the menu, dashboard tiles, entity types and the connection map nodes.
 // icon(name) returns an <svg> element; icons are decorative (aria-hidden) because a text label always sits beside them.
 export const ICON = {
+  robot: "M12 3v3M7 6h10a2.5 2.5 0 0 1 2.5 2.5v8A2.5 2.5 0 0 1 17 19H7a2.5 2.5 0 0 1-2.5-2.5v-8A2.5 2.5 0 0 1 7 6zM9 12h.01M15 12h.01M9.5 15.5h5M2.5 11v3M21.5 11v3",
   person: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5",
   house: "M3 11.5 12 4l9 7.5M5.5 10v10.5h13V10M10 20.5v-5.5h4v5.5",
   school: "M2.5 21h19M5 21V10l7-5 7 5v11M10 21v-4.5h4V21M12 5V2h3.5",
