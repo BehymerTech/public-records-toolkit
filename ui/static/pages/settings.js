@@ -5,7 +5,8 @@ const fmtUp = (s) => s < 90 ? `${s} seconds` : s < 5400 ? `${Math.round(s / 60)}
 
 export async function render(root, api, arg = "") {
   const sub = arg === "activity", body = h("div");
-  root.append(h("h2", {}, "Settings"), tabs("#settings", [["", "Server and tokens"], ["activity", "Activity Log"]], sub ? "activity" : "", "Settings sections"), body);
+  root.append(h("h2", {}, "Settings"), tabs("#settings", [["", "Server and tokens"], ["users", "Users"], ["activity", "Activity Log"]], arg === "users" ? "users" : sub ? "activity" : "", "Settings sections"), body);
+  if (arg === "users") return usersTab(body, api);
   if (sub) { const m = await import("/pages/activity.js"); return m.render(body, api); }
   return renderMain(body, api);
 }
@@ -63,4 +64,36 @@ async function renderMain(root, api) {
     h("div", { class: "card gap" }, h("h2", {}, "Other settings"),
       h("ul", { class: "runs" }, h("li", {}, "Theme: the picker in the page header."), h("li", {}, h("a", { href: "#workflows/connectors" }, "Connector schedules"), ": set on each saved connector."),
         h("li", {}, "Server options (port, allowed host names, scheduler on or off) are set when it starts: see Run at boot in the ", h("a", { href: "#help" }, "README"), "."))));
+}
+
+async function usersTab(root, api) {
+  const me = (await fetch("/api/auth/me").then((r) => r.json())).user, msg = h("p", { class: "msg", role: "status" });
+  const say = (t, ok) => { msg.className = "msg " + (ok ? "ok" : "err"); msg.textContent = t; };
+  const mine = h("div", { class: "card gap" }, h("h2", {}, "Your password"));
+  if (me) {
+    const cur = h("input", { type: "password", id: "pw-cur", autocomplete: "current-password" }), nw = h("input", { type: "password", id: "pw-new", autocomplete: "new-password" }), go = h("button", { class: "primary" }, "Change password");
+    go.addEventListener("click", async () => { try { await api.post("/api/auth/password", { current: cur.value, new: nw.value }); cur.value = nw.value = ""; say("Password changed.", true); } catch (e) { say(e.message); } });
+    mine.append(h("label", { for: "pw-cur" }, "Current password"), cur, h("label", { for: "pw-new" }, "New password (10+ characters)"), nw, h("div", {}, go));
+  } else mine.append(h("p", { class: "small" }, "Not signed in: login is not set up yet. Reload the page to create the first account."));
+  root.append(msg, mine);
+  if (!me || me.role !== "admin") return root.append(h("p", { class: "small" }, "Only administrators manage accounts."));
+  const list = h("div", { class: "card gap" });
+  async function load() {
+    const rows = await api.get("/api/users");
+    list.replaceChildren(h("h2", {}, "Accounts"), h("table", {}, h("thead", {}, h("tr", {}, ["User", "Name", "Role", "Status", ""].map((t) => h("th", {}, t)))), h("tbody", {}, rows.map((u) => {
+      const role = h("select", { "aria-label": "Role of " + u.username }, ["admin", "investigator", "viewer"].map((r) => h("option", { value: r, selected: r === u.role }, r)));
+      role.addEventListener("change", async () => { try { await api.put("/api/users/" + u.username, { role: role.value }); say("Saved.", true); } catch (e) { say(e.message); load(); } });
+      const dis = h("button", { class: "link", type: "button" }, u.disabled ? "enable" : "disable");
+      dis.addEventListener("click", async () => { try { await api.put("/api/users/" + u.username, { disabled: !u.disabled }); load(); } catch (e) { say(e.message); } });
+      const rst = h("button", { class: "link", type: "button" }, "set password");
+      rst.addEventListener("click", async () => { const p = prompt("New password for " + u.username + " (10+ characters)"); if (!p) return; try { await api.put("/api/users/" + u.username, { password: p }); say("Password set; " + u.username + " is signed out everywhere.", true); } catch (e) { say(e.message); } });
+      return h("tr", {}, h("td", {}, u.username), h("td", {}, u.display), h("td", {}, role), h("td", {}, u.disabled ? "disabled" : "active"), h("td", {}, dis, " ", rst));
+    }))));
+  }
+  const un = h("input", { id: "nu-name" }), dn = h("input", { id: "nu-disp" }), pw = h("input", { id: "nu-pw", type: "password", autocomplete: "new-password" });
+  const rl = h("select", { id: "nu-role" }, ["investigator", "admin", "viewer"].map((r) => h("option", { value: r }, r))), add = h("button", { class: "primary" }, "Add user");
+  add.addEventListener("click", async () => { try { await api.post("/api/users", { username: un.value, display: dn.value, password: pw.value, role: rl.value }); un.value = dn.value = pw.value = ""; say("Added.", true); load(); } catch (e) { say(e.message); } });
+  root.append(list, h("div", { class: "card gap" }, h("h2", {}, "Add a user"), h("label", { for: "nu-name" }, "Username"), un, h("label", { for: "nu-disp" }, "Name shown"), dn, h("label", { for: "nu-pw" }, "Password (10+ characters)"), pw, h("label", { for: "nu-role" }, "Role"), rl,
+    h("p", { class: "small" }, "Administrators manage accounts; investigators read and change the case; viewers can only read."), add));
+  load();
 }

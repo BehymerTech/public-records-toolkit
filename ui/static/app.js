@@ -64,7 +64,7 @@ export function qs(params) {
 export function commentsPanel(api, type, id) {
   const box = h("section", { class: "comments" }), list = h("ul", { class: "runs" });
   const text = h("textarea", { rows: 2, "aria-label": "New comment", placeholder: "Add a comment" });
-  const who = h("input", { size: 14, "aria-label": "Your name (optional)", placeholder: "your name (optional)", value: localStorage.getItem("prt-author") || "" });
+  const who = h("input", { size: 14, "aria-label": "Your name (optional)", placeholder: "your name (optional)", value: localStorage.getItem("prt-author") || "", hidden: !!window.PRT_USER });
   const msg = h("p", { class: "msg", role: "status" }), add = h("button", { class: "primary" }, "Add comment");
   const title = h("h2", { class: "gap" }, "Comments");
   async function load() {
@@ -79,7 +79,8 @@ export function commentsPanel(api, type, id) {
         body.replaceChildren(t, " ", save);
       });
       del.addEventListener("click", async () => { await api.del("/api/comments/" + c.id); await load(); });
-      return h("li", {}, h("div", { class: "small" }, `${c.created}${c.updated ? " (edited " + c.updated + ")" : ""}${c.author ? " · " + c.author : ""} `, edit, " ", del), body);
+      const ai = c.kind === "ai";
+      return h("li", { class: ai ? "aicomment" : "" }, h("div", { class: "small" }, ai ? [icon("robot"), " AI pass · "] : "", `${c.created}${c.updated ? " (edited " + c.updated + ")" : ""}${!ai && c.author ? " · " + c.author : ""} `, ai ? "" : [edit, " ", del]), body);
     }));
   }
   add.addEventListener("click", async () => {
@@ -191,6 +192,7 @@ export const api = {
 };
 async function parse(r) {
   const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && data.login_required) { location.reload(); return data; }                                  // the session ended: back to the sign-in page
   if (!r.ok) { const e = new Error(data.error || `HTTP ${r.status}`); e.data = data; throw e; }
   return data;
 }
@@ -201,8 +203,40 @@ export function md(text, cls = "") { const d = h("div", { class: ("md " + cls).t
 import { mountThemePicker } from "/theme.js";
 import { icon } from "/icons.js";
 
+async function gate() {
+  // Who is signed in? With no accounts the app is open (and offers to set one up); with accounts, nothing loads until someone signs in.
+  const me = await fetch("/api/auth/me").then((r) => r.json()).catch(() => ({}));
+  window.PRT_USER = me.user || null;
+  if (me.user || (!me.login_required && !me.setup_needed) || (me.setup_needed && sessionStorage.getItem("prt-no-login"))) return me;
+  const page = document.getElementById("page"); document.getElementById("nav").replaceChildren();
+  const setup = !!me.setup_needed;
+  const user = h("input", { id: "lg-user", autocomplete: "username", autofocus: true }), pass = h("input", { id: "lg-pass", type: "password", autocomplete: setup ? "new-password" : "current-password" });
+  const disp = h("input", { id: "lg-disp", autocomplete: "name" }), msg = h("p", { class: "msg", role: "status" });
+  const go = h("button", { class: "primary", type: "submit" }, setup ? "Create the first account" : "Sign in");
+  const form = h("form", { class: "card login" }, h("h2", {}, setup ? "Set up login" : "Sign in"),
+    setup ? h("p", { class: "small" }, "No one can sign in yet, so the app is open to anyone who can reach it. Create the first account (an administrator). Comments and history written so far will be attributed to it. Passwords are at least 10 characters.") : "",
+    h("label", { for: "lg-user" }, "Username"), user, setup ? [h("label", { for: "lg-disp" }, "Name shown"), disp] : "", h("label", { for: "lg-pass" }, "Password"), pass, h("div", {}, go), msg);
+  if (setup) { const skip = h("button", { type: "button", class: "link" }, "Continue without login for now"); skip.addEventListener("click", () => { sessionStorage.setItem("prt-no-login", "1"); location.reload(); }); form.append(skip); }
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault(); go.disabled = true; msg.className = "msg"; msg.textContent = "";
+    const r = await fetch(setup ? "/api/auth/setup" : "/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: user.value, password: pass.value, display: disp.value }) });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok) { location.reload(); return; }
+    go.disabled = false; msg.className = "msg err"; msg.textContent = d.error || "could not sign in";
+  });
+  page.replaceChildren(form);
+  return null;
+}
+
 async function main() {
   mountThemePicker(document.getElementById("theme-slot"), h);
+  if (!(await gate())) return;
+  if (window.PRT_USER) {
+    const slot = document.getElementById("theme-slot");
+    const out = h("button", { class: "link", type: "button", title: "Sign out" }, "Sign out");
+    out.addEventListener("click", async () => { await fetch("/api/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); location.reload(); });
+    slot.before(h("span", { class: "whoami small", title: window.PRT_USER.role }, window.PRT_USER.display || window.PRT_USER.username, " · ", out));
+  }
   watchTables(document.getElementById("page"));
   const pages = await (await fetch("/pages.json")).json();
   const nav = document.getElementById("nav");
