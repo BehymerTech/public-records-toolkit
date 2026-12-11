@@ -1,6 +1,7 @@
 // Boards: who votes with whom on a governing body. A pairwise heat map, a trend line for one member, per-member profiles, and the motions behind every number.
 // Data: /api/boards and /api/boards/<id>/votes/<analysis> (datastore/boardvotes.py), read from the board notes already in the case. Counts are by motion on split votes only.
 import { h, qs } from "/app.js";
+import { render as renderNotes } from "/pages/board-notes.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const svg = (tag, attrs = {}, ...kids) => { const el = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); el.append(...kids); return el; };
@@ -14,8 +15,10 @@ const KIND_SHAPE = { board: "circle", supt: "diamond", case: "triangle" };
 
 export async function render(root, api, arg = "") {
   root.classList.add("wide");
+  const tabs = (cur) => h("nav", { class: "tabs", "aria-label": "Boards sections" }, [["", "Votes and members"], ["notes", "Board notes"]].map(([k, t]) => h("a", { href: "#boards" + (k ? "/" + k : ""), "aria-current": (k === "notes") === (cur === "notes") ? "page" : false }, t)));
+  if (arg === "notes") { root.replaceChildren(h("h2", {}, "Boards"), tabs("notes")); return renderNotes(root, api); }       // the votes, events and notes behind the numbers
   const { boards, unassigned } = await api.get("/api/boards");
-  root.replaceChildren(h("h2", {}, "Boards"));
+  root.replaceChildren(h("h2", {}, "Boards"), tabs(""));
   if (!boards.length) { root.append(addBoard(api, unassigned, () => render(root, api, arg)), h("p", { class: "empty" }, "No board yet. Add one above, then assign its votes to it.")); return; }
   const id = boards.some((b) => b.id === arg) ? arg : boards[0].id;
   const pick = h("select", { "aria-label": "Board" }, boards.map((b) => h("option", { value: b.id, selected: b.id === id }, b.name + (b.parent ? ` (${b.parent.name})` : ""))));

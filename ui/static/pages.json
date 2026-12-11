@@ -62,13 +62,7 @@
   "id": "boards",
   "title": "Boards",
   "module": "/pages/boards.js",
-  "description": "Who votes with whom on a governing body: heat map, trends, member profiles and the motions behind them."
- },
- {
-  "id": "board-notes",
-  "title": "Board notes",
-  "module": "/pages/board-notes.js",
-  "description": "Votes, meeting events and notes with roll calls."
+  "description": "Governing bodies: who votes with whom (heat map, trends, member profiles, motions) and the board notes behind them."
  },
  {
   "id": "connectors",

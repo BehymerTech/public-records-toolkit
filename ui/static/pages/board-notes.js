@@ -20,7 +20,7 @@ export async function render(root, api) {
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { f.q = search.value.trim(); apply(); }, 250); });
 
   root.append(
-    h("h2", {}, "Board notes"), summary,
+    h("h3", {}, "Board notes"), summary,
     h("div", { class: "filters" },
       h("div", {}, h("label", { for: "n-kind" }, "Kind"), kind),
       h("div", {}, h("label", { for: "n-from" }, "From"), from),
