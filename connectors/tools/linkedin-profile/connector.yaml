@@ -1,0 +1,15 @@
+id: tool-linkedin-profile
+kind: transform                # a pipeline step: reads the OCR text of a saved LinkedIn profile page and writes the facts it shows for the evidence step to load
+jurisdiction: any
+title: Read a saved LinkedIn profile (name, jobs with dates, headline, follower counts) from its OCR text
+tier: T3
+sensitivity: normal
+fetch: python3 fetch.py
+timeout: 300
+inputs:
+  - {name: file, type: path, required: true, note: "the dropped file; a LinkedIn capture's name carries the profile address (linkedin.com_in_<name>-<id>)"}
+  - {name: work_dir, type: path, required: true, note: "the pipeline's working folder; reads text/*.txt, writes linkedin_profile.json"}
+emits:
+  files: [linkedin_profile.json]
+rate_limit: none (local processing)
+terms_note: "Runs on this machine only. Self-reported (T3). A page counts as a profile only when the text has an Experience heading and date ranges, and the person is named only when the profile address in the file name matches a name in the text; otherwise nothing is written. OCR errors are possible: every job keeps the original lines, and a headline that disagrees with the job list is reported as a warning, not resolved."

@@ -38,6 +38,21 @@ def main():
                 facts.append({"entity_type": "Business", "name": f"Ohio entity {sos['entity_no']}", "match": {"field": "entity_no", "value": sos["entity_no"]},
                               "field": "sos_filing", "value": r["description"], "date": r["date"], "record_ref": r["doc_id"],
                               "note": f"Ohio Secretary of State document {r['doc_id']} [dropbox: {src.name}, page {r.get('page', 1)}]"})
+    prof = None
+    if work and (work / "linkedin_profile.json").exists():                        # from the optional LinkedIn-profile step
+        prof = json.loads((work / "linkedin_profile.json").read_text())
+        sha = sha256(src)
+        where = f"LinkedIn profile {prof.get('profile') or ''} (self-reported, not independently verified; read by OCR) [dropbox: {src.name}]"
+        mon = lambda ym: dt.date(int(ym[:4]), int(ym[5:7]), 1).strftime("%b %Y")
+        for i, j in enumerate(prof.get("jobs") or []):
+            span = f"{mon(j['start'])} \u2013 " + ("present" if j["current"] else mon(j["end"]))
+            val = ", ".join(x for x in (j["title"], j.get("employer")) if x) + f" ({span})"
+            facts.append({"entity_type": "Person", "name": prof["name"], "field": "employment", "value": val, "date": j["start"] + "-01",
+                          "note": f"per {where}; line read: {j['raw']}"[:1500], "record_ref": f"{sha[:12]}:job:{i}"})
+        for field, key in (("linkedin_headline", "headline"), ("linkedin_connections", "connections"), ("linkedin_followers", "followers")):
+            if prof.get(key) not in (None, ""):
+                facts.append({"entity_type": "Person", "name": prof["name"], "field": field, "value": str(prof[key]),
+                              "note": f"per {where}; as captured {today}", "date": today, "record_ref": f"{sha[:12]}:profile"})
     how = ""
     if summary:
         how = f"{summary.get('pages', 0)} page(s): {summary.get('text_pages', 0)} read from the text layer, {summary.get('ocr_pages', 0)} by OCR, {summary.get('unread_pages', 0)} unread; {summary.get('characters', 0):,} characters."
@@ -51,6 +66,9 @@ def main():
     sf = [f for f in facts if f["field"] == "sos_filing"]
     if sf:
         md += [f"**Secretary of State filings:** {len(sf)} dated filing(s) were added to the business with entity number {sf[0]['match']['value']}.", ""]
+    if prof:
+        md += [f"**LinkedIn profile:** {len(prof.get('jobs') or [])} job(s) read for {prof['name']} and added as employment facts (T3, self-reported). Matched to a person by name only; confirm it is the same person before relying on it.", ""]
+        md += [f"- Profile warning: {w}" for w in prof.get("warnings") or []]
     for w in summary.get("warnings") or []:
         md.append(f"- Warning: {w}")
     md += ["", "OCR text can contain errors. Check the original before quoting it."]

@@ -189,6 +189,11 @@ def refresh_and_tag(con, case_dir):
     except Exception as e:                                           # a problem here must not stop the tags
         addr = {"problem": str(e)[:200]}
     done = tags.apply(con, tags.load_rules(case_dir))
+    try:
+        from . import duplicates
+        done["duplicates"] = duplicates.refresh(con)
+    except Exception as e:                                           # likewise: a problem finding duplicates must not fail the run
+        done["duplicates"] = {"problem": str(e)[:200]}
     done["employment"] = emp
     done["addresses"] = addr
     if emp.get("problem"):

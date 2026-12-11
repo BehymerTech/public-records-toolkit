@@ -2,17 +2,20 @@
 import { h, qs, evLinks, sortHead, commentsPanel } from "/app.js";
 
 const STATUSES = ["new", "pending", "complete"];
+const AI_FILTERS = { "": "Any", review: "AI result needs my review", queued: "Queued for the AI pass", ai: "AI tasks", human: "Human tasks", reviewed: "Reviewed AI results" };
 const KINDS = { records_request: "Records request", outreach: "Outreach", draft: "Draft", follow_up: "Follow-up" };
 
 export async function render(root, api, arg = "") {
   if (/^[0-9a-f-]{36}$/.test(arg)) return detail(root, api, arg);
-  const f = { status: STATUSES.includes(arg) ? arg : "", kind: "", q: "", attention: arg === "attention" ? "1" : "", sort: "", dir: "" };
+  const f = { status: STATUSES.includes(arg) ? arg : "", kind: "", q: "", ai: arg === "ai-review" ? "review" : "", attention: arg === "attention" ? "1" : "", sort: "", dir: "" };
   const summary = h("p", { class: "small", role: "status" });
   const body = h("tbody");
   let timer;
 
   const status = h("select", { id: "f-status", "aria-label": "Status" }, [h("option", { value: "" }, "Any"), ...STATUSES.map((s) => h("option", { value: s, selected: s === f.status }, s))]);
   const kind = h("select", { id: "f-kind", "aria-label": "Kind" }, [h("option", { value: "" }, "Any"), ...Object.entries(KINDS).map(([k, v]) => h("option", { value: k }, v))]);
+  const ai = h("select", { id: "f-ai", "aria-label": "AI pass" }, Object.entries(AI_FILTERS).map(([k, v]) => h("option", { value: k, selected: k === f.ai }, v)));
+  ai.addEventListener("change", () => { f.ai = ai.value; load(); });
   const search = h("input", { id: "f-q", type: "search", placeholder: "title, ref, recipient, next step", autocomplete: "off" });
   const attn = h("input", { id: "f-attn", type: "checkbox", checked: f.attention === "1" });
   attn.addEventListener("change", () => { f.attention = attn.checked ? "1" : ""; load(); });
@@ -25,6 +28,7 @@ export async function render(root, api, arg = "") {
     h("div", { class: "filters" },
       h("div", {}, h("label", { for: "f-status" }, "Status"), status),
       h("div", {}, h("label", { for: "f-kind" }, "Kind"), kind),
+      h("div", {}, h("label", { for: "f-ai" }, "AI pass"), ai),
       h("div", {}, h("label", { for: "f-q" }, "Search"), search),
       h("label", { class: "check", for: "f-attn" }, attn, "only what needs attention")),
     h("div", { class: "tablewrap" }, h("table", {},
@@ -43,13 +47,31 @@ export async function render(root, api, arg = "") {
     });
     return h("tr", {},
       h("td", {}, a.ref), h("td", {}, KINDS[a.kind] || a.kind),
-      h("td", { class: "cell-title" }, h("a", { href: "#actions/" + a.id }, a.title), a.status_text ? h("div", { class: "small" }, a.status_text) : "", a.next_step ? h("div", { class: "small" }, "Next: " + a.next_step) : ""),
+      h("td", { class: "cell-title" }, h("a", { href: "#actions/" + a.id }, a.title), aiBlock(a), a.status_text ? h("div", { class: "small" }, a.status_text) : "", a.next_step ? h("div", { class: "small" }, "Next: " + a.next_step) : ""),
       h("td", {}, a.to_name || ""), h("td", {}, a.sent_date || "", a.age_days != null ? h("div", { class: "small" }, a.age_days + " days") : ""),
       h("td", {}, a.due_date || ""),
       h("td", {}, h("span", { class: "badge " + a.status }, a.status), " ", sel, note,
         h("div", { class: "small" }, "Phase: " + a.phase), a.attention.map((r) => h("div", { class: "warnflag small" }, r))),
       h("td", {}, evLinks(a.source_evidence)),
       h("td", {}, commentBtn(a)));
+  }
+
+  // The AI pass: who may work the task first, and what the AI wrote. Its result is a suggestion until a person accepts or rejects it.
+  function aiBlock(a) {
+    const box = h("div", { class: "small" });
+    const state = a.review_state === "needed" ? "AI result waiting for your review" : a.review_state === "accepted" ? "AI result accepted" : a.review_state === "rejected" ? "AI result rejected; now a human task"
+      : a.ai_state === "queued" ? "queued for the AI pass" : a.ai_state === "working" ? "the AI pass is working on it" : a.ai_class === "ai" ? "AI task" : "human task";
+    const flip = h("button", { class: "link", type: "button", title: "Choose who works this first" }, a.ai_class === "ai" ? "make it a human task" : "send it to the AI pass");
+    flip.addEventListener("click", async () => { try { await api.put(`/api/actions/${a.id}/ai-class`, { class: a.ai_class === "ai" ? "human" : "ai" }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } });
+    box.append(h("span", { class: "badge " + (a.review_state === "needed" ? "new" : "") }, "AI pass"), " " + state + " · ", flip);
+    if (a.ai_result) {
+      const dec = (accepted) => async () => { try { await api.put(`/api/actions/${a.id}/review`, { accepted }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } };
+      const yes = h("button", { class: "primary", type: "button" }, "Accept"), no = h("button", { class: "secondary", type: "button" }, "Reject");
+      yes.addEventListener("click", dec(true)); no.addEventListener("click", dec(false));
+      box.append(h("details", { open: a.review_state === "needed" }, h("summary", {}, "What the AI wrote (a suggestion; check it against the evidence)"), h("pre", { class: "aiout" }, a.ai_result),
+        a.review_state === "needed" ? h("div", {}, yes, " ", no) : ""));
+    }
+    return box;
   }
 
   // Comments right in the list: the button opens the same comment box the action's own page has, in a row under the action.
@@ -70,7 +92,7 @@ export async function render(root, api, arg = "") {
     const d = await api.get("/api/actions" + qs(f));
     if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 9, class: "empty" }, "No datastore in this case yet. Build one with: python3 -m datastore.ingest <case folder>"))); summary.textContent = ""; return; }
     const c = d.counts;
-    summary.textContent = `${STATUSES.map((s) => `${c[s] || 0} ${s}`).join(" · ")} (all actions) · ${d.attention_count} need attention. Showing ${d.rows.length}.`;
+    summary.textContent = `${STATUSES.map((s) => `${c[s] || 0} ${s}`).join(" · ")} (all actions) · ${d.attention_count} need attention · AI pass: ${d.ai.queued} queued, ${d.ai.to_review} to review. Showing ${d.rows.length}.`;
     counts = await api.get("/api/comments/counts?type=action");
     if (redraw) body.replaceChildren(...(d.rows.length ? d.rows.map(row) : [h("tr", {}, h("td", { colspan: 9, class: "empty" }, "No actions match these filters."))]));
   }

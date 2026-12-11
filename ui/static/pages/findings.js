@@ -39,8 +39,10 @@ export async function render(root, api, arg = "") {
 }
 
 async function findings(root, api) {
-  const f = { q: "", category: "", status: "", offset: 0, sort: "", dir: "" };
+  const f = { q: "", category: "", status: "", hide_cleared: localStorage.getItem("prt-hide-cleared") === "0" ? "" : "1", offset: 0, sort: "", dir: "" };
   const summary = h("p", { class: "small", role: "status" }), body = h("tbody"), pg = h("div", { class: "pager" });
+  const hide = h("input", { id: "f-hide", type: "checkbox", checked: f.hide_cleared === "1" });
+  hide.addEventListener("change", () => { f.hide_cleared = hide.checked ? "1" : ""; localStorage.setItem("prt-hide-cleared", hide.checked ? "1" : "0"); go(); });
   const cat = h("select", { id: "f-cat" }, [h("option", { value: "" }, "Any")]), st = h("select", { id: "f-st" }, [h("option", { value: "" }, "Any")]);
   const search = h("input", { id: "f-q", type: "search", placeholder: "person, issue, detail, role", autocomplete: "off" });
   let timer, facets = false;
@@ -48,7 +50,7 @@ async function findings(root, api) {
   cat.addEventListener("change", () => { f.category = cat.value; go(); });
   st.addEventListener("change", () => { f.status = st.value; go(); });
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { f.q = search.value.trim(); go(); }, 250); });
-  root.append(summary, h("div", { class: "filters" }, h("div", {}, h("label", { for: "f-cat" }, "Category"), cat), h("div", {}, h("label", { for: "f-st" }, "Status"), st), h("div", {}, h("label", { for: "f-q" }, "Search"), search)),
+  root.append(summary, h("div", { class: "filters" }, h("div", {}, h("label", { for: "f-cat" }, "Category"), cat), h("div", {}, h("label", { for: "f-st" }, "Status"), st), h("div", {}, h("label", { for: "f-q" }, "Search"), search), h("label", { class: "check", for: "f-hide" }, hide, "hide cleared")),
     h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "Who", key: "name" }, { label: "Category", key: "category" }, { label: "Status", key: "status" }, { label: "Role", key: "role" }, { label: "Issue", key: "issue" }, { label: "Evidence", key: "evidence" }, { label: "Date", key: "updated" }], f, load), body)), pg);
   async function load() {
     const d = await api.get("/api/findings" + qs({ ...f, limit: PAGE }));
@@ -58,7 +60,7 @@ async function findings(root, api) {
       st.append(...Object.entries(d.facets.status).map(([k, n]) => h("option", { value: k }, `${k || "(none)"} (${n})`)));
       facets = true;
     }
-    summary.textContent = `${d.total.toLocaleString()} findings.`;
+    summary.textContent = `${d.total.toLocaleString()} findings` + (f.hide_cleared === "1" && d.cleared_count ? ` (${d.cleared_count.toLocaleString()} cleared hidden)` : "") + ".";
     body.replaceChildren(...(d.rows.length ? d.rows.map((r) => {
       const more = h("details", {}, h("summary", {}, "detail"), h("p", { class: "small" }, r.detail || "(none)"), r.notified ? h("p", { class: "small" }, "Told: " + r.notified) : "");
       more.append(commentsToggle(api, "finding", r.id));

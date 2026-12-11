@@ -3,6 +3,7 @@ import re
 from datastore import store
 from . import _db
 
+CLEARED = "(f.category IN ('cleared','not-needed') OR f.status='cleared')"      # same meaning as the Cleared tag rule
 CLAIM_STATUS = ("draft", "supported", "disputed", "retracted")
 CONFIDENCE = ("unrated", "low", "medium", "high")
 FSORTS = {"name": "e.name COLLATE NOCASE", "category": "f.category", "status": "f.status", "role": "f.role COLLATE NOCASE", "issue": "f.issue COLLATE NOCASE", "evidence": "f.source_evidence", "updated": "f.updated"}
@@ -20,6 +21,9 @@ def register(routes, ctx):
             for k, col in (("category", "f.category"), ("status", "f.status")):
                 if q.get(k):
                     where.append(f"{col}=?"); args.append(q[k])
+            asked_cleared = q.get("category") in ("cleared", "not-needed") or q.get("status") == "cleared"
+            if q.get("hide_cleared") == "1" and not asked_cleared:         # asking for the cleared category itself always shows it
+                where.append(f"NOT {CLEARED}")
             if q.get("q"):
                 where.append("(e.name LIKE ? ESCAPE '\\' OR f.issue LIKE ? ESCAPE '\\' OR f.detail LIKE ? ESCAPE '\\' OR f.role LIKE ? ESCAPE '\\')")
                 args += [_db.like(q["q"])] * 4
@@ -36,7 +40,8 @@ def register(routes, ctx):
             for r in rows:
                 r["claims"] = refs.get(r["id"], [])
             facets = {k: dict(con.execute(f"SELECT {k}, COUNT(*) FROM findings GROUP BY {k} ORDER BY 2 DESC").fetchall()) for k in ("category", "status")}
-            return 200, {"datastore": True, "rows": rows, "total": total, "limit": limit, "offset": offset, "facets": facets}
+            cleared = con.execute(f"SELECT COUNT(*) FROM findings f WHERE {CLEARED}").fetchone()[0]
+            return 200, {"datastore": True, "rows": rows, "total": total, "limit": limit, "offset": offset, "facets": facets, "cleared_count": cleared}
         finally:
             con.close()
 
