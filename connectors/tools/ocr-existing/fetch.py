@@ -26,7 +26,7 @@ def originals(d):
 def text_chars(d):
     files = list((d / "text").glob("*.txt")) if (d / "text").is_dir() else []
     files += [d / "text_extract.txt"] if (d / "text_extract.txt").exists() else []
-    return sum(len(p.read_text(errors="replace").strip()) for p in files)
+    return sum(len(re.sub(r"^\s*DOC ID\s*-*>?\s*\d+\s*$", "", p.read_text(errors="replace"), flags=re.M | re.I).strip()) for p in files)
 
 def list_in_manifest(mf, d, wrote):
     """Add the new text files, and the custody log's new hash, to a manifest in whatever layout it uses: header columns with file (or path) and

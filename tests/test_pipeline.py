@@ -83,6 +83,12 @@ class Pipeline(unittest.TestCase):
         with self.assertRaises(runner.ConnectorError):
             runner.validate(spec, {"evidence": {"title": "t", "originals": [{"filename": "a.txt", "copy_from": str(outside)}]}}, self.case)
 
+    def test_a_page_with_only_the_state_doc_id_stamp_counts_as_a_scan(self):
+        spec = importlib.util.spec_from_file_location("pdf_ocr_fetch", CONN / "tools" / "pdf-ocr" / "fetch.py")
+        m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+        self.assertLess(m.body_chars("DOC ID ----> 202005603292\n"), m.MIN_CHARS)
+        self.assertGreaterEqual(m.body_chars("DOC ID ----> 202005603292\nArticles of incorporation for an example nonprofit corporation"), m.MIN_CHARS)
+
     @unittest.skipUnless(shutil.which("pdftotext"), "poppler is not installed")
     def test_ocr_decision_per_page(self):
         spec = importlib.util.spec_from_file_location("pdf_ocr_fetch", CONN / "tools" / "pdf-ocr" / "fetch.py")
