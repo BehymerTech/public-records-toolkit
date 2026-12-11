@@ -73,7 +73,7 @@ export async function render(root, api, arg = "") {
       h("label", { class: "check", for: "f-attn" }, attn, "only what needs attention")),
     h("div", { class: "bulkbar" }, h("label", { class: "check" }, pickAll, "all"), bulkSel, bulkGo, bulkMsg),
     h("div", { class: "tablewrap" }, h("table", {},
-      sortHead([{ label: "Ref", key: "ref" }, { label: "Kind", key: "kind" }, { label: "Title", key: "title" }, { label: "To", key: "to" }, { label: "Sent", key: "sent" }, { label: "Due", key: "due" }, { label: "Status", key: "status" }, { label: "Evidence", key: "evidence" }, { label: "Comments" }], f, () => load()), body)));
+      sortHead([{ label: "Ref", key: "ref" }, { label: "Kind", key: "kind" }, { label: "Title", key: "title" }, { label: "To", key: "to" }, { label: "Sent", key: "sent" }, { label: "Due", key: "due" }, { label: "Evidence", key: "evidence" }, { label: "Status", key: "status" }, { label: "Comments" }], f, () => load()), body)));
 
   function pick(a) {
     const c = h("input", { type: "checkbox", class: "pick", "aria-label": "Tick " + a.ref, checked: picked.has(a.id) });
@@ -94,13 +94,13 @@ export async function render(root, api, arg = "") {
     });
     return h("tr", {},
       h("td", {}, pick(a), a.ref), h("td", {}, KINDS[a.kind] || a.kind),
-      h("td", { class: "cell-title" }, h("a", { href: "#triage/" + a.id }, a.title), ownerLine(a), aiBlock(a), a.status_text ? h("div", { class: "small" }, a.status_text) : "", a.next_step ? h("div", { class: "small" }, "Next: " + a.next_step) : ""),
+      h("td", { class: "cell-title" }, h("a", { href: "#triage/" + a.id }, a.title), ownerLine(a), a.status_text ? h("div", { class: "small" }, a.status_text) : "", a.next_step ? h("div", { class: "small" }, "Next: " + a.next_step) : "", inlineComments(a), aiBlock(a)),
       h("td", {}, a.to_name || ""), h("td", {}, a.sent_date || "", a.age_days != null ? h("div", { class: "small" }, a.age_days + " days") : ""),
       h("td", {}, a.due_date || ""),
+      h("td", {}, evLinks(a.source_evidence)),
       h("td", {}, h("span", { class: "badge " + a.status }, SLABEL(a.status)), " ", sel, note,
         h("div", { class: "small" }, "Phase: " + a.phase), a.attention.map((r) => h("div", { class: "warnflag small" }, r))),
-      h("td", {}, evLinks(a.source_evidence)),
-      h("td", {}, commentBtn(a)));
+      h("td", {}, h("a", { href: "#triage/" + a.id, title: "Open the task, its history and tracking" }, (counts[a.id] || 0) + " comment" + ((counts[a.id] || 0) === 1 ? "" : "s"))));
   }
 
   // Whose turn it is, and the button that passes the task on: to the AI pass (with every comment so far) or back to the investigator.
@@ -143,6 +143,14 @@ export async function render(root, api, arg = "") {
 
   // Comments right in the list: the button opens the same comment box the action's own page has, in a row under the action.
   let counts = {};
+  // Comments are shown right under each task, always open. They load when the row scrolls into view, so a long list does not make hundreds of requests at once.
+  const seen = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { seen.unobserve(e.target); e.target.replaceChildren(commentsPanel(api, "action", e.target.dataset.id)); } }), { rootMargin: "400px" });
+  let shownRows = 0;
+  function inlineComments(a) {
+    const box = h("div", { class: "inlinecomments", "data-id": a.id }, h("span", { class: "small" }, "Loading comments…"));
+    if (shownRows++ < 25) box.replaceChildren(commentsPanel(api, "action", a.id)); else seen.observe(box);          // the first screens at once, the rest as they scroll into view
+    return box;
+  }
   function commentBtn(a) {
     const n = counts[a.id] || 0;
     const b = h("button", { class: "link", type: "button", "aria-expanded": "false", title: "Show and add comments" }, n ? `Comments (${n})` : "Add comment");
@@ -163,6 +171,7 @@ export async function render(root, api, arg = "") {
     tiles.replaceChildren(tile("mine to do", d.tiles.mine, { owner: "you", assignee: "me" }), tile("AI results to review", d.tiles.review, { ai: "review" }, d.tiles.review ? "hot" : ""),
       tile("with the AI pass", d.owners.ai, { owner: "ai" }), tile("with an agency", d.owners.agency, { owner: "agency" }), tile("critical", d.tiles.critical, { urgency: "critical" }, d.tiles.critical ? "hot" : ""), tile("high", d.tiles.high, { urgency: "high" }));
     counts = await api.get("/api/comments/counts?type=action");
+    shownRows = 0;
     if (redraw) body.replaceChildren(...(d.rows.length ? d.rows.map(row) : [h("tr", {}, h("td", { colspan: 9, class: "empty" }, "No actions match these filters."))]));
   }
   await loadSaved();

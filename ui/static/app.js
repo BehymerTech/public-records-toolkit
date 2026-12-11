@@ -63,7 +63,7 @@ export function qs(params) {
 // Comments on any record: <commentsPanel(api, "action", id)> returns a section to append to a page.
 export function commentsPanel(api, type, id) {
   const box = h("section", { class: "comments" }), list = h("ul", { class: "runs" });
-  const text = h("textarea", { rows: 2, "aria-label": "New comment", placeholder: "Add a comment" });
+  const text = h("textarea", { rows: 6, class: "commentbox", "aria-label": "New comment", placeholder: "Add a comment (Markdown works)" });
   const who = h("input", { size: 14, "aria-label": "Your name (optional)", placeholder: "your name (optional)", value: localStorage.getItem("prt-author") || "", hidden: !!window.PRT_USER });
   const msg = h("p", { class: "msg", role: "status" }), add = h("button", { class: "primary" }, "Add comment");
   const title = h("h2", { class: "gap" }, "Comments");
@@ -74,7 +74,7 @@ export function commentsPanel(api, type, id) {
       const edit = h("button", { class: "link" }, "edit"), del = h("button", { class: "link" }, "delete");
       const body = h("div", { class: "commentbody" }, md(c.body));
       edit.addEventListener("click", () => {
-        const t = h("textarea", { rows: 3, "aria-label": "Edit comment" }, c.body), save = h("button", { class: "primary" }, "Save");
+        const t = h("textarea", { rows: 8, class: "commentbox", "aria-label": "Edit comment" }, c.body), save = h("button", { class: "primary" }, "Save");
         save.addEventListener("click", async () => { try { await api.put("/api/comments/" + c.id, { body: t.value }); await load(); } catch (e) { msg.className = "msg err"; msg.textContent = e.message; } });
         body.replaceChildren(t, " ", save);
       });
