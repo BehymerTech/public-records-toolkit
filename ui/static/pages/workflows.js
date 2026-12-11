@@ -5,7 +5,66 @@ import { h, evLinks } from "/app.js";
 import { icon } from "/icons.js";
 
 const STEP_ICON = { source: "search", manual: "person", dropbox: "dropbox", connector: "connectors", transform: "documents", evidence: "evidence", records: "entities", tags: "tag", backups: "folder" };
-const STATE_TEXT = { running: "working", done: "done", failed: "failed", duplicate: "already filed" };
+const STATE_TEXT = { running: "working", done: "done", failed: "failed", duplicate: "already filed", edited: "changed" };
+
+// Create, change or delete a dropbox workflow: which files it takes and the connectors it runs on each, in order. Saved to config/pipelines/<name>.yaml.
+async function workflowEditor(api, saved) {
+  const box = h("div"), msg = h("p", { class: "msg", role: "status" });
+  const fail = (e) => { msg.className = "msg err"; msg.textContent = e.message; };
+  let info, cur;
+  const DEFAULTS = { file: "{file}", work_dir: "{work_dir}", provided_by: "{provided_by}", source_url: "{source_url}", ev_id: "{ev_id}" };
+  const inputsText = (o) => Object.entries(o || {}).map(([k, v]) => `${k}=${v}`).join("\n");
+  const parseInputs = (t) => Object.fromEntries(t.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => { const i = l.indexOf("="); return i < 0 ? [l, ""] : [l.slice(0, i).trim(), l.slice(i + 1).trim()]; }));
+  const starter = (cid) => { const c = info.connectors.find((x) => x.id === cid); return inputsText(Object.fromEntries((c ? c.inputs : []).filter((i) => i.required && DEFAULTS[i.name]).map((i) => [i.name, DEFAULTS[i.name]]))); };
+  async function load(pick) {
+    info = await api.get("/api/pipelines");
+    const sel = h("select", { "aria-label": "Workflow to edit" }, info.pipelines.map((p) => h("option", { value: p.name, selected: p.name === pick }, p.title + " (" + p.name + ")")), h("option", { value: "", selected: pick === "" }, "+ New workflow"));
+    sel.addEventListener("change", () => { msg.textContent = ""; load(sel.value); });
+    cur = pick === "" ? { name: "", title: "", match: ["*.pdf"], stages: [{ id: "text", connector: "tool-pdf-ocr", inputs: { file: "{file}", work_dir: "{work_dir}" } }, { id: "evidence", connector: "tool-file-evidence", inputs: { file: "{file}", work_dir: "{work_dir}", provided_by: "{provided_by}", source_url: "{source_url}" } }] }
+      : structuredClone(info.pipelines.find((p) => p.name === (pick || info.pipelines[0].name)));
+    draw(sel);
+  }
+  function draw(sel) {
+    rowsSync.length = 0;
+    const isNew = !info.pipelines.some((p) => p.name === cur.name);
+    const name = h("input", { id: "wf-name", size: 22, value: cur.name, disabled: !isNew, placeholder: "e.g. hr-lists", "aria-label": "Name" }), title = h("input", { id: "wf-title", size: 40, value: cur.title, "aria-label": "Title" });
+    const match = h("input", { id: "wf-match", size: 40, value: cur.match.join(", "), "aria-label": "File patterns" });
+    const rows = cur.stages.map((st, i) => {
+      const sid = h("input", { size: 12, value: st.id, "aria-label": `Stage ${i + 1} id` });
+      const conn = h("select", { "aria-label": `Stage ${i + 1} connector` }, info.connectors.map((c) => h("option", { value: c.id, selected: c.id === st.connector }, `${c.id} (${c.kind === "transform" ? "reads the file" : "records evidence"})`)));
+      const ins = h("textarea", { rows: 3, cols: 44, "aria-label": `Stage ${i + 1} inputs, one name=value per line`, spellcheck: false }, inputsText(st.inputs));
+      const hint = h("div", { class: "small" });
+      const note = () => { const c = info.connectors.find((x) => x.id === conn.value); hint.textContent = c ? c.inputs.map((x) => `${x.name}${x.required ? "*" : ""}`).join(", ") : ""; };
+      conn.addEventListener("change", () => { ins.value = starter(conn.value); note(); }); note();
+      const sync = () => { st.id = sid.value; st.connector = conn.value; st.inputs = parseInputs(ins.value); };
+      const mk = (label, fn) => { const b = h("button", { class: "link", type: "button" }, label); b.addEventListener("click", () => { cur.stages.forEach((_, j) => { if (rowsSync[j]) rowsSync[j](); }); fn(); draw(sel); }); return b; };
+      rowsSync[i] = sync;
+      return h("tr", {}, h("td", {}, String(i + 1)), h("td", {}, sid), h("td", {}, conn, hint), h("td", {}, ins),
+        h("td", {}, mk("up", () => { if (i) [cur.stages[i - 1], cur.stages[i]] = [cur.stages[i], cur.stages[i - 1]]; }), " ", mk("down", () => { if (i < cur.stages.length - 1) [cur.stages[i + 1], cur.stages[i]] = [cur.stages[i], cur.stages[i + 1]]; }), " ", mk("remove", () => cur.stages.splice(i, 1))));
+    });
+    const addStage = h("button", { class: "secondary", type: "button" }, "Add stage");
+    addStage.addEventListener("click", () => { rowsSync.forEach((f) => f && f()); const c = info.connectors[0]; cur.stages.push({ id: "stage" + (cur.stages.length + 1), connector: c.id, inputs: Object.fromEntries(starter(c.id).split("\n").filter(Boolean).map((l) => l.split("="))) }); draw(sel); });
+    const save = h("button", { class: "primary", type: "button" }, isNew ? "Create workflow" : "Save changes"), del = h("button", { class: "link", type: "button" }, "Delete workflow");
+    save.addEventListener("click", async () => {
+      rowsSync.forEach((f) => f && f());
+      const body = { name: name.value.trim(), title: title.value, match: match.value.split(/[,\s]+/).filter(Boolean), stages: cur.stages };
+      try { await (isNew ? api.post("/api/pipelines", body) : api.put("/api/pipelines/" + cur.name, body)); msg.className = "msg"; msg.textContent = `Saved ${body.title || body.name}. New files use it straight away.`; saved && saved(); await load(body.name); }
+      catch (e) { fail(e); }
+    });
+    del.addEventListener("click", async () => {
+      if (!confirm(`Delete the workflow "${cur.title}"? Files already filed stay as they are; files waiting in the dropbox will not be picked up by it.`)) return;
+      try { await api.del("/api/pipelines/" + cur.name); msg.className = "msg"; msg.textContent = "Deleted."; saved && saved(); await load(); } catch (e) { fail(e); }
+    });
+    box.replaceChildren(h("div", { class: "filters" }, h("div", {}, h("label", {}, "Workflow"), sel)),
+      h("div", { class: "form" }, h("label", { for: "wf-name" }, "Name"), name, " ", h("label", { for: "wf-title" }, "Title"), title, " ", h("label", { for: "wf-match" }, "Takes files named"), match),
+      h("h3", {}, "Stages, run in this order"), h("p", { class: "small" }, "Each stage is a connector. Inputs are name=value lines; use {file}, {work_dir}, {provided_by}, {source_url}, {name}, {sha}, or {ev_id} (after a stage that records evidence). * marks a required input. At least one stage must record evidence."),
+      h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["", "Id", "Connector", "Inputs", ""].map((x) => h("th", { scope: "col" }, x)))), h("tbody", {}, rows))),
+      h("div", {}, addStage, " ", save, " ", isNew ? "" : del));
+  }
+  const rowsSync = [];
+  await load();
+  return h("div", {}, box, msg);
+}
 
 export async function render(root, api) {
   const msg = h("p", { class: "msg", role: "status" });
@@ -82,6 +141,7 @@ export async function render(root, api) {
   root.append(h("h2", {}, "Workflows"),
     h("p", { class: "small" }, "Drop a file and it is read (the text layer first, OCR for scanned pages), kept byte for byte as evidence with its text, and filed. The same steps are connectors, so you can see and change them like any other. Files you add are processed straight away, and the dropbox is also checked every few minutes."),
     h("h3", {}, "Dropbox"), drop, h("div", {}, runBtn), msg, boxArea, history,
+    h("details", { class: "gap" }, h("summary", {}, "Create or edit a workflow"), h("p", { class: "small" }, "A workflow decides which dropped files it takes and which connectors read and file them. Changes apply to the next file."), await workflowEditor(api, () => refresh())),
     h("h3", { class: "gap" }, "Workflow pictures"), h("p", { class: "small" }, "Generated from your saved connector configs and pipelines and their run history."), flowsBox);
   await refresh();
 }

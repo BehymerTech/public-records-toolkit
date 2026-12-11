@@ -60,6 +60,84 @@ def ensure_default(case):
         (d / "pdf-dropbox.yaml").write_text(yaml.safe_dump(DEFAULT, sort_keys=False))
     ensure_folders(case)
 
+PLACEHOLDERS = ("file", "name", "sha", "work_dir", "ev_id", "provided_by", "source_url")
+
+class PipelineError(ValueError):
+    pass
+
+def validate(spec, connectors):
+    """Check a workflow definition made by hand and return the clean dict that is saved. `connectors` is config.discover() output.
+    Raises PipelineError with a message for the person editing it."""
+    if not isinstance(spec, dict):
+        raise PipelineError("a workflow is an object with a name, a title, file patterns and stages")
+    name = str(spec.get("name") or "").strip()
+    if not NAME.match(name):
+        raise PipelineError("the name is lowercase letters, digits, hyphens or underscores (it is also the file name)")
+    title = " ".join(str(spec.get("title") or name).split())[:120]
+    match = [m.strip().lower() for m in (spec.get("match") or []) if str(m).strip()]
+    if not match:
+        raise PipelineError("list at least one file pattern, for example *.pdf")
+    for m in match:
+        if "/" in m or "\\" in m or len(m) > 40 or not re.fullmatch(r"[\w*?.\[\]-]+", m):
+            raise PipelineError(f"file pattern {m!r}: use names like *.pdf or report-*.csv")
+    stages = spec.get("stages") or []
+    if not 1 <= len(stages) <= 20:
+        raise PipelineError("a workflow has between 1 and 20 stages")
+    out, seen, have_ev = [], set(), False
+    for n, st in enumerate(stages, 1):
+        sid = str((st or {}).get("id") or "").strip()
+        if not NAME.match(sid) or sid in seen:
+            raise PipelineError(f"stage {n}: give it a short unique id (lowercase letters, digits, hyphens)")
+        seen.add(sid)
+        cid = str(st.get("connector") or "")
+        c = connectors.get(cid)
+        if c is None or c.get("kind") == "manual":
+            raise PipelineError(f"stage {sid}: {cid or 'no connector'!r} is not a connector a workflow can run")
+        declared = {i["name"]: i for i in c.get("inputs") or []}
+        inputs = {}
+        for k, v in (st.get("inputs") or {}).items():
+            if k not in declared:
+                raise PipelineError(f"stage {sid}: {cid} has no input {k!r} (it takes: {', '.join(declared) or 'none'})")
+            v = str(v).strip()
+            if v:
+                inputs[k] = v
+            for ph in re.findall(r"\{(\w+)\}", v):
+                if ph not in PLACEHOLDERS:
+                    raise PipelineError(f"stage {sid}: unknown placeholder {{{ph}}} (use {', '.join('{' + x + '}' for x in PLACEHOLDERS)})")
+                if ph == "ev_id" and not have_ev:
+                    raise PipelineError(f"stage {sid}: {{ev_id}} is only known after a stage that records evidence has run")
+        missing = [k for k, d in declared.items() if d.get("required") and k not in inputs]
+        if missing:
+            raise PipelineError(f"stage {sid}: {cid} needs {', '.join(missing)}")
+        if c.get("kind") != "transform":
+            have_ev = True
+        out.append({"id": sid, "connector": cid, "inputs": inputs})
+    if not have_ev:
+        raise PipelineError("add a stage that records the file as evidence (for example tool-file-evidence); otherwise nothing is filed")
+    return {"pipeline": name, "title": title, "match": match, "stages": out}
+
+def save(case, spec, connectors, creating=False):
+    clean = validate(spec, connectors)
+    d = pipelines_dir(case)
+    d.mkdir(parents=True, exist_ok=True)
+    taken = {p["name"] for p in load_all(case)}
+    if creating and clean["pipeline"] in taken:
+        raise PipelineError("a workflow with that name already exists")
+    path = next((p for p in d.glob("*.yaml") if (yaml.safe_load(p.read_text()) or {}).get("pipeline", p.stem) == clean["pipeline"]), d / f"{clean['pipeline']}.yaml")
+    tmp = path.with_suffix(".yaml.tmp")
+    tmp.write_text(yaml.safe_dump(clean, sort_keys=False))
+    tmp.replace(path)
+    event(case, pipeline=clean["pipeline"], file="", sha="", stage="*", status="edited", message="workflow definition saved")
+    return clean
+
+def delete(case, name):
+    for p in pipelines_dir(case).glob("*.yaml"):
+        if (yaml.safe_load(p.read_text()) or {}).get("pipeline", p.stem) == name:
+            p.unlink()
+            event(case, pipeline=name, file="", sha="", stage="*", status="edited", message="workflow deleted (files already filed are kept)")
+            return True
+    return False
+
 def load_all(case):
     out = []
     for p in sorted(pipelines_dir(case).glob("*.yaml")):
