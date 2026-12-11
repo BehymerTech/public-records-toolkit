@@ -290,7 +290,7 @@ async function detail(root, api, id, all = false) {
   const list = (title, rows, link) => rows.length ? h("div", { class: "fieldblock" }, h("h2", {}, title), h("ul", { class: "runs" }, rows.map(link))) : "";
   root.append(
     list("Referenced by", d.incoming, (r) => h("li", {}, `${r.field}: `, h("a", { href: "#entities/" + r.id }, r.name), ` (${r.type})`)),
-    list("Actions", d.actions, (r) => h("li", {}, h("a", { href: "#actions" }, r.ref), `: ${r.title} `, h("span", { class: "badge " + r.status }, r.status))),
+    list("Actions", d.actions, (r) => h("li", {}, h("a", { href: "#triage" }, r.ref), `: ${r.title} `, h("span", { class: "badge " + r.status }, r.status))),
     list("Board notes", d.board_notes, (r) => h("li", {}, `${r.meeting_date} ${r.kind}: ${r.title}`)),
     e.type === "Social" ? ownersBlock(api, id, d.owners || [], () => detail(root, api, id)) : "",
     e.type === "Person" || e.type === "Business" ? accountsBlock(api, e, d.accounts || [], () => detail(root, api, id)) : "",

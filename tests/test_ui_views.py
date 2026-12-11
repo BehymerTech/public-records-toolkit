@@ -483,7 +483,7 @@ class Timeline(Base):
         con.commit(); con.close()
         d = self.get(f"/api/timeline?entities={biz}&fields=_actions,_action_events")[1]
         self.assertEqual({e["series"] for e in d["events"]}, {"Actions", "Action history"})
-        self.assertTrue(all(e["link"].startswith("#actions/") for e in d["events"]))
+        self.assertTrue(all(e["link"].startswith("#triage/") for e in d["events"]))
 
 class DataTablesApi(Base):
     def setUp(self):

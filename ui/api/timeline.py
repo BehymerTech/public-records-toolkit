@@ -125,10 +125,10 @@ def register(routes, ctx):
                 for aid, sub, to, sent, title, status, ev in acts:
                     lane = sub if sub in names else to
                     if "_actions" in wanted and sent:
-                        add(lane, sent, "Actions", title, status, ev, "#actions/" + aid)
+                        add(lane, sent, "Actions", title, status, ev, "#triage/" + aid)
                     if "_action_events" in wanted:
                         for e in con.execute("SELECT event_date, kind, summary, source_evidence FROM action_events WHERE action_id=?", (aid,)):
-                            add(lane, e[0], "Action history", f"{e[1]}: {title}", e[2], e[3], "#actions/" + aid)
+                            add(lane, e[0], "Action history", f"{e[1]}: {title}", e[2], e[3], "#triage/" + aid)
             evs.sort(key=lambda e: (e["sort"], e["lane_name"]))
             truncated = len(evs) > MAX_EVENTS
             evs = evs[:MAX_EVENTS]
