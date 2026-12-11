@@ -126,7 +126,7 @@ def context(con, row):
     a["events"] = [dict(zip(("date", "kind", "summary"), r)) for r in con.execute("SELECT event_date, kind, summary FROM action_events WHERE action_id=? ORDER BY event_date DESC, rowid DESC LIMIT 10", (a["id"],))]
     # what the investigator wrote on this item (oldest first, capped): direction and corrections the AI must take into account
     a["investigator_comments"] = [{"date": r[0], "author": r[1], "text": r[2][:1500]} for r in reversed(con.execute(
-        "SELECT created, author, body FROM comments WHERE target_type='action' AND target_id=? ORDER BY created DESC, rowid DESC LIMIT 20", (a["id"],)).fetchall())]
+        "SELECT created, author, body FROM comments WHERE target_type='action' AND target_id=? AND kind='human' ORDER BY created DESC, rowid DESC LIMIT 20", (a["id"],)).fetchall())]
     prev = con.execute("SELECT ai_result FROM actions WHERE id=?", (a["id"],)).fetchone()
     if prev and prev[0] and a["investigator_comments"]:
         a["previous_ai_result"] = prev[0][:4000]                      # shown only when the investigator has replied, so the AI can answer them
@@ -141,10 +141,13 @@ def context(con, row):
         a["evidence"] = evidence_text(con, evs)
     return a
 
-def comment_added(con, action_id):
+def comment_added(con, action_id, actor=""):
     """The investigator commented on a task the AI has already written up (or failed): queue it again so the next sweep takes the comment into account.
     The earlier write-up stays visible until the new one replaces it. Tasks classed `human`, not yet worked, or being worked are left alone."""
     cur = con.execute("UPDATE actions SET ai_state='queued', review_state='' WHERE id=? AND ai_class='ai' AND status!='complete' AND ai_state IN ('done','failed')", (action_id,))
+    if cur.rowcount == 1:
+        from . import triage
+        triage.log(con, action_id, "A new comment queued this task for the AI pass again", actor)
     return cur.rowcount == 1
 
 def claim(con, limit=5):
@@ -164,15 +167,28 @@ def submit(con, action_id, result_md, failed=False):
                       (state, str(result_md)[:20000], now(), "needed", store.today(), action_id))
     return cur.rowcount == 1
 
-def review(con, action_id, accepted):
-    """A person's decision on an AI result. Rejecting returns the task to `human` (manual) so it is not queued again."""
-    r = con.execute("SELECT review_state FROM actions WHERE id=?", (action_id,)).fetchone()
+def review(con, action_id, accepted, actor="", comment="", then=""):
+    """A person's decision on an AI result. Accepting keeps the write-up in the task's comments (author ai, shown with a robot) so the history reads in order,
+    adds the person's own comment when they give one, and logs who accepted it. `then='ai'` hands the task straight back to the AI pass; otherwise it is the
+    person's move ("decide the next step"). Rejecting returns the task to `human` (manual) so it is not queued again."""
+    r = con.execute("SELECT review_state, ai_result, ai_at FROM actions WHERE id=?", (action_id,)).fetchone()
     if r is None:
         return None
+    from . import triage
     if accepted:
+        if r[1]:
+            con.execute("INSERT INTO comments(id,target_type,target_id,body,author,created,kind) VALUES (?,?,?,?,?,?,?)", (store.new_id(), "action", action_id, r[1], "ai", store.today(), "ai"))
+        if comment.strip():
+            con.execute("INSERT INTO comments(id,target_type,target_id,body,author,created,kind) VALUES (?,?,?,?,?,?,?)", (store.new_id(), "action", action_id, comment.strip()[:8000], actor, store.today(), "human"))
         con.execute("UPDATE actions SET review_state='accepted', updated=? WHERE id=?", (store.today(), action_id))
+        triage.log(con, action_id, "Accepted the AI result" + (" with a comment" if comment.strip() else ""), actor)
+        if then == "ai":
+            hand_off(con, action_id, "ai", actor)
     else:
         con.execute("UPDATE actions SET review_state='rejected', ai_class='human', ai_class_basis='manual', ai_state='', updated=? WHERE id=?", (store.today(), action_id))
+        if comment.strip():
+            con.execute("INSERT INTO comments(id,target_type,target_id,body,author,created,kind) VALUES (?,?,?,?,?,?,?)", (store.new_id(), "action", action_id, comment.strip()[:8000], actor, store.today(), "human"))
+        triage.log(con, action_id, "Rejected the AI result; now a human task", actor)
     return "accepted" if accepted else "rejected"
 
 def owner(a):
@@ -186,9 +202,11 @@ def owner(a):
         return "you", "an AI result is waiting for your review"
     if a.get("phase") == "waiting on agency":
         return "agency", "waiting on the agency's reply"
-    return "you", "a human task" if a.get("ai_class") != "ai" else "the AI result was handled; your move"
+    if a.get("review_state") == "accepted":
+        return "you", "AI result accepted; decide the next step"
+    return "you", "a human task" if a.get("ai_class") != "ai" else "your move"
 
-def hand_off(con, action_id, to):
+def hand_off(con, action_id, to, actor=""):
     """A person passes a task on. to='ai': queue it for the AI pass again (the write-up so far and every comment go with it; an accepted or rejected result is reopened);
     to='you': take it back as a human task. Never changes the task's status."""
     if to not in ("ai", "you"):
@@ -197,6 +215,9 @@ def hand_off(con, action_id, to):
         cur = con.execute("UPDATE actions SET ai_class='ai', ai_class_basis='manual', ai_state='queued', review_state='', updated=? WHERE id=? AND status!='complete' AND ai_state NOT IN ('queued','working')", (store.today(), action_id))
     else:
         cur = con.execute("UPDATE actions SET ai_class='human', ai_class_basis='manual', ai_state='', updated=? WHERE id=?", (store.today(), action_id))
+    if cur.rowcount == 1:
+        from . import triage
+        triage.log(con, action_id, "Passed to the AI pass for another look" if to == "ai" else "Taken back as a human task", actor)
     return cur.rowcount == 1
 
 def counts(con):

@@ -72,6 +72,7 @@ export async function render(root, api, arg = "") {
       h("label", { for: "cfg-name", class: "req" }, "Config name"), nameInput,
       h("div", { class: "small" }, "Saved as config/connectors/<name>.yaml in the case workspace. Secrets are never stored."),
       h("h2", { class: "gap" }, "Inputs"), ...fields.flat(Infinity),
+      onceRun(c),
       h("h2", { class: "gap" }, "How often"), h("label", { for: "cfg-schedule" }, "Run automatically"), scheduleSel, atRow,
       h("div", { class: "small" }, c.sensitivity === "restricted" ? "Restricted connectors are never run automatically." : `Runs while the server is up; this source should be asked no more often than ${pol.minimum}. Use relative dates (for example from {today-30d}, to {today+90d}) so each run asks for a current window.`),
       st && st.schedule !== "manual" ? h("div", { class: "small" }, st.blocked ? "Not scheduled: " + st.blocked : `Last run: ${st.last_run ? st.last_run.replace("T", " ").replace("Z", " UTC") + " (" + st.last_status + ")" : "never"}. Next: ${st.next_due ? st.next_due.replace("T", " ").replace("Z", " UTC") : "-"}${st.due ? " (due now)" : ""}.`) : "",
@@ -121,6 +122,35 @@ export async function render(root, api, arg = "") {
       h("h2", { class: "gap" }, "Upload what you saved"), h("p", { class: "small" }, "PDFs, screenshots and text files are read automatically (OCR if needed), kept unchanged as evidence, and tagged with where you captured them."),
       fileInput, " ", up, note,
       h("h2", { class: "gap" }, "Remember this search"), h("label", { for: "cfg-name" }, "Config name (optional)"), nameInput, save, msg];
+  }
+
+  // One-time search: run the connector with the inputs as typed, save nothing. For connectors that need no setup (no hand capture, no missing token).
+  function onceRun(c) {
+    const box = h("div", { class: "runbox" });
+    if (c.once_blocked) { box.append(h("div", { class: "small" }, "Run once is not available: " + c.once_blocked + ".")); return box; }
+    const out = h("div", { class: "msg", role: "status" });
+    const accept = h("input", { type: "checkbox", id: "once-accept" });
+    const go = h("button", { class: "primary", type: "button", title: "Run with the inputs above now, without saving a config" }, "Run once");
+    const fmt = (j) => j.status === "done" ? (j.result.summary ? `done: ${j.result.summary}` : `done: evidence ${j.result.ev_id}, ${j.result.facts} facts added.`) : j.status === "error" ? "failed: " + j.error : j.status + "…";
+    async function poll(id) {
+      while (box.isConnected) {
+        const j = await api.get("/api/runs/" + id);
+        out.className = "msg" + (j.status === "error" ? " err" : j.status === "done" ? " ok" : ""); out.textContent = fmt(j);
+        if (j.status === "done" && j.result && j.result.ev_id) out.append(" ", h("a", { href: "#evidence/" + j.result.ev_id }, "Open the evidence"));
+        if (j.status === "done" || j.status === "error") { go.disabled = false; return; }
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+    }
+    go.addEventListener("click", async () => {
+      out.className = "msg"; out.textContent = "";
+      if (c.sensitivity === "restricted" && !accept.checked) { out.className = "msg err"; out.textContent = "Accept the terms above to run a restricted connector."; return; }
+      go.disabled = true;
+      try { const j = await api.post("/api/runs", { connector: c.id, inputs: state.values, accept_restricted: accept.checked }); out.textContent = "queued…"; poll(j.id); }
+      catch (e) { go.disabled = false; out.className = "msg err"; out.textContent = e.message; }
+    });
+    box.append(c.sensitivity === "restricted" ? h("label", { class: "check", for: "once-accept" }, accept, "I have read the restricted-connector terms and accept them.") : "", go, " ",
+      h("span", { class: "small" }, "Searches now with the inputs above and records the result as evidence. Nothing is saved or scheduled; use Save config for that."), out);
+    return box;
   }
 
   // Run panel: only for a saved config. Starts a background run, polls until it finishes, lists recent runs.

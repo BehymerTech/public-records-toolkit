@@ -1,8 +1,9 @@
 """API for the Actions page: list with lifecycle (due, age, who moves next), one action with its events, edit lifecycle
 fields, record an event, confirm a status (marks it manual)."""
 import datetime
-from datastore import actions as actions_mod, aiqueue, lifecycle, store
+from datastore import actions as actions_mod, aiqueue, lifecycle, store, triage
 from . import _db
+from .. import who
 
 STATUSES = ("new", "pending", "complete")
 KINDS = ("records_request", "outreach", "draft", "follow_up")
@@ -10,11 +11,11 @@ EDITABLE = {"due_date": "date", "due_basis": "basis", "jurisdiction": "text", "n
             "closed_date": "date", "portal_ref": "text", "thread_ref": "text", "title": "text", "status_text": "text"}
 
 SORTS = {"ref": "(CASE WHEN a.ref GLOB '[0-9]*' THEN '0' ELSE substr(a.ref,1,1) END || printf('%06d', CAST(ltrim(a.ref,'ABCDEFGHIJKLMNOPQRSTUVWXYZ') AS INTEGER)))", "kind": "a.kind", "title": "a.title COLLATE NOCASE", "to": "e.name COLLATE NOCASE", "sent": "a.sent_date",
-         "due": "a.due_date", "status": "CASE a.status WHEN 'new' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END", "evidence": "a.source_evidence"}
+         "due": "a.due_date", "urgency": "CASE a.priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END", "status": "CASE a.status WHEN 'new' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END", "evidence": "a.source_evidence"}
 
 COLS = """a.id,a.ref,a.kind,a.title,e.name AS to_name,s.name AS subject_name,a.sent_date,a.status,a.status_text,
           a.status_basis,a.thread_ref,a.source_evidence,a.updated,a.loaded_from,a.due_date,a.due_basis,a.jurisdiction,a.next_step,
-          a.last_contact,a.closed_date,a.portal_ref,a.ai_class,a.ai_class_basis,a.ai_state,a.ai_result,a.ai_at,a.review_state"""
+          a.last_contact,a.closed_date,a.portal_ref,a.ai_class,a.ai_class_basis,a.ai_state,a.ai_result,a.ai_at,a.review_state,a.assignee,a.priority"""
 FROM = "FROM actions a LEFT JOIN entities e ON e.id=a.to_entity_id LEFT JOIN entities s ON s.id=a.subject_entity_id"
 
 def _today():
@@ -37,6 +38,7 @@ def _decorate(con, rows):
         a["age_days"] = (_today() - sent).days if sent and a["status"] != "complete" else None
         a["phase"], a["attention"] = lifecycle.assess(a, kind, la, _today())
         a["owner"], a["owner_why"] = aiqueue.owner(a)
+        a["urgency"], a["urgency_why"] = triage.urgency(a, _today().isoformat())
     return rows
 
 def register(routes, ctx):
@@ -66,6 +68,11 @@ def register(routes, ctx):
                 rows = [r for r in rows if r["attention"]]
             if q.get("owner"):
                 rows = [r for r in rows if r["owner"] == q["owner"]]
+            if q.get("assignee"):                                    # a username, or "me" for the signed-in person, or "none"
+                want = who.name() if q["assignee"] == "me" else ("" if q["assignee"] == "none" else q["assignee"])
+                rows = [r for r in rows if r["assignee"] == want]
+            if q.get("urgency") in triage.PRIORITIES:
+                rows = [r for r in rows if r["urgency"] == q["urgency"]]
             if q.get("phase"):
                 rows = [r for r in rows if r["phase"] == q["phase"]]
             counts = dict(con.execute("SELECT status, COUNT(*) FROM actions GROUP BY status").fetchall())
@@ -73,7 +80,10 @@ def register(routes, ctx):
             owners = {}
             for r in allrows:
                 owners[r["owner"]] = owners.get(r["owner"], 0) + 1
-            return 200, {"datastore": True, "rows": rows, "counts": counts, "owners": owners, "attention_count": sum(1 for r in allrows if r["attention"]), "ai": aiqueue.counts(con)}
+            me = who.name()
+            tiles = {"mine": sum(1 for r in allrows if r["owner"] == "you" and r["assignee"] in (me, "")), "review": sum(1 for r in allrows if r["review_state"] == "needed"),
+                     "critical": sum(1 for r in allrows if r["urgency"] == "critical"), "high": sum(1 for r in allrows if r["urgency"] == "high")}
+            return 200, {"datastore": True, "rows": rows, "counts": counts, "owners": owners, "tiles": tiles, "me": me, "attention_count": sum(1 for r in allrows if r["attention"]), "ai": aiqueue.counts(con)}
         finally:
             con.close()
 
@@ -86,7 +96,7 @@ def register(routes, ctx):
             if r is None:
                 return 404, {"error": "no such action"}
             a = _decorate(con, [dict(r)])[0]
-            events = [dict(x) for x in con.execute("SELECT id,event_date,kind,summary,source_evidence,message_ref FROM action_events WHERE action_id=? ORDER BY event_date, rowid", (a["id"],))]
+            events = [dict(x) for x in con.execute("SELECT id,event_date,kind,summary,source_evidence,message_ref,actor FROM action_events WHERE action_id=? ORDER BY event_date, rowid", (a["id"],))]
             subject = con.execute("SELECT subject_entity_id, to_entity_id FROM actions WHERE id=?", (a["id"],)).fetchone()
             rule = lifecycle.RULES.get(a["jurisdiction"])
             return 200, {"action": a, "events": events, "event_kinds": lifecycle.EVENT_KINDS, "subject_entity_id": subject[0], "to_entity_id": subject[1],
@@ -140,6 +150,7 @@ def register(routes, ctx):
             eid = actions_mod.add_event(con, m.group(1), date, kind, summary, body.get("source_evidence", ""), body.get("message_ref", ""))
             if eid is None:
                 return 404, {"error": "no such action"}
+            con.execute("UPDATE action_events SET actor=? WHERE id=?", (who.name(), eid))
             con.commit()
             return 200, {"id": eid}
         finally:
@@ -163,6 +174,8 @@ def register(routes, ctx):
         con = _db.rw(ctx)
         try:
             cur = con.execute("UPDATE actions SET status=?, status_basis='manual', updated=? WHERE id=?", (status, store.today(), m.group(1)))
+            if cur.rowcount:
+                triage.log(con, m.group(1), f"Status set to {status}", who.name())
             con.commit()
             if cur.rowcount == 0:
                 return 404, {"error": "no such action"}
@@ -195,10 +208,111 @@ def register(routes, ctx):
                 return 400, {"error": "a complete task is not sent to the AI pass; reopen it first"}
             if to == "ai" and row[1] in ("queued", "working"):
                 return 400, {"error": "the AI pass already has this task"}
-            aiqueue.hand_off(con, m.group(1), to)
-            con.execute("INSERT INTO action_events(id, action_id, event_date, kind, summary, created) VALUES (?,?,?,?,?,?)", (__import__("uuid").uuid4().hex, m.group(1), store.today(), "note", "Passed to the AI pass for another look" if to == "ai" else "Taken back by the investigator", aiqueue.now()))
+            aiqueue.hand_off(con, m.group(1), to, who.name())
             con.commit()
             return 200, {"id": m.group(1), "owner": "ai" if to == "ai" else "you"}
+        finally:
+            con.close()
+
+    def assign(ctx, m, body, q=None):
+        to = str((body or {}).get("assignee", "")).strip().lower()
+        if to == "me":
+            to = who.name()
+        from datastore import users
+        if to and users.count(ctx.case_dir) and to not in {u["username"] for u in users.listing(ctx.case_dir) if not u["disabled"]}:
+            return 400, {"error": "no such user"}
+        con = _db.rw(ctx)
+        try:
+            if not triage.assign(con, m.group(1), to, who.name()):
+                return 404, {"error": "no such action"}
+            con.commit()
+            return 200, {"id": m.group(1), "assignee": to}
+        finally:
+            con.close()
+
+    def priority(ctx, m, body, q=None):
+        con = _db.rw(ctx)
+        try:
+            try:
+                ok = triage.set_priority(con, m.group(1), str((body or {}).get("priority", "")), who.name())
+            except ValueError as e:
+                return 400, {"error": str(e)}
+            con.commit()
+            return (200, {"id": m.group(1)}) if ok else (404, {"error": "no such action"})
+        finally:
+            con.close()
+
+    def bulk(ctx, m, body, q=None):
+        """One operation over several tasks: hand-off-ai, take-back, assign, status, priority, accept (an AI result waiting), reject."""
+        b = body or {}
+        ids, op, val = b.get("ids"), b.get("op"), b.get("value", "")
+        if not isinstance(ids, list) or not ids or len(ids) > 200 or not all(isinstance(i, str) for i in ids):
+            return 400, {"error": "choose between 1 and 200 tasks"}
+        if op not in ("hand-off-ai", "take-back", "assign", "status", "priority", "accept", "reject"):
+            return 400, {"error": "unknown operation"}
+        if op == "status" and val not in STATUSES:
+            return 400, {"error": "status must be new, pending or complete"}
+        me = who.name()
+        if op == "assign" and val == "me":
+            val = me
+        con = _db.rw(ctx)
+        done, skipped = 0, []
+        try:
+            for i in ids:
+                row = con.execute("SELECT ref, status, ai_state, review_state FROM actions WHERE id=?", (i,)).fetchone()
+                if row is None:
+                    continue
+                ok = False
+                if op == "hand-off-ai":
+                    ok = row[1] != "complete" and row[2] not in ("queued", "working") and aiqueue.hand_off(con, i, "ai", me)
+                elif op == "take-back":
+                    ok = aiqueue.hand_off(con, i, "you", me)
+                elif op == "assign":
+                    ok = triage.assign(con, i, val, me)
+                elif op == "status":
+                    ok = con.execute("UPDATE actions SET status=?, status_basis='manual', updated=? WHERE id=?", (val, store.today(), i)).rowcount == 1
+                    if ok: triage.log(con, i, f"Status set to {val}", me)
+                elif op == "priority":
+                    try: ok = triage.set_priority(con, i, str(val), me)
+                    except ValueError as e: return 400, {"error": str(e)}
+                elif op in ("accept", "reject") and row[3] == "needed":
+                    ok = aiqueue.review(con, i, op == "accept", me, str(b.get("comment") or ""), b.get("then") or "") is not None
+                if ok: done += 1
+                else: skipped.append(row[0])
+            con.commit()
+            return 200, {"done": done, "skipped": skipped}
+        finally:
+            con.close()
+
+    def filters_list(ctx, m, body, q=None):
+        con = _db.ro(ctx)
+        if con is None:
+            return 200, []
+        try:
+            return 200, triage.list_filters(con, who.name(), "triage")
+        finally:
+            con.close()
+
+    def filters_save(ctx, m, body, q=None):
+        b = body or {}
+        params = {k: str(v)[:80] for k, v in (b.get("params") or {}).items() if k in ("status", "kind", "q", "ai", "owner", "assignee", "urgency", "attention", "phase", "sort", "dir")}
+        con = _db.rw(ctx)
+        try:
+            try:
+                fid = triage.save_filter(con, who.name(), "triage", b.get("name"), params)
+            except ValueError as e:
+                return 400, {"error": str(e)}
+            con.commit()
+            return 200, {"id": fid}
+        finally:
+            con.close()
+
+    def filters_delete(ctx, m, body, q=None):
+        con = _db.rw(ctx)
+        try:
+            ok = triage.delete_filter(con, who.name(), m.group(1))
+            con.commit()
+            return (200, {"deleted": m.group(1)}) if ok else (404, {"error": "no such saved filter"})
         finally:
             con.close()
 
@@ -213,7 +327,7 @@ def register(routes, ctx):
                 return 404, {"error": "no such action"}
             if row[0] != "needed":
                 return 400, {"error": "there is no AI result waiting for review on this action"}
-            res = aiqueue.review(con, m.group(1), acc)
+            res = aiqueue.review(con, m.group(1), acc, who.name(), str((body or {}).get("comment") or ""), (body or {}).get("then") or "")
             con.commit()
             return 200, {"id": m.group(1), "review_state": res}
         finally:
@@ -230,4 +344,10 @@ def register(routes, ctx):
     routes.add("PUT", rf"/api/actions/{ID}/status", set_status)
     routes.add("PUT", rf"/api/actions/{ID}/ai-class", set_ai_class)
     routes.add("PUT", rf"/api/actions/{ID}/hand-off", hand_off)
+    routes.add("PUT", rf"/api/actions/{ID}/assign", assign)
+    routes.add("PUT", rf"/api/actions/{ID}/priority", priority)
+    routes.add("POST", r"/api/actions/bulk", bulk)
+    routes.add("GET", r"/api/triage/filters", filters_list)
+    routes.add("POST", r"/api/triage/filters", filters_save)
+    routes.add("DELETE", rf"/api/triage/filters/{ID}", filters_delete)
     routes.add("PUT", rf"/api/actions/{ID}/review", review_ai)

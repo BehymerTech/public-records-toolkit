@@ -63,6 +63,8 @@ CREATE TABLE IF NOT EXISTS actions (
   ai_result         TEXT NOT NULL DEFAULT '',               -- the AI pass's write-up (markdown); a suggestion, never a confirmed fact
   ai_at             TEXT,
   review_state      TEXT NOT NULL DEFAULT '',               -- '' | needed | accepted | rejected: a person checks every AI result
+  assignee          TEXT NOT NULL DEFAULT '',               -- username of the investigator who owns the task ('' = unassigned)
+  priority          TEXT NOT NULL DEFAULT '',               -- '' (worked out from dates and flags) | critical | high | medium | low: a person's override
   UNIQUE (loaded_from, ref)
 );
 CREATE INDEX IF NOT EXISTS idx_actions_status ON actions(status);
@@ -162,6 +164,7 @@ CREATE TABLE IF NOT EXISTS action_events (
   summary         TEXT NOT NULL DEFAULT '',
   source_evidence TEXT NOT NULL DEFAULT '',                 -- EV ids of the letter, release or screenshot
   message_ref     TEXT NOT NULL DEFAULT '',                 -- email message or portal entry
+  actor           TEXT NOT NULL DEFAULT '',                 -- username of the person (or ai) who made the entry
   created         TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_action_events ON action_events(action_id, event_date);
@@ -289,9 +292,10 @@ CREATE TABLE IF NOT EXISTS comments (
   target_type TEXT NOT NULL,                                -- entity | action | finding | claim | evidence | document | board_note | link
   target_id   TEXT NOT NULL,                                -- id of that record (EV-0001 for evidence)
   body        TEXT NOT NULL,
-  author      TEXT NOT NULL DEFAULT '',
+  author      TEXT NOT NULL DEFAULT '',                  -- the username who wrote it (ai for the AI pass)
   created     TEXT NOT NULL,
-  updated     TEXT
+  updated     TEXT,
+  kind        TEXT NOT NULL DEFAULT 'human'              -- human | ai: an accepted AI result is kept as an ai comment, so the history reads in order
 );
 CREATE INDEX IF NOT EXISTS idx_comments_target ON comments(target_type, target_id);
 
@@ -378,3 +382,14 @@ CREATE TABLE IF NOT EXISTS board_bands (
   end      TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_board_bands_board ON board_bands(board_id, start);
+
+-- Saved filters on the Triage list: a named set of filter choices, kept per person.
+CREATE TABLE IF NOT EXISTS saved_filters (
+  id      TEXT PRIMARY KEY,
+  owner   TEXT NOT NULL DEFAULT '',
+  page    TEXT NOT NULL,
+  name    TEXT NOT NULL,
+  params  TEXT NOT NULL DEFAULT '{}',
+  created TEXT NOT NULL,
+  UNIQUE (owner, page, name)
+);

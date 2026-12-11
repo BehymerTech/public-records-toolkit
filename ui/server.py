@@ -31,6 +31,8 @@ def reexec():
     released and re-bound by the new process. systemd sees nothing happen, so this needs no root and no unit change."""
     os.execv(sys.executable, [sys.executable] + sys.orig_argv[1:])
 
+OPEN_PATHS = {"/api/auth/me", "/api/auth/login", "/api/auth/setup", "/api/auth/logout"}
+
 class Context:
     def __init__(self, case_dir, connectors_dir=None, allowed_hosts=()):
         self.started = time.time()
@@ -113,6 +115,17 @@ def make_handler(ctx, routes):
             path = parsed.path
             query = {k: v[-1] for k, v in parse_qs(parsed.query).items()}
             if path.startswith("/api/"):
+                from datastore import users as _users
+                from . import who
+                from .api.auth import _cookie
+                tok = _cookie(self.headers.get("Cookie"))
+                who.set_token(tok); who.set(_users.from_token(ctx.case_dir, tok))
+                if path not in OPEN_PATHS and _users.count(ctx.case_dir) > 0:
+                    u = who.user()
+                    if u is None:
+                        return self._send(401, {"error": "sign in", "login_required": True})
+                    if u["role"] == "viewer" and method != "GET":
+                        return self._send(403, {"error": "your account can read but not change the case"})
                 fn, mt, allowed = routes.find(method, path)
                 if fn is None:
                     return self._send(405 if allowed else 404, {"error": "not found"})
