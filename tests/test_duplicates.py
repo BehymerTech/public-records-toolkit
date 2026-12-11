@@ -149,3 +149,15 @@ class Generations(unittest.TestCase):
         self.assertTrue(pairs); self.assertEqual({c for *_, c in pairs}, {"possible"})
         self.assertEqual(dup.merge_high(con)["merged"], [])
         self.assertEqual(con.execute("SELECT COUNT(*) FROM entities").fetchone()[0], 5)
+
+
+
+class TagClearsAfterMerge(Tagging):
+    def test_merging_clears_the_tag_from_the_survivor_and_an_undo_brings_it_back(self):
+        a, b = self.p("Casey Roe"), self.p("Casey A. Roe")
+        dup.refresh(self.con); self.con.commit()
+        self.assertEqual(set(self.tagged()), {a, b})
+        res = merge.merge(self.con, a, [b])                                  # no dup.refresh call: the merge itself re-checks
+        self.assertEqual(self.tagged(), {})
+        merge.undo(self.con, res["merge_ids"][0])
+        self.assertEqual(len(self.tagged()), 2)
