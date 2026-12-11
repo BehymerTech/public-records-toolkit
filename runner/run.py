@@ -85,6 +85,48 @@ def run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None, 
     with RUN_LOCK:
         return _run(connector_dir, case_dir, inputs, accept_restricted, db_path, timeout)
 
+def expand_inputs(spec, case_dir, inputs, db_path=None):
+    """Fill in inputs that come from the case itself, for connectors that declare it (the connector never sees the case path):
+      tag_people: {state_id_input, name_input}   the `tags` input (tag ids or names, comma separated) becomes the state IDs of the people carrying those tags,
+                                                 and, for tagged people with no state ID recorded, their names (the connector looks them up by name);
+      incremental: true                          adds `known`, the facts already recorded from this connector for each of those people, so only new records are fetched.
+    Returns (inputs for the connector, a short description of who was selected)."""
+    tp = spec.get("tag_people")
+    if not tp or not str(inputs.get("tags") or "").strip():
+        return inputs, ""
+    con = store.connect(db_path or Path(case_dir) / "datastore" / "case.db")
+    try:
+        want = [t.strip().lower() for t in re.split(r"[,;\n]+", str(inputs["tags"])) if t.strip()]
+        defs = {r[0].lower(): r[0] for r in con.execute("SELECT id FROM tag_defs")}
+        defs.update({r[1].lower(): r[0] for r in con.execute("SELECT id, label FROM tag_defs")})
+        unknown = [t for t in want if t not in defs]
+        if unknown:
+            raise ConnectorError(f"no such tag: {', '.join(unknown)} (create it under Entities, Manage tags)")
+        ids = sorted({defs[t] for t in want})
+        people = con.execute(f"""SELECT DISTINCT e.id, e.name FROM entities e JOIN entity_tags t ON t.entity_id=e.id
+                                 WHERE e.type='Person' AND t.source!='suppressed' AND t.tag_id IN ({",".join("?" * len(ids))}) ORDER BY e.name""", ids).fetchall()
+        sids, names, known = [], [], {}
+        for eid, name in people:
+            row = con.execute("SELECT value FROM facts WHERE entity_id=? AND field='state_id' ORDER BY rowid LIMIT 1", (eid,)).fetchone()
+            key = row[0] if row else name
+            if row:
+                sids.append(row[0])
+            else:
+                by = con.execute("SELECT value FROM facts WHERE entity_id=? AND field='birth_year' LIMIT 1", (eid,)).fetchone()
+                names.append({"name": name, "birth_year": by[0] if by else ""})
+            if spec.get("incremental"):
+                known[key] = [list(r) for r in con.execute("SELECT field, value, note, record_ref FROM facts WHERE entity_id=? AND loaded_from=?", (eid, f"connector:{spec['id']}"))]
+    finally:
+        con.close()
+    out = {k: v for k, v in inputs.items() if k != "tags"}
+    si = tp.get("state_id_input", "state_ids")
+    out[si] = " ".join(x for x in [str(out.get(si) or "").strip(), " ".join(sids)] if x)
+    if names:
+        out[tp.get("name_input", "names")] = names
+    if spec.get("incremental"):
+        out["known"] = known
+    return out, f"{len(people)} tagged: {len(sids)} by state ID, {len(names)} by name"
+
 def _run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None, timeout=None):
     spec = connector.load(connector_dir)
     if spec.get("kind") == "manual":
@@ -96,13 +138,16 @@ def _run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None,
     absent = [] if inputs.get("fixture") else secrets.missing_required(case_dir, spec)      # an offline fixture run needs no token
     if absent:
         raise ConnectorError(f"{spec['id']} needs the {absent[0].get('label', absent[0]['name'])}: enter it under Settings, API tokens" + (f" (get one at {absent[0]['help_url']})" if absent[0].get("help_url") else ""))
-    proc = subprocess.run(shlex.split(spec["fetch"]), cwd=spec["_dir"], input=json.dumps(inputs), capture_output=True, text=True, timeout=timeout, env=secrets.env_for(case_dir, spec))
+    call_inputs, selected = expand_inputs(spec, case_dir, inputs, db_path)
+    proc = subprocess.run(shlex.split(spec["fetch"]), cwd=spec["_dir"], input=json.dumps(call_inputs), capture_output=True, text=True, timeout=timeout, env=secrets.env_for(case_dir, spec))
     if proc.returncode != 0:
         raise ConnectorError(f"connector exited {proc.returncode}: {proc.stderr.strip()[:500]}")
     try:
         doc = json.loads(proc.stdout)
     except json.JSONDecodeError as e:
         raise ConnectorError(f"connector output is not JSON: {e}")
+    if doc.get("unchanged") and not doc.get("evidence"):           # nothing new since the last run: no evidence item, no facts
+        return {"ev_id": "", "folder": "", "facts": 0, "board_notes": 0, "unchanged": True, "summary": f"nothing new{'; ' + selected if selected else ''}. {doc['unchanged']}"[:400]}
     validate(spec, doc, case_dir)
     ev_id, folder, meta = write_evidence(case_dir, spec, doc, inputs)
     con = store.connect(db_path or Path(case_dir) / "datastore" / "case.db")
@@ -159,7 +204,7 @@ def _run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None,
         tag_note = f"tags not updated: {e}"[:300]
     con.commit()
     con.close()
-    return {"ev_id": ev_id, "folder": str(folder), "facts": n, "board_notes": notes, **({"tag_problems": tag_note} if tag_note else {})}
+    return {"ev_id": ev_id, "folder": str(folder), "facts": n, "board_notes": notes, **({"selected": selected} if selected else {}), **({"tag_problems": tag_note} if tag_note else {})}
 
 def run_transform(connector_dir, case_dir, inputs, timeout=None):
     """Run a `kind: transform` connector (a pipeline step that turns a file into text or other working files). It writes its results to the
