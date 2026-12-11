@@ -256,6 +256,31 @@ def run_config(case_dir, name, connectors_root, accept_restricted=False):
         raise ConnectorError(f"{cfg['connector']} is a pipeline step, not something to run on its own")
     return run(specs[cfg["connector"]]["_dir"], case_dir, inputs, accept_restricted)
 
+def run_once(case_dir, connector_id, raw_inputs, connectors_root, accept_restricted=False):
+    """One-off run of a source connector with the inputs given now, without saving a config. Only connectors that need no setup beyond their inputs
+    qualify (kind source, not captured by hand, every required secret already set). The evidence it records is the same as a saved run's."""
+    from . import config, schedule
+    specs = config.discover(connectors_root)
+    spec = specs.get(connector_id)
+    if spec is None:
+        raise ConnectorError(f"no such connector: {connector_id}")
+    why = once_blocked(case_dir, spec)
+    if why:
+        raise ConnectorError(why)
+    inputs = config.validate_inputs(spec, schedule.resolve_inputs(raw_inputs or {}))
+    return run(spec["_dir"], case_dir, inputs, accept_restricted)
+
+def once_blocked(case_dir, spec):
+    """Why a connector cannot be run once from the page, or '' when it can."""
+    if spec.get("kind") == "manual":
+        return "this source is captured by hand: follow the steps and upload what you save"
+    if spec.get("kind") in ("transform", "job"):
+        return "this is a processing step, not a search; it runs from Workflows"
+    gone = [s["name"] for s in secrets.missing_required(case_dir, spec)]
+    if gone:
+        return "needs " + ", ".join(gone) + " set under Settings, API tokens"
+    return ""
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("connector_dir", nargs="?", help="connector folder (omit when using --config)")

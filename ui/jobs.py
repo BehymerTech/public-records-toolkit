@@ -28,11 +28,20 @@ class JobManager:
         threading.Thread(target=self._work, args=(job, accept_restricted), daemon=True).start()
         return dict(job)
 
-    def _work(self, job, accept):
+    def start_once(self, connector_id, inputs, accept_restricted=False):
+        """A one-off run: the connector and the inputs typed on the page, nothing saved."""
+        with self.guard:
+            job = {"id": uuid.uuid4().hex[:12], "config": "", "connector": connector_id, "status": "queued", "started": now(), "finished": None, "result": None, "error": None}
+            self.jobs[job["id"]] = job
+        threading.Thread(target=self._work, args=(job, accept_restricted, inputs), daemon=True).start()
+        return dict(job)
+
+    def _work(self, job, accept, once_inputs=None):
         with self.one_at_a_time:
             job["status"] = "running"
             try:
-                job["result"] = runner.run_config(self.case_dir, job["config"], self.connectors_dir, accept)
+                job["result"] = (runner.run_once(self.case_dir, job["connector"], once_inputs, self.connectors_dir, accept) if once_inputs is not None
+                                 else runner.run_config(self.case_dir, job["config"], self.connectors_dir, accept))
                 job["status"] = "done"
             except Exception as e:      # report any failure to the page; the server keeps running
                 job["error"], job["status"] = f"{type(e).__name__}: {e}", "error"

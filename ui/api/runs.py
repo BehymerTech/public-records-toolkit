@@ -7,6 +7,19 @@ def register(routes, ctx):
 
     def start(ctx, m, body, q=None):
         body = body or {}
+        if body.get("connector"):                                    # a one-off run: no saved config
+            from runner import run as runner_mod
+            spec = config.discover(ctx.connectors_dir).get(body["connector"])
+            if spec is None:
+                return 404, {"error": "no such connector"}
+            why = runner_mod.once_blocked(ctx.case_dir, spec)
+            if why:
+                return 400, {"error": why}
+            try:
+                config.validate_inputs(spec, __import__("runner.schedule", fromlist=["x"]).resolve_inputs(body.get("inputs") or {}))
+            except config.ConfigError as e:
+                return 400, {"error": str(e)}
+            return 202, jobs.start_once(body["connector"], body.get("inputs") or {}, bool(body.get("accept_restricted")))
         try:
             return 202, jobs.start(body.get("config", ""), bool(body.get("accept_restricted")))
         except FileNotFoundError:

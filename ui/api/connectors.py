@@ -7,7 +7,8 @@ def register(routes, ctx):
         return config.discover(ctx.connectors_dir)
 
     def list_connectors(ctx, m, body, q=None):
-        return 200, [config.public_spec(s) for s in specs().values()]
+        from runner import run as runner_mod
+        return 200, [config.public_spec(s) | {"once_blocked": runner_mod.once_blocked(ctx.case_dir, s)} for s in specs().values()]
 
     def list_configs(ctx, m, body, q=None):
         return 200, config.list_configs(ctx.case_dir)

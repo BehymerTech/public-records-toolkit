@@ -60,12 +60,18 @@ def _migrate(con):
     for c, ddl in (("due_date", "TEXT"), ("due_basis", "TEXT NOT NULL DEFAULT ''"), ("jurisdiction", "TEXT NOT NULL DEFAULT ''"),
                    ("next_step", "TEXT NOT NULL DEFAULT ''"), ("last_contact", "TEXT"), ("closed_date", "TEXT"), ("portal_ref", "TEXT NOT NULL DEFAULT ''"),
                    ("ai_class", "TEXT NOT NULL DEFAULT ''"), ("ai_class_basis", "TEXT NOT NULL DEFAULT ''"), ("ai_state", "TEXT NOT NULL DEFAULT ''"),
-                   ("ai_result", "TEXT NOT NULL DEFAULT ''"), ("ai_at", "TEXT"), ("review_state", "TEXT NOT NULL DEFAULT ''")):
+                   ("ai_result", "TEXT NOT NULL DEFAULT ''"), ("ai_at", "TEXT"), ("review_state", "TEXT NOT NULL DEFAULT ''"), ("assignee", "TEXT NOT NULL DEFAULT ''"), ("priority", "TEXT NOT NULL DEFAULT ''")):
         if acols and c not in acols:
             con.execute(f"ALTER TABLE actions ADD COLUMN {c} {ddl}")
     fcols = {r[1] for r in con.execute("PRAGMA table_info(findings)")}
     if fcols and "status_manual" not in fcols:
         con.execute("ALTER TABLE findings ADD COLUMN status_manual INTEGER NOT NULL DEFAULT 0")     # 1 = a person set the status; a reload of the source file keeps it
+    ccols = {r[1] for r in con.execute("PRAGMA table_info(comments)")}
+    if ccols and "kind" not in ccols:
+        con.execute("ALTER TABLE comments ADD COLUMN kind TEXT NOT NULL DEFAULT 'human'")
+    ecols = {r[1] for r in con.execute("PRAGMA table_info(action_events)")}
+    if ecols and "actor" not in ecols:
+        con.execute("ALTER TABLE action_events ADD COLUMN actor TEXT NOT NULL DEFAULT ''")
     bcols = {r[1] for r in con.execute("PRAGMA table_info(board_notes)")}
     for c, ddl in (("board_id", "TEXT REFERENCES entities(id)"), ("event_kind", "TEXT NOT NULL DEFAULT ''")):
         if bcols and c not in bcols:

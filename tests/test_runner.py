@@ -88,6 +88,20 @@ class RunnerTests(unittest.TestCase):
             runner.run(d, self.case, {})
         self.assertEqual(len(list((self.case / "evidence" / "items").glob("EV-*"))), 3)
 
+class RunOnce(unittest.TestCase):
+    def test_one_off_run_and_who_cannot(self):
+        import tempfile, shutil
+        from datastore import ingest
+        tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp)
+        case = tmp / "case"; shutil.copytree(ROOT / "examples" / "sample-case", case); ingest.build(case, case / "datastore" / "case.db")
+        OH = ROOT / "connectors" / "oh" / "educator-core"
+        out = runner.run_once(case, "oh-educator-core", {"state_id": "ZZ0000011", "fixture": str(OH / "fixtures")}, ROOT / "connectors")
+        self.assertTrue(out["ev_id"]); self.assertFalse(list((case / "config" / "connectors").glob("*.yaml")) if (case / "config" / "connectors").exists() else [])
+        with self.assertRaises(runner.ConnectorError): runner.run_once(case, "us-web-page-capture", {"page_url": "https://example.org"}, ROOT / "connectors")      # captured by hand
+        with self.assertRaises(runner.ConnectorError): runner.run_once(case, "tool-backup", {}, ROOT / "connectors")                                                 # a processing step
+        self.assertIn("COURTLISTENER", runner.once_blocked(case, __import__("runner.config", fromlist=["x"]).discover(ROOT / "connectors")["us-courtlistener"]))
+
+
 if __name__ == "__main__":
     unittest.main()
 

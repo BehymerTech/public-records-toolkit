@@ -2,6 +2,7 @@
 import re
 from datastore import store
 from . import _db
+from .. import who
 
 # type -> (table, id column). Evidence is addressed by its EV id.
 TARGETS = {"entity": ("entities", "id"), "action": ("actions", "id"), "finding": ("findings", "id"), "claim": ("claims", "id"),
@@ -18,7 +19,7 @@ def register(routes, ctx):
         if con is None:
             return 200, []
         try:
-            return 200, [dict(r) for r in con.execute("SELECT id, body, author, created, updated FROM comments WHERE target_type=? AND target_id=? ORDER BY created, rowid", (t, i))]
+            return 200, [dict(r) for r in con.execute("SELECT id, body, author, created, updated, kind FROM comments WHERE target_type=? AND target_id=? ORDER BY created, rowid", (t, i))]
         finally:
             con.close()
 
@@ -53,10 +54,10 @@ def register(routes, ctx):
             if con.execute(f"SELECT 1 FROM {table} WHERE {col}=?", (i,)).fetchone() is None:
                 return 404, {"error": "no such record"}
             cid, now = store.new_id(), store.today()
-            con.execute("INSERT INTO comments(id,target_type,target_id,body,author,created) VALUES (?,?,?,?,?,?)", (cid, t, i, text, str(b.get("author", ""))[:80], now))
+            con.execute("INSERT INTO comments(id,target_type,target_id,body,author,created) VALUES (?,?,?,?,?,?)", (cid, t, i, text, who.name(str(b.get("author", ""))[:80]), now))
             if t == "action":
                 from datastore import aiqueue
-                aiqueue.comment_added(con, i)
+                aiqueue.comment_added(con, i, who.name())
             con.commit()
             return 200, {"id": cid}
         finally:
