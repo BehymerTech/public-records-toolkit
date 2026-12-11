@@ -2,6 +2,7 @@ import json, os, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+import evhelp
 from datastore import ingest
 from runner import connector, run as runner
 
@@ -64,7 +65,7 @@ class BatchA(unittest.TestCase):
             with self.subTest(connector=d.name, fixture=fx):
                 out = runner.run(d, self.case, {**inputs, "fixture": str(d / "fixtures" / fx)})
                 self.assertEqual(ingest.verify_manifest(out["folder"]), [])
-                self.assertTrue((Path(out["folder"]) / "content.md").exists())
+                self.assertTrue(evhelp.read(out["folder"], "content.md") is not None)
 
     def test_propublica_organization_facts(self):
         doc = json.loads(fetch(PP, CASES[1][1], "organization.json").stdout)

@@ -2,6 +2,7 @@ import json, shutil, sqlite3, sys, tempfile, unittest
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+import evhelp
 from datastore import ingest
 from runner import run as runner
 
@@ -41,7 +42,7 @@ class RecordConnectors(unittest.TestCase):
         self.assertEqual(len(files), 3)
         modes = sorted(json.loads(Path(out["folder"], "originals", f).read_text())["mode"] for f in files)
         self.assertEqual(modes, ["dockets", "dockets", "opinions"])
-        md = Path(out["folder"], "content.md").read_text()
+        md = evhelp.read(out["folder"], "content.md")
         self.assertEqual(md.count("\n## "), 3)
         self.assertIn("3 searches", md)
         with self.assertRaises(Exception):
@@ -54,7 +55,7 @@ class RecordConnectors(unittest.TestCase):
 
     def test_rdap_summary_matches_the_earlier_provider(self):
         out = runner.run(RD, self.case, {"target": "Example-Club.org", "fixture": str(RD / "fixtures" / "domain.json")})
-        md = (Path(out["folder"]) / "content.md").read_text()
+        md = evhelp.read(out["folder"], "content.md")
         for line in ("ldhName: EXAMPLE-CLUB.ORG", "registration: 2023-02-27T18:26:35Z", "expiration: 2031-02-27T18:26:35Z", "status: client transfer prohibited",
                      "registrar: Example Registrar Ltd.", "nameservers: NS1.EXAMPLE.NET, NS2.EXAMPLE.NET"):
             self.assertIn(line, md)
@@ -64,7 +65,7 @@ class RecordConnectors(unittest.TestCase):
         fx = str(RD / "fixtures" / "domain.json")
         out = runner.run(RD, self.case, {"targets": "Example-Club.org\nexample-two.org, example-club.org", "fixture": fx})
         self.assertEqual(ingest.verify_manifest(out["folder"]), [])
-        md = (Path(out["folder"]) / "content.md").read_text()
+        md = evhelp.read(out["folder"], "content.md")
         self.assertIn("2 registration records", md); self.assertEqual(md.count("\n## "), 2)
         self.assertEqual(sorted(p.name for p in Path(out["folder"], "originals").glob("rdap-*.json")), ["rdap-example-club.org.json", "rdap-example-two.org.json"])
         with self.assertRaises(Exception):
@@ -100,7 +101,7 @@ class EducatorBatch(unittest.TestCase):
         ingest.build(case, case / "datastore" / "case.db")
         out = runner.run(OH, case, {"state_ids": "ZZ0000011, ZZ0000012 ZZ0000099 ZZ0000011", "fixture": str(OH / "fixtures")})
         self.assertEqual(ingest.verify_manifest(out["folder"]), [])
-        md = (Path(out["folder"]) / "content.md").read_text()
+        md = evhelp.read(out["folder"], "content.md")
         self.assertIn("2 of 3 found", md); self.assertIn("ZZ0000099", md)
         con = sqlite3.connect(case / "datastore" / "case.db")
         ids = {r[0] for r in con.execute("SELECT value FROM facts WHERE field='state_id'")}

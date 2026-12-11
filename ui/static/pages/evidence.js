@@ -45,7 +45,7 @@ async function detail(root, api, id) {
     h("dl", { class: "kv" }, h("dt", {}, "Tier"), h("dd", {}, e.tier || "unrated"), h("dt", {}, "Type"), h("dd", {}, e.type), h("dt", {}, "Collected"), h("dd", {}, e.collected),
       h("dt", {}, "Source"), h("dd", {}, src), h("dt", {}, "Status"), h("dd", {}, e.status), h("dt", {}, "Original SHA-256"), h("dd", {}, e.original_sha256 || "not recorded"),
       h("dt", {}, "Folder"), h("dd", {}, e.folder)),
-    h("h2", {}, "Summary"), e.content_md ? md(e.content_md) : h("p", { class: "small" }, "(no content.md)"),
+    h("h2", {}, "Summary"), e.content_md ? md(e.content_md) : h("p", { class: "small" }, "(no summary recorded)"),
     h("h2", { class: "gap" }, `Files (${d.files.length})`),
     h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["File", "Role", "Size", "SHA-256", ""].map((x) => h("th", {}, x)))), h("tbody", {}, d.files.map((fl) => {
       const acts = h("td", {});
@@ -66,7 +66,11 @@ async function detail(root, api, id) {
       acts.append(h("a", { href: `/api/evidence/${id}/files/${fl.id}/raw`, target: "_blank", rel: "noopener" }, "open"));
       return h("tr", {}, h("td", { class: "cell-title" }, fl.path.split("/").slice(-2).join("/")), h("td", {}, fl.role), h("td", { class: "num" }, size(fl.size_bytes)), h("td", { class: "small" }, (fl.sha256 || "").slice(0, 12)), acts);
     })))),
-    previewTitle, viewer, preview);
+    previewTitle, viewer, preview,
+    h("h2", { class: "gap" }, `Chain of custody (${(d.custody || []).length})`),
+    (d.custody || []).length ? h("ul", { class: "runs" }, d.custody.map((c) => h("li", {}, h("strong", {}, c.action), ` ${c.at.replace("T", " ").replace("Z", "")} `, h("span", { class: "small" }, Object.entries(c.detail).map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join("; ")))))
+      : h("p", { class: "small" }, "No custody log in the database for this item (older items keep theirs in chain-of-custody.md)."),
+    h("p", {}, h("a", { href: `/api/evidence/${id}/bundle`, download: "" }, "Export custody bundle (zip)"), h("span", { class: "small" }, " the original, text, summary and generated manifest, source.json and chain-of-custody.md, for handing over or archiving.")));
   const list = (title, rows, row) => rows.length ? [h("h2", { class: "gap" }, title), h("ul", { class: "runs" }, rows.map(row))] : [];
   root.append(h("h2", { class: "gap" }, "Cited by"),
     h("p", { class: "small" }, `${c.fact_count} fact${c.fact_count === 1 ? "" : "s"} cite this item.`),

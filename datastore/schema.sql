@@ -123,6 +123,24 @@ CREATE TABLE IF NOT EXISTS evidence_files (
 );
 CREATE INDEX IF NOT EXISTS idx_evfiles_ev ON evidence_files(ev_id, role);
 
+-- Chain of custody: what was done to an evidence item and when (collected by a connector, text read by OCR, verified, exported). Replaces the chain-of-custody.md file for new items.
+CREATE TABLE IF NOT EXISTS evidence_events (
+  id      TEXT PRIMARY KEY,                                 -- uuid4
+  ev_id   TEXT NOT NULL,
+  at      TEXT NOT NULL,                                    -- ISO timestamp (UTC)
+  action  TEXT NOT NULL,                                    -- collected | text-added | verified | exported | ...
+  detail  TEXT NOT NULL DEFAULT ''                          -- JSON
+);
+-- How a person changed the display of a tag that comes from config/tags.yaml (name, description, colour, importance). Kept apart so syncing the file does not undo it.
+CREATE TABLE IF NOT EXISTS tag_overrides (
+  tag_id      TEXT PRIMARY KEY,
+  label       TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  important   INTEGER NOT NULL DEFAULT 0,
+  color       TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_evevents_ev ON evidence_events(ev_id, at);
+
 -- Merge log: every join of two or more people into one, with enough to undo it.
 CREATE TABLE IF NOT EXISTS merges (
   id          TEXT PRIMARY KEY,                             -- uuid4

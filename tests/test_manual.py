@@ -2,6 +2,7 @@ import shutil, sys, tempfile, unittest
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+import evhelp
 from datastore import ingest, layout
 from runner import config, connector, pipeline, run as runner, schedule
 
@@ -47,10 +48,12 @@ class Manual(unittest.TestCase):
         res = pipeline.run_all(self.case, CONN, log=lambda m: None)
         self.assertEqual([r["status"] for r in res], ["done"])
         folder = next(layout.evidence_items_dir(self.case).glob(f"{res[0]['ev_id']}-*"))
-        md = (folder / "content.md").read_text()
+        md = evhelp.read(folder, "content.md")
         self.assertIn("captured by hand per connector oh-sos-business-search", md)
         self.assertIn("business: Example LLC", md)
-        self.assertIn("https://businesssearch.ohiosos.gov/", (folder / "source.json").read_text())
+        self.assertEqual(evhelp.row(folder)["source_location"], "https://businesssearch.ohiosos.gov/")
+        self.assertEqual([e["action"] for e in evhelp.events(folder)], ["collected"])
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["originals"])                     # nothing on disk but the original
         self.assertEqual(list((self.case / "dropbox" / "inbox").glob("*")), [])                       # the sidecar is consumed with the file
 
 if __name__ == "__main__":

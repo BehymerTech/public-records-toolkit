@@ -2,6 +2,7 @@ import json, shutil, sqlite3, sys, tempfile, unittest
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+import evhelp
 from datastore import ingest, store
 from runner import run as runner
 
@@ -23,7 +24,7 @@ class AddressParcels(unittest.TestCase):
     def test_arcgis_several_addresses_make_one_item_with_a_section_each(self):
         out = runner.run(AG, self.case, {"layer_url": LAYER, "addresses": "1 Example St, Springfield 00001\n2 Example St", "fixture": str(AG / "fixtures" / "layer.json")})
         self.assertEqual(ingest.verify_manifest(out["folder"]), [])
-        md = (Path(out["folder"]) / "content.md").read_text()
+        md = evhelp.read(out["folder"], "content.md")
         self.assertEqual(md.count("\n## "), 2)
         self.assertEqual(sorted(p.name for p in Path(out["folder"], "originals").glob("features-*.json")), ["features-1.json", "features-2.json"])
 

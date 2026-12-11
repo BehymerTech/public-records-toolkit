@@ -64,7 +64,6 @@ def write_evidence(case_dir, spec, doc, inputs):
     ev_id = next_ev_id(items)
     d = items / f"{ev_id}-{slugify(ev['title'])}"
     (d / "originals").mkdir(parents=True)
-    (d / "text").mkdir()
     first_sha = ""
     for o in ev["originals"]:
         if "copy_from" in o:                                       # a file already in the dropbox: copied byte for byte, never read into memory
@@ -75,23 +74,12 @@ def write_evidence(case_dir, spec, doc, inputs):
         data = o["text"].encode() if "text" in o else __import__("base64").b64decode(o["content_b64"])
         (d / "originals" / o["filename"]).write_bytes(data)
         first_sha = first_sha or hashlib.sha256(data).hexdigest()
-    for t in ev.get("text") or []:
-        (d / "text" / t["filename"]).write_text(t["text"])
-    (d / "content.md").write_text(ev.get("content_md") or f"# {ev['title']}\n")
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    (d / "source.json").write_text(json.dumps({
-        "ev_id": ev_id, "slug": d.name[8:], "type": ev.get("type", "document"), "source_tier": ev.get("tier") or spec["tier"],
-        "url": ev.get("source_location", ""), "collected": ev.get("collected") or now[:10], "sha256": first_sha,
-        "overall_status": "collected", "connector": spec["id"]}, indent=1))
-    (d / "chain-of-custody.md").write_text(
-        f"Collected by connector `{spec['id']}` at {now}.\nInputs: {json.dumps(inputs, sort_keys=True)}\n")
-    files = sorted(p for p in d.rglob("*") if p.is_file() and p.name != "manifest.csv")
-    with open(d / "manifest.csv", "w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["file", "sha256"])
-        for p in files:
-            w.writerow([p.relative_to(d).as_posix(), ingest.sha256(p)])
-    return ev_id, d
+    meta = {"slug": d.name[8:], "type": ev.get("type", "document"), "tier": ev.get("tier") or spec["tier"], "source_location": ev.get("source_location", ""),
+            "collected": ev.get("collected") or now[:10], "sha256": first_sha, "status": "collected"}
+    # only the original files stay on disk; everything else about the item is recorded in the database (see ingest.record_evidence)
+    return ev_id, d, meta
+
 
 def run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None, timeout=None):
     with RUN_LOCK:
@@ -116,9 +104,12 @@ def _run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None,
     except json.JSONDecodeError as e:
         raise ConnectorError(f"connector output is not JSON: {e}")
     validate(spec, doc, case_dir)
-    ev_id, folder = write_evidence(case_dir, spec, doc, inputs)
+    ev_id, folder, meta = write_evidence(case_dir, spec, doc, inputs)
     con = store.connect(db_path or Path(case_dir) / "datastore" / "case.db")
-    ingest.ingest_evidence(con, case_dir, only={ev_id})
+    ingest.record_evidence(con, case_dir, ev_id, folder, meta, doc["evidence"].get("content_md") or f"# {doc['evidence']['title']}\n", doc["evidence"].get("text") or [],
+                           [o["filename"] for o in doc["evidence"]["originals"]], connector=spec["id"], inputs=inputs)
+    con.commit()
+    store.rebuild_search(con)
     loaded_from = f"connector:{spec['id']}"
     n = 0
     new_people = []
