@@ -96,5 +96,20 @@ class Login(unittest.TestCase):
         f = self.call("GET", "/api/triage/filters")[1]; self.assertEqual(f[0]["params"], {"assignee": "me", "urgency": "critical"})
         self.assertEqual(self.call("DELETE", f"/api/triage/filters/{f[0]['id']}")[0], 200)
 
+class Reset(unittest.TestCase):
+    def test_reset_tool_sets_a_new_password_and_ends_sessions(self):
+        import subprocess
+        tmp = Path(tempfile.mkdtemp()); (tmp / "datastore").mkdir()
+        try:
+            users.create(tmp, "joe", "the old password", role="admin"); tok = users.login(tmp, "joe", "the old password")
+            users.update(tmp, "joe", password="x" * 12)           # same path the tool uses
+            self.assertIsNone(users.from_token(tmp, tok)); self.assertIsNone(users.login(tmp, "joe", "the old password")); self.assertTrue(users.login(tmp, "joe", "x" * 12))
+            r = subprocess.run([sys.executable, str(ROOT / "tools" / "reset_password.py"), str(tmp)], capture_output=True, text=True)
+            self.assertIn("joe", r.stdout)
+            self.assertEqual(subprocess.run([sys.executable, str(ROOT / "tools" / "reset_password.py"), str(tmp), "nobody"], capture_output=True, text=True).returncode, 1)
+        finally:
+            shutil.rmtree(tmp)
+
+
 if __name__ == "__main__":
     unittest.main()
