@@ -1,5 +1,5 @@
 // Findings and claims: what has been found about whom, and the statements the work rests on.
-import { h, qs, evLinks, pager, sortHead, commentsToggle } from "/app.js";
+import { h, qs, evLinks, pager, sortHead, commentsToggle, md } from "/app.js";
 
 const PAGE = 50;
 const STATUS = ["draft", "supported", "disputed", "retracted"], CONF = ["unrated", "low", "medium", "high"];
@@ -144,7 +144,7 @@ async function claims(root, api) {
       const save = async (body) => { try { await api.put("/api/claims/" + r.id, body); note.textContent = "saved"; } catch (e) { note.textContent = e.message; note.className = "small warnflag"; load(); } };
       s.addEventListener("change", () => save({ status: s.value })); c.addEventListener("change", () => save({ confidence: c.value }));
       return h("tr", {}, h("td", {}, r.ref),
-        h("td", { class: "cell-title" }, r.claim, h("details", {}, h("summary", {}, "basis"), r.basis ? h("p", { class: "small" }, r.basis) : h("div", { class: "guess" }, "no basis recorded"), r.result ? h("p", { class: "small" }, "Result: " + r.result) : ""),
+        h("td", { class: "cell-title" }, r.claim, h("details", {}, h("summary", {}, "basis"), r.basis ? md(r.basis, "small") : h("div", { class: "guess" }, "no basis recorded"), r.result ? md("**Result:** " + r.result, "small") : ""),
           h("details", {}, h("summary", {}, `findings (${r.findings.length})`), (() => {
             const fm = h("div", { class: "small", role: "status" });
             const pick = findingPicker(api, r.findings, async () => {

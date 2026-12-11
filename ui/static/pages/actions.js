@@ -1,5 +1,5 @@
 // Actions page: records requests, outreach, drafts and follow-ups. Statuses are guesses until a person confirms them.
-import { h, qs, evLinks, sortHead, commentsPanel } from "/app.js";
+import { h, qs, evLinks, sortHead, commentsPanel, md } from "/app.js";
 
 const STATUSES = ["new", "pending", "complete"];
 const AI_FILTERS = { "": "Any", review: "AI result needs my review", queued: "Queued for the AI pass", ai: "AI tasks", human: "Human tasks", reviewed: "Reviewed AI results" };
@@ -68,7 +68,7 @@ export async function render(root, api, arg = "") {
       const dec = (accepted) => async () => { try { await api.put(`/api/actions/${a.id}/review`, { accepted }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } };
       const yes = h("button", { class: "primary", type: "button" }, "Accept"), no = h("button", { class: "secondary", type: "button" }, "Reject");
       yes.addEventListener("click", dec(true)); no.addEventListener("click", dec(false));
-      box.append(h("details", { open: a.review_state === "needed" }, h("summary", {}, "What the AI wrote (a suggestion; check it against the evidence)"), h("pre", { class: "aiout" }, a.ai_result),
+      box.append(h("details", { open: a.review_state === "needed" }, h("summary", {}, "What the AI wrote (a suggestion; check it against the evidence)"), md(a.ai_result, "aiout"),
         a.review_state === "needed" ? h("div", {}, yes, " ", no) : ""));
     }
     return box;

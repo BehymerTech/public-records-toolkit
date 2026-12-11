@@ -139,7 +139,7 @@ pre.doctext { white-space:pre-wrap; word-break:break-word; background:var(--surf
 img.docimg { max-width:100%; height:auto; border:1px solid var(--line); border-radius:var(--radius); }
 
 /* comments */
-.comments textarea { width:100%; max-width:70ch; display:block; margin:6px 0; } .commentbody { white-space:pre-wrap; max-width:80ch; margin:2px 0 10px; }
+.comments textarea { width:100%; max-width:70ch; display:block; margin:6px 0; } .commentbody { max-width:80ch; margin:2px 0 10px; }
 details > .comments { margin-top:8px; }
 
 .presets { display:flex; gap:6px; flex-wrap:wrap; }
@@ -271,4 +271,5 @@ svg.linechart { width:100%; height:auto; max-width:1100px; } .linechart .v-grid 
 .csvpreview th { position:sticky; top:0; background:var(--surface-2); }
 .viewer:empty { display:none; }
 .viewer { margin-bottom:12px; }
-.aiout { white-space:pre-wrap; background:var(--surface-2); border:1px solid var(--line); border-radius:var(--radius); padding:8px; max-width:70ch; font:inherit; font-size:13px; }
+.md { max-width:80ch; overflow-wrap:anywhere; } .md > :first-child { margin-top:0; } .md > :last-child { margin-bottom:0; } .md pre { overflow:auto; }
+.aiout { background:var(--surface-2); border:1px solid var(--line); border-radius:var(--radius); padding:8px; max-width:70ch; font:inherit; font-size:13px; }

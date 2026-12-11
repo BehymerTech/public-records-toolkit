@@ -1,5 +1,5 @@
 // Board notes page: votes, recorded events and analyst notes. Filter, page, and open a row for its text and roll call.
-import { h, qs, evLinks, sortHead, commentsToggle } from "/app.js";
+import { h, qs, evLinks, sortHead, commentsToggle, md } from "/app.js";
 
 export async function render(root, api) {
   const f = { kind: "", from: "", to: "", q: "", offset: 0, sort: "", dir: "" };
@@ -48,7 +48,7 @@ export async function render(root, api) {
       const ballots = Object.entries(d.ballots || {});
       open = h("tr", { class: "detail" }, h("td", { colspan: 7 },
         h("div", { class: "small" }, [d.meeting_type, d.mover && "moved: " + d.mover, d.seconder && "seconded: " + d.seconder, d.tier && "tier " + d.tier].filter(Boolean).join(" · ")),
-        d.body_md ? h("pre", {}, d.body_md) : "",
+        d.body_md ? md(d.body_md) : "",
         ballots.length ? h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Member"), h("th", {}, "Vote"))),
           h("tbody", {}, ballots.map(([m, v]) => h("tr", {}, h("td", {}, m), h("td", {}, v))))) : "",
         d.source_url ? h("div", { class: "small" }, "Source: " + d.source_url) : "",

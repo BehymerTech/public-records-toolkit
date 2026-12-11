@@ -1,5 +1,5 @@
 // Evidence page: search items (optionally inside file text), open one for its summary, files and citations.
-import { h, qs, evLinks, pager, sortHead, commentsPanel } from "/app.js";
+import { h, qs, evLinks, pager, sortHead, commentsPanel, md } from "/app.js";
 import { preview as filePreview, canPreview } from "/preview.js";
 
 const PAGE = 50;
@@ -45,7 +45,7 @@ async function detail(root, api, id) {
     h("dl", { class: "kv" }, h("dt", {}, "Tier"), h("dd", {}, e.tier || "unrated"), h("dt", {}, "Type"), h("dd", {}, e.type), h("dt", {}, "Collected"), h("dd", {}, e.collected),
       h("dt", {}, "Source"), h("dd", {}, src), h("dt", {}, "Status"), h("dd", {}, e.status), h("dt", {}, "Original SHA-256"), h("dd", {}, e.original_sha256 || "not recorded"),
       h("dt", {}, "Folder"), h("dd", {}, e.folder)),
-    h("h2", {}, "Summary"), h("pre", {}, e.content_md || "(no content.md)"),
+    h("h2", {}, "Summary"), e.content_md ? md(e.content_md) : h("p", { class: "small" }, "(no content.md)"),
     h("h2", { class: "gap" }, `Files (${d.files.length})`),
     h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["File", "Role", "Size", "SHA-256", ""].map((x) => h("th", {}, x)))), h("tbody", {}, d.files.map((fl) => {
       const acts = h("td", {});

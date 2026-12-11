@@ -108,3 +108,78 @@ class WaczProfile(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# A viewer outside the person's network: the page shows "First L.", the address is one unbroken word, the main page has no jobs (they are on the details page),
+# a role may list its employer on a plain line, descriptions and bullets sit between roles, and a group heading ("City of Example") covers the roles under it.
+MAIN2 = """Marguerite D.
+She/Her
+Public Administration Professional
+Example Township + 5 more
+500+
+connections
+1,295
+followers
+"""
+DETAILS2 = """Experience
+Township Administrator
+Example Township \u00b7 Full-time
+Jun 2022 - Present \u00b7 4 yrs 7 mos
+Present
+United States
+Board Member Elect
+Example Public Schools
+Jan 2022 - Present \u00b7 5 yrs
+Present
+Example, Ohio, United States
+Principal Owner
+Sample Creatives LLC \u00b7 Self-employed
+Jan 2018 - Present \u00b7 9 yrs
+Present
+I help organizations strengthen leadership.
+My areas of focus include:
+\u2022 Customer Service Excellence
+Substitute Teacher
+Totally Kids \u00b7 Contract
+Jan 2017 - Present \u00b7 10 yrs
+City of Example
+Full-time \u00b7 4 yrs 9 mos
+Interim Business Administrator
+Dec 2019 - Sep 2021 \u00b7 1 yr 10 mos
+Example, Ohio, United States
+Hired to enhance the program.
+\u2022 Monitored vendors.
+Contract Compliance Officer
+Jan 2017 - Sep 2021 \u00b7 4 yrs 9 mos
+Example, Ohio Area
+"""
+
+class OutsideNetwork(unittest.TestCase):
+    def profile(self):
+        pages = [{"title": "Marguerite D. | LinkedIn", "url": "https://www.linkedin.com/in/margueritedelacroix/", "ts": "2026-12-11T10:00:00Z", "text": MAIN2},
+                 {"title": "Experience", "url": "https://www.linkedin.com/in/margueritedelacroix/details/experience/", "ts": "2026-12-11T10:01:00Z", "text": DETAILS2}]
+        text = "\n".join(f"\f--- page {i} ---\nURL: {p['url']}\nTitle: {p['title']}\n\n{p['text']}" for i, p in enumerate(pages, 1))
+        return li.profiles_in(text, "capture.wacz")
+
+    def test_the_surname_comes_from_the_address_when_the_page_shows_only_an_initial(self):
+        ps = self.profile()
+        self.assertEqual(len(ps), 1)
+        self.assertEqual((ps[0]["name"], ps[0]["connections"], ps[0]["followers"], ps[0]["headline"]), ("Marguerite Delacroix", 500, 1295, "Public Administration Professional"))
+
+    def test_plain_employer_lines_self_employment_descriptions_and_group_headings(self):
+        jobs = [(j["title"], j["employer"], j["start"], j["end"]) for j in self.profile()[0]["jobs"]]
+        self.assertEqual(jobs, [
+            ("Township Administrator", "Example Township", "2022-06", ""), ("Board Member Elect", "Example Public Schools", "2022-01", ""),
+            ("Principal Owner", "Sample Creatives LLC", "2018-01", ""), ("Substitute Teacher", "Totally Kids", "2017-01", ""),
+            ("Interim Business Administrator", "City of Example", "2019-12", "2021-09"), ("Contract Compliance Officer", "City of Example", "2017-01", "2021-09")])
+
+    def test_blank_lines_between_every_line_change_nothing(self):
+        spaced = lambda t: "\n\n".join(t.splitlines())
+        text = f"\f--- page 1 ---\nURL: https://www.linkedin.com/in/margueritedelacroix/\n\n{spaced(MAIN2)}\n\f--- page 2 ---\nURL: https://www.linkedin.com/in/margueritedelacroix/details/experience/\n\n{spaced(DETAILS2)}"
+        a, b = li.profiles_in(text, "c.wacz")[0], self.profile()[0]
+        self.assertEqual([(j["title"], j["employer"], j["start"], j["end"]) for j in a["jobs"]], [(j["title"], j["employer"], j["start"], j["end"]) for j in b["jobs"]])
+
+    def test_a_generic_headline_is_not_called_a_conflict_and_a_wrong_initial_is_not_accepted(self):
+        self.assertEqual(self.profile()[0]["warnings"], [])
+        self.assertIsNone(li.resolve_name("margueritedelacroix", ["Pat Q."], "Pat Q."))              # the heading does not match the address
+        self.assertIsNone(li.resolve_name("margueritedelacroix", ["Marguerite"], "Marguerite"))     # no initial to anchor the split
