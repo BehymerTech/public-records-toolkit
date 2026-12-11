@@ -163,7 +163,7 @@ export async function render(root, api, arg = "") {
     if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 9, class: "empty" }, "No datastore in this case yet."))); return; }
     summary.textContent = `${d.total.toLocaleString()} match.`;
     body.replaceChildren(...(d.rows.length ? d.rows.map((r) => {
-      const box = h("input", { type: "checkbox", class: "pick", "aria-label": "Select " + r.name, checked: picked.has(r.id), disabled: !(r.type === "Person" || r.type === "Address") || (pickedType !== "" && pickedType !== r.type), title: r.type === "Person" || r.type === "Address" ? "" : "Only people, or addresses with each other, can be joined" });
+      const box = h("input", { type: "checkbox", class: "pick", "aria-label": "Select " + r.name, checked: picked.has(r.id), disabled: !(r.type === "Person" || r.type === "Business" || r.type === "Address") || (pickedType !== "" && pickedType !== r.type), title: r.type === "Person" || r.type === "Business" || r.type === "Address" ? "" : "Only people, businesses or addresses (the same kind) can be joined" });
       box.addEventListener("change", () => { if (box.checked) { picked.set(r.id, r.name); pickedType = r.type; } else picked.delete(r.id); if (!picked.size) pickedType = ""; panel.hidden = true; paintBar(); load(); });
       return h("tr", {}, h("td", {}, box),
         h("td", {}, r.photo ? h("img", { class: "thumb", src: "/api/photos/" + r.photo, alt: "", loading: "lazy" }) : h("span", { class: "thumb ph", title: r.type }, typeIcon(r.type, 16, r.name)), h("a", { href: "#entities/" + r.id, title: r.raw_name && r.raw_name !== r.name ? "written as: " + r.raw_name : "" }, r.name),

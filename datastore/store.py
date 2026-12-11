@@ -58,7 +58,9 @@ def _migrate(con):
     # full-text index over stored evidence text (external content: it adds an index, not a copy of the text)
     acols = {r[1] for r in con.execute("PRAGMA table_info(actions)")}
     for c, ddl in (("due_date", "TEXT"), ("due_basis", "TEXT NOT NULL DEFAULT ''"), ("jurisdiction", "TEXT NOT NULL DEFAULT ''"),
-                   ("next_step", "TEXT NOT NULL DEFAULT ''"), ("last_contact", "TEXT"), ("closed_date", "TEXT"), ("portal_ref", "TEXT NOT NULL DEFAULT ''")):
+                   ("next_step", "TEXT NOT NULL DEFAULT ''"), ("last_contact", "TEXT"), ("closed_date", "TEXT"), ("portal_ref", "TEXT NOT NULL DEFAULT ''"),
+                   ("ai_class", "TEXT NOT NULL DEFAULT ''"), ("ai_class_basis", "TEXT NOT NULL DEFAULT ''"), ("ai_state", "TEXT NOT NULL DEFAULT ''"),
+                   ("ai_result", "TEXT NOT NULL DEFAULT ''"), ("ai_at", "TEXT"), ("review_state", "TEXT NOT NULL DEFAULT ''")):
         if acols and c not in acols:
             con.execute(f"ALTER TABLE actions ADD COLUMN {c} {ddl}")
     bcols = {r[1] for r in con.execute("PRAGMA table_info(board_notes)")}

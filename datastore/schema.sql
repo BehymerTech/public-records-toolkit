@@ -57,6 +57,12 @@ CREATE TABLE IF NOT EXISTS actions (
   source_evidence   TEXT NOT NULL DEFAULT '',               -- EV IDs of responses or related records
   updated           TEXT,
   loaded_from       TEXT NOT NULL DEFAULT '',
+  ai_class          TEXT NOT NULL DEFAULT '',               -- ai | human: may an AI pass work this task first? (datastore/aiqueue.py)
+  ai_class_basis    TEXT NOT NULL DEFAULT '',               -- rule | manual (a person's choice is never overwritten)
+  ai_state          TEXT NOT NULL DEFAULT '',               -- '' | queued | working | done | failed
+  ai_result         TEXT NOT NULL DEFAULT '',               -- the AI pass's write-up (markdown); a suggestion, never a confirmed fact
+  ai_at             TEXT,
+  review_state      TEXT NOT NULL DEFAULT '',               -- '' | needed | accepted | rejected: a person checks every AI result
   UNIQUE (loaded_from, ref)
 );
 CREATE INDEX IF NOT EXISTS idx_actions_status ON actions(status);

@@ -296,6 +296,24 @@ class Lifecycle(Base):
         self.assertEqual(self.call("DELETE", f"/api/actions/{a['id']}/events/{det['events'][0]['id']}")[0], 200)
         self.assertEqual(self.get(f"/api/actions/{a['id']}")[1]["events"], [])
 
+    def test_ai_queue_filters_review_and_manual_classification(self):
+        from datastore import aiqueue
+        a = self.action("3"); aid = a["id"]
+        self.assertEqual(self.call("PUT", f"/api/actions/{aid}/ai-class", {"class": "maybe"})[0], 400)
+        self.assertEqual(self.call("PUT", f"/api/actions/{aid}/ai-class", {"class": "ai"})[0], 200)
+        self.assertEqual(self.call("PUT", "/api/actions/00000000-0000-0000-0000-000000000000/ai-class", {"class": "ai"})[0], 404)
+        s, d = self.get("/api/actions?ai=queued")
+        self.assertIn(aid, [r["id"] for r in d["rows"]]); self.assertGreaterEqual(d["ai"]["queued"], 1)
+        self.assertEqual(self.call("PUT", f"/api/actions/{aid}/review", {"accepted": True})[0], 400)         # nothing to review yet
+        con = store.connect(self.db); aiqueue.claim(con, 50); aiqueue.submit(con, aid, "Suggested: two people."); con.commit(); con.close()
+        s, d = self.get("/api/actions?ai=review")
+        row = next(r for r in d["rows"] if r["id"] == aid)
+        self.assertEqual((row["review_state"], row["ai_result"], row["status_basis"]), ("needed", "Suggested: two people.", "heuristic"))
+        self.assertEqual(self.call("PUT", f"/api/actions/{aid}/review", {"accepted": "yes"})[0], 400)
+        self.assertEqual(self.call("PUT", f"/api/actions/{aid}/review", {"accepted": False})[1]["review_state"], "rejected")
+        row = self.by_id(aid)
+        self.assertEqual((row["ai_class"], row["ai_state"]), ("human", ""))
+
     def test_closing_completes_and_michigan_extension_sets_due_date(self):
         a = self.action("2")
         self.call("PUT", f"/api/actions/{a['id']}", {"jurisdiction": "MI"})
@@ -333,6 +351,20 @@ class FindingsClaims(Base):
         c.request("POST", path, json.dumps(body), {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json"})
         r = c.getresponse(); d = json.loads(r.read() or b"{}"); c.close()
         return r.status, d
+
+    def test_cleared_findings_hide_on_request_and_show_when_asked_for_directly(self):
+        con = store.connect(self.db)
+        for cat, st, ref in (("cleared", "ok", "t-c1"), ("not-needed", "closed", "t-c2"), ("note", "cleared", "t-c3")):
+            con.execute("INSERT INTO findings(id,category,status,issue,record_ref,loaded_from) VALUES (?,?,?,?,?,?)", (ref, cat, st, "zz-test", ref, "t"))
+        con.commit(); con.close()
+        try:
+            self.assertEqual(self.get("/api/findings?q=zz-test")[1]["total"], 3)                          # the API shows everything unless told to hide
+            s, d = self.get("/api/findings?q=zz-test&hide_cleared=1")
+            self.assertEqual((d["total"], d["cleared_count"]), (0, 3))
+            self.assertEqual(self.get("/api/findings?q=zz-test&hide_cleared=1&category=cleared")[1]["total"], 1)   # asking for the category shows it
+            self.assertEqual(self.get("/api/findings?hide_cleared=1")[1]["total"], 2)                    # the two ordinary findings stay
+        finally:
+            con = store.connect(self.db); con.execute("DELETE FROM findings WHERE loaded_from='t'"); con.commit(); con.close()
 
     def test_findings_listing_filters_and_person_link(self):
         s, d = self.get("/api/findings")

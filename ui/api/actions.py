@@ -1,7 +1,7 @@
 """API for the Actions page: list with lifecycle (due, age, who moves next), one action with its events, edit lifecycle
 fields, record an event, confirm a status (marks it manual)."""
 import datetime
-from datastore import actions as actions_mod, lifecycle, store
+from datastore import actions as actions_mod, aiqueue, lifecycle, store
 from . import _db
 
 STATUSES = ("new", "pending", "complete")
@@ -14,7 +14,7 @@ SORTS = {"ref": "(CASE WHEN a.ref GLOB '[0-9]*' THEN '0' ELSE substr(a.ref,1,1) 
 
 COLS = """a.id,a.ref,a.kind,a.title,e.name AS to_name,s.name AS subject_name,a.sent_date,a.status,a.status_text,
           a.status_basis,a.thread_ref,a.source_evidence,a.updated,a.loaded_from,a.due_date,a.due_basis,a.jurisdiction,a.next_step,
-          a.last_contact,a.closed_date,a.portal_ref"""
+          a.last_contact,a.closed_date,a.portal_ref,a.ai_class,a.ai_class_basis,a.ai_state,a.ai_result,a.ai_at,a.review_state"""
 FROM = "FROM actions a LEFT JOIN entities e ON e.id=a.to_entity_id LEFT JOIN entities s ON s.id=a.subject_entity_id"
 
 def _today():
@@ -50,6 +50,9 @@ def register(routes, ctx):
                 where.append("a.status=?"); args.append(q["status"])
             if q.get("kind") in KINDS:
                 where.append("a.kind=?"); args.append(q["kind"])
+            ai = {"review": "a.review_state='needed'", "queued": "a.ai_state IN ('queued','working')", "ai": "a.ai_class='ai'", "human": "a.ai_class!='ai'", "reviewed": "a.review_state IN ('accepted','rejected')"}.get(q.get("ai"))
+            if ai:
+                where.append(ai)
             if q.get("q"):
                 where.append("(a.title LIKE ? ESCAPE '\\' OR a.ref LIKE ? ESCAPE '\\' OR a.status_text LIKE ? ESCAPE '\\' OR e.name LIKE ? ESCAPE '\\' OR a.next_step LIKE ? ESCAPE '\\')")
                 args += [_db.like(q["q"])] * 5
@@ -64,7 +67,7 @@ def register(routes, ctx):
                 rows = [r for r in rows if r["phase"] == q["phase"]]
             counts = dict(con.execute("SELECT status, COUNT(*) FROM actions GROUP BY status").fetchall())
             allrows = _decorate(con, [dict(r) for r in con.execute(f"SELECT {COLS} {FROM}")])
-            return 200, {"datastore": True, "rows": rows, "counts": counts, "attention_count": sum(1 for r in allrows if r["attention"])}
+            return 200, {"datastore": True, "rows": rows, "counts": counts, "attention_count": sum(1 for r in allrows if r["attention"]), "ai": aiqueue.counts(con)}
         finally:
             con.close()
 
@@ -161,6 +164,35 @@ def register(routes, ctx):
         finally:
             con.close()
 
+    def set_ai_class(ctx, m, body, q=None):
+        cls = (body or {}).get("class")
+        if cls not in ("ai", "human"):
+            return 400, {"error": "class must be ai or human"}
+        con = _db.rw(ctx)
+        try:
+            n = aiqueue.set_class(con, m.group(1), cls)
+            con.commit()
+            return (200, {"id": m.group(1), "ai_class": cls}) if n else (404, {"error": "no such action"})
+        finally:
+            con.close()
+
+    def review_ai(ctx, m, body, q=None):
+        acc = (body or {}).get("accepted")
+        if not isinstance(acc, bool):
+            return 400, {"error": "send accepted: true or false"}
+        con = _db.rw(ctx)
+        try:
+            row = con.execute("SELECT review_state FROM actions WHERE id=?", (m.group(1),)).fetchone()
+            if row is None:
+                return 404, {"error": "no such action"}
+            if row[0] != "needed":
+                return 400, {"error": "there is no AI result waiting for review on this action"}
+            res = aiqueue.review(con, m.group(1), acc)
+            con.commit()
+            return 200, {"id": m.group(1), "review_state": res}
+        finally:
+            con.close()
+
     if _db.path(ctx).exists():
         store.connect(_db.path(ctx)).close()          # bring an older database up to date (new columns, events table)
     ID = r"([0-9a-f-]{36})"
@@ -170,3 +202,5 @@ def register(routes, ctx):
     routes.add("POST", rf"/api/actions/{ID}/events", add_event)
     routes.add("DELETE", rf"/api/actions/{ID}/events/{ID}", delete_event)
     routes.add("PUT", rf"/api/actions/{ID}/status", set_status)
+    routes.add("PUT", rf"/api/actions/{ID}/ai-class", set_ai_class)
+    routes.add("PUT", rf"/api/actions/{ID}/review", review_ai)

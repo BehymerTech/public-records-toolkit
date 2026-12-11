@@ -24,8 +24,9 @@ def check(con, ids):
         raise MergeError("unknown entity")
     if len(ids) < 2:
         raise MergeError("choose at least two people")
-    if len({r[1] for r in rows}) != 1 or rows[0][1] not in ("Person", "Address"):
-        raise MergeError("only people, or addresses with each other, can be joined")
+    if len({r[1] for r in rows}) != 1 or rows[0][1] not in ("Person", "Address", "Business"):
+        raise MergeError("only people, businesses or addresses can be joined, and only with the same kind")
+    typ = rows[0][1]
     for r in rows:
         eid = r[0]
         out["people"].append({
@@ -39,6 +40,15 @@ def check(con, ids):
             "comments": con.execute("SELECT COUNT(*) FROM comments WHERE target_type='entity' AND target_id=?", (eid,)).fetchone()[0],
             "aliases": [r[0] for r in con.execute("SELECT alias FROM entity_aliases WHERE entity_id=? ORDER BY alias", (eid,))],
         })
+    if typ == "Business":                                  # two businesses with different official numbers are different businesses
+        for label, field in (("entity number", "entity_no"), ("EIN", "ein")):
+            pool = [_vals(con, p["id"], field) for p in out["people"]]
+            pool = [x for x in pool if x]
+            if len(pool) > 1 and not set.intersection(*pool):
+                out["conflicts"].append(f"They have different {label}s: " + "; ".join(f"{p['name']}: {', '.join(sorted(_vals(con, p['id'], field)))}" for p in out["people"] if _vals(con, p["id"], field)))
+        if not any(_vals(con, p["id"], f) for p in out["people"] for f in ("entity_no", "ein")):
+            out["warnings"].append("None has an entity number or EIN, so nothing confirms they are the same business.")
+        return out
     for label, key in (("official ID", "state_ids"), ("birth date", "birth_dates"), ("birth year", "birth_years")):
         pool = [set(p[key]) for p in out["people"] if p[key]]
         if len(pool) > 1 and not set.intersection(*pool):
