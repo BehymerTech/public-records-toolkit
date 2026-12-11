@@ -106,6 +106,14 @@ def _give_back(con, snap, keep_id, lid):
     for bid in snap.get("bands", []):
         con.execute("UPDATE board_bands SET board_id=? WHERE id=?", (lid, bid))
 
+def recheck_duplicates(con):
+    """Re-run the duplicate check so the `duplicate` tag leaves entities that no longer have a possible twin (after a merge or an undo). Never blocks the merge."""
+    try:
+        from . import duplicates
+        con.execute("SAVEPOINT dupcheck"); duplicates.refresh(con); con.execute("RELEASE dupcheck")
+    except Exception:
+        con.execute("ROLLBACK TO dupcheck"); con.execute("RELEASE dupcheck")
+
 def merge(con, keep_id, lose_ids, how="ui"):
     """Join lose_ids into keep_id. Returns {"merged": n, "facts_moved": n, "merge_ids": [...]}. All or nothing."""
     lose_ids = [i for i in dict.fromkeys(lose_ids) if i != keep_id]
@@ -181,6 +189,7 @@ def merge(con, keep_id, lose_ids, how="ui"):
     except Exception:
         con.execute("ROLLBACK TO merge"); con.execute("RELEASE merge")
         raise
+    recheck_duplicates(con)
     con.commit()
     return {"merged": len(lose_ids), "facts_moved": moved_total, "merge_ids": merge_ids}
 
@@ -223,6 +232,7 @@ def undo(con, merge_id):
                     (d["id"], e["id"], d["alias"], d["alias_key"], d["source"], d["source_ref"], d["note"], d["created"]))
     con.execute("DELETE FROM entity_aliases WHERE source='merge' AND source_ref=? AND entity_id=?", (merge_id, kept))
     con.execute("UPDATE merges SET undone_at=? WHERE id=?", (datetime.datetime.now().isoformat(timespec="seconds"), merge_id))
+    recheck_duplicates(con)
     con.commit()
     return {"restored": e["name"], "id": e["id"]}
 
