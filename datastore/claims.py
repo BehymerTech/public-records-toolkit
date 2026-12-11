@@ -26,7 +26,7 @@ def import_findings_csv(con, path, loaded_from=None):
             ref = hashlib.sha1(f"{name}|{r.get('state_id','')}|{r.get('issue','')}".encode()).hexdigest()[:12]
             con.execute("""INSERT INTO findings(id,entity_id,category,status,role,issue,detail,notified,source_evidence,record_ref,updated,loaded_from)
                            VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(loaded_from,record_ref) DO UPDATE SET
-                           category=excluded.category,status=excluded.status,role=excluded.role,issue=excluded.issue,detail=excluded.detail,
+                           category=excluded.category,status=CASE WHEN findings.status_manual=1 THEN findings.status ELSE excluded.status END,role=excluded.role,issue=excluded.issue,detail=excluded.detail,
                            notified=excluded.notified,source_evidence=excluded.source_evidence,entity_id=excluded.entity_id,updated=excluded.updated""",
                         (store.new_id(), eid, r.get("category", ""), r.get("status", ""), r.get("role", ""), r.get("issue", ""), r.get("detail", ""),
                          r.get("dps_notified") or r.get("notified", ""), ev, ref, store.today(), loaded_from))

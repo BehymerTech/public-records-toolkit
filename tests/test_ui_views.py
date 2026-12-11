@@ -366,6 +366,29 @@ class FindingsClaims(Base):
         finally:
             con = store.connect(self.db); con.execute("DELETE FROM findings WHERE loaded_from='t'"); con.commit(); con.close()
 
+    def test_finding_status_one_and_group_with_history(self):
+        con = store.connect(self.db)
+        ids = [str(uuid.uuid4()) for _ in range(3)]
+        for i, fid in enumerate(ids):
+            con.execute("INSERT INTO findings(id,category,status,issue,record_ref,loaded_from) VALUES (?,?,?,?,?,?)", (fid, "note", "open", f"zz-life {i}", fid, "t-life"))
+        con.commit(); con.close()
+        try:
+            s, d = self.get("/api/findings?q=zz-life")
+            self.assertIn("resolved", d["statuses"]); self.assertEqual(d["statuses"][0], "open")
+            self.assertEqual(self.put(f"/api/findings/{ids[0]}/status", {"status": ""})[0], 400)
+            self.assertEqual(self.put(f"/api/findings/{uuid.uuid4()}/status", {"status": "closed"})[0], 404)
+            s, r = self.put(f"/api/findings/{ids[0]}/status", {"status": "watch"})
+            self.assertEqual((s, r["changed"]), (200, 1))
+            s, r = self.post("/api/findings/status", {"ids": ids, "status": "cleared"})
+            self.assertEqual((s, r["changed"], r["missing"]), (200, 3, []))
+            self.assertEqual(self.post("/api/findings/status", {"ids": "x", "status": "open"})[0], 400)
+            self.assertEqual(self.post("/api/findings/status", {"ids": ids, "status": ""})[0], 400)
+            h = self.get(f"/api/findings/{ids[0]}/history")[1]["rows"]
+            self.assertEqual([(x["old_status"], x["new_status"], x["how"]) for x in h], [("watch", "cleared", "bulk"), ("open", "watch", "ui")])
+            self.assertEqual(self.get("/api/findings?q=zz-life&hide_cleared=1")[1]["total"], 0)      # cleared by the group change: now hidden
+        finally:
+            con = store.connect(self.db); con.execute("DELETE FROM findings WHERE loaded_from='t-life'"); con.execute("DELETE FROM finding_history"); con.commit(); con.close()
+
     def test_findings_listing_filters_and_person_link(self):
         s, d = self.get("/api/findings")
         self.assertEqual((s, d["total"]), (200, 2))
