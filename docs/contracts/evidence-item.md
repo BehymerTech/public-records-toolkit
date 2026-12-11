@@ -15,4 +15,4 @@ Rules: originals are never edited; every fact in the datastore cites one or more
 
 **Handing an item over.** `GET /api/evidence/EV-NNNN/bundle` (the "Export custody bundle" link on the item) or `tools/evidence_tools.py export` builds a zip on request: the originals, the text, the summary, and a generated `source.json`, `manifest.csv` and `chain-of-custody.md`. Nothing extra is stored.
 
-**Older items** (made before v2) keep `content.md`, `source.json`, `chain-of-custody.md`, `manifest.csv` and `text/` on disk and are still read and verified through their manifest. They are not converted.
+**Older items** (made before v2) keep `content.md`, `source.json`, `chain-of-custody.md`, `manifest.csv` and `text/` on disk and are still read and verified through their manifest. `tools/convert_evidence.py` converts them once: it loads their record into the database, archives the old files in one zip and leaves only `originals/`.

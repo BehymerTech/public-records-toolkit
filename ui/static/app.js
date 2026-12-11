@@ -103,6 +103,41 @@ export function tabs(base, items, cur, label = "Sections") {
   return h("nav", { class: "tabs", "aria-label": label }, items.map(([k, t]) => h("a", { href: base + (k ? "/" + k : ""), "aria-current": k === cur ? "page" : false }, t)));
 }
 
+// Give each table's columns room in proportion to how much their content needs: long text gets wide columns, ids, dates and counts stay narrow.
+// Runs on every table in the page, again whenever rows change. A table opts out with data-noauto.
+const textLen = (cell) => {
+  const c = cell.cloneNode(true);
+  c.querySelectorAll("option, script, style, svg").forEach((x) => x.remove());
+  const n = c.textContent.replace(/\s+/g, " ").trim().length;
+  return n + (cell.querySelector("select, textarea, input:not([type=checkbox])") ? 16 : 0) + (cell.querySelector("input[type=checkbox]") && !n ? 2 : 0);
+};
+export function autoSizeTables(scope) {
+  for (const t of scope.querySelectorAll("table")) {
+    if (t.hasAttribute("data-noauto") || !t.tHead || !t.tBodies.length) continue;
+    const head = [...t.tHead.rows[t.tHead.rows.length - 1].cells];
+    const rows = [...t.tBodies[0].rows].slice(0, 80);
+    if (head.length < 2 || !rows.length || rows.some((r) => r.cells.length !== head.length)) continue;                 // unequal rows (colspans, empty-state rows): leave the browser to it
+    const sig = rows.length + ":" + rows.reduce((a, r) => a + r.textContent.length, 0) + ":" + head.length;
+    if (t.dataset.autosig === sig) continue;
+    t.dataset.autosig = sig;
+    const w = head.map((th, i) => {
+      const lens = rows.map((r) => textLen(r.cells[i])).sort((a, b) => a - b);
+      const typical = lens[Math.floor(lens.length * 0.75)] || 0;                                                       // 75th percentile: one long outlier does not widen the column
+      return Math.min(70, Math.max(5, typical, Math.min(textLen(th), 14)));
+    });
+    const sum = w.reduce((a, b) => a + b, 0);
+    let col = t.querySelector(":scope > colgroup[data-auto]");
+    if (!col) { col = document.createElement("colgroup"); col.dataset.auto = "1"; t.prepend(col); }
+    col.replaceChildren(...w.map((x) => { const c = document.createElement("col"); c.style.width = (100 * x / sum).toFixed(2) + "%"; return c; }));
+    t.style.minWidth = head.length * 72 + "px";
+    t.classList.add("autosized");
+  }
+}
+function watchTables(root) {
+  let timer;
+  new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(() => autoSizeTables(root), 60); }).observe(root, { childList: true, subtree: true });
+}
+
 export const api = {
   async get(path) { return parse(await fetch(path)); },
   async post(path, body) {
@@ -127,6 +162,7 @@ import { icon } from "/icons.js";
 
 async function main() {
   mountThemePicker(document.getElementById("theme-slot"), h);
+  watchTables(document.getElementById("page"));
   const pages = await (await fetch("/pages.json")).json();
   const nav = document.getElementById("nav");
   const root = document.getElementById("page");

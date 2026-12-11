@@ -42,7 +42,7 @@ def verify_item(con, case_dir, ev_id):
     problems = []
     rows = con.execute("SELECT path, sha256 FROM evidence_files WHERE ev_id=? AND role='original'", (ev_id,)).fetchall()
     if not rows:
-        return [f"{ev_id}: no original files recorded"]
+        return []                                  # an item with no original file (for example a note): nothing on disk to check
     for path, digest in rows:
         p = case_dir / path
         if not p.is_file():

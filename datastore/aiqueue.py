@@ -124,6 +124,12 @@ def context(con, row):
     """What the AI is shown about one task: the action, its recent history, and the facts on its subject (capped)."""
     a = dict(zip(("id", "ref", "kind", "title", "status", "status_text", "next_step", "source_evidence", "subject_entity_id"), row))
     a["events"] = [dict(zip(("date", "kind", "summary"), r)) for r in con.execute("SELECT event_date, kind, summary FROM action_events WHERE action_id=? ORDER BY event_date DESC, rowid DESC LIMIT 10", (a["id"],))]
+    # what the investigator wrote on this item (oldest first, capped): direction and corrections the AI must take into account
+    a["investigator_comments"] = [{"date": r[0], "author": r[1], "text": r[2][:1500]} for r in reversed(con.execute(
+        "SELECT created, author, body FROM comments WHERE target_type='action' AND target_id=? ORDER BY created DESC, rowid DESC LIMIT 20", (a["id"],)).fetchall())]
+    prev = con.execute("SELECT ai_result FROM actions WHERE id=?", (a["id"],)).fetchone()
+    if prev and prev[0] and a["investigator_comments"]:
+        a["previous_ai_result"] = prev[0][:4000]                      # shown only when the investigator has replied, so the AI can answer them
     if a["subject_entity_id"]:
         name = con.execute("SELECT name, type FROM entities WHERE id=?", (a["subject_entity_id"],)).fetchone()
         a["subject"] = {"name": name[0], "type": name[1]} if name else None
@@ -134,6 +140,12 @@ def context(con, row):
     if evs and a["ref"].startswith(("DOC-", "ID-", "CLM-")):
         a["evidence"] = evidence_text(con, evs)
     return a
+
+def comment_added(con, action_id):
+    """The investigator commented on a task the AI has already written up (or failed): queue it again so the next sweep takes the comment into account.
+    The earlier write-up stays visible until the new one replaces it. Tasks classed `human`, not yet worked, or being worked are left alone."""
+    cur = con.execute("UPDATE actions SET ai_state='queued', review_state='' WHERE id=? AND ai_class='ai' AND status!='complete' AND ai_state IN ('done','failed')", (action_id,))
+    return cur.rowcount == 1
 
 def claim(con, limit=5):
     """Take up to `limit` queued tasks (oldest first), mark them working and return their context. Tasks stuck `working` past STALE_MINUTES go back to the queue first."""
