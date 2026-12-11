@@ -139,3 +139,13 @@ class AutoMerge(unittest.TestCase):
         self.ent("Person", "Angela L. Shelton"); self.ent("Person", "Angela Shelton")
         self.assertEqual(len(dup.merge_high(self.con, dry_run=True)["merged"]), 1)
         self.assertEqual(len(self.names("Person")), 2)
+
+class Generations(unittest.TestCase):
+    def test_a_family_with_several_generations_is_never_a_sure_match(self):
+        con = store.connect(":memory:"); self.addCleanup(con.close)
+        for n in ("Vince B. Marlow", "Vince Marlow", "Vince Marlow II", "Vince B. Marlow II", "Vince Marlow III"):
+            store.add_entity(con, "Person", n)
+        pairs = dup.candidates(con)
+        self.assertTrue(pairs); self.assertEqual({c for *_, c in pairs}, {"possible"})
+        self.assertEqual(dup.merge_high(con)["merged"], [])
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM entities").fetchone()[0], 5)

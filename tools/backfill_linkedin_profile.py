@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "connectors" / "tools" / "linkedin-profile"))
 import fetch as profile                       # noqa: E402
-from datastore import store                    # noqa: E402
+from datastore import aiqueue, store           # noqa: E402
 
 def candidates(case, only):
     for d in sorted((Path(case) / "investigation" / "evidence" / "items").glob("EV-*")):
@@ -20,21 +20,21 @@ def candidates(case, only):
         if only and ev not in only:
             continue
         for o in sorted((d / "originals").glob("*")) if (d / "originals").is_dir() else []:
-            if profile.slug_name(o.name)[0] and (d / "text").is_dir() and list((d / "text").glob("*.txt")):
+            if (profile.slug_name(o.name)[0] or o.suffix.lower() == ".wacz") and (d / "text").is_dir() and list((d / "text").glob("*.txt")):
                 yield ev, d, o
 
 def facts_for(d, original):
     text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in sorted((d / "text").glob("*.txt")))
-    prof = profile.parse(text, original.name)
-    if not prof:
+    profs = profile.profiles_in(text, original.name)
+    if not profs:
         return None, []
     with tempfile.TemporaryDirectory() as t:
-        (Path(t) / "linkedin_profile.json").write_text(json.dumps(prof))
+        (Path(t) / "linkedin_profile.json").write_text(json.dumps({"profiles": profs}))
         p = subprocess.run([sys.executable, "fetch.py"], cwd=ROOT / "connectors" / "tools" / "file-evidence", capture_output=True, text=True,
                            input=json.dumps({"file": str(original), "work_dir": t, "provided_by": "backfill"}))
         if p.returncode:
             raise SystemExit(p.stderr)
-        return prof, json.loads(p.stdout)["facts"]
+        return profs, json.loads(p.stdout)["facts"]
 
 def main(argv):
     args = [a for a in argv if not a.startswith("--")]
@@ -47,7 +47,7 @@ def main(argv):
     work = [w for w in work if w[3]]
     if dry or not work:
         for ev, d, o, prof, facts in work:
-            print(f"{ev}: {prof['name']}: {len(facts)} fact(s)", *[f"  {f['field']}: {f['value']}" for f in facts], sep="\n")
+            print(f"{ev}: {', '.join(x['name'] for x in prof)}: {len(facts)} fact(s)", *[f"  {f['field']}: {f['value']}" for f in facts], sep="\n")
         return len(work)
     shutil.copy2(db, db.with_name(f"case.db.pre-linkedin-backfill-{dt.date.today().isoformat()}"))
     con = store.connect(db)
@@ -59,7 +59,9 @@ def main(argv):
             store.add_fact(con, eid, f["field"], f["value"], note=f["note"], date=f.get("date"), evidence=ev, tier="T3", record_ref=f.get("record_ref", ""),
                            match_basis=basis, loaded_from="backfill:tool-linkedin-profile")
             added += con.total_changes > before
-        print(f"{ev}: {prof['name']}: {len(facts)} fact(s) read")
+            if basis == "name-only-new":
+                aiqueue.confirm_identity(con, eid, ev)
+        print(f"{ev}: {', '.join(x['name'] for x in prof)}: {len(facts)} fact(s) read")
     con.commit(); con.close()
     print(f"{added} new fact(s) added")
     return added

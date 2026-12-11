@@ -68,6 +68,59 @@ class Queue(unittest.TestCase):
         got = next(x for x in aiqueue.claim(self.con) if x["id"] == tid)
         self.assertEqual((got["subject"]["name"], got["subject_facts"][0]["value"]), ("Casey Roe", "Teacher"))
 
+class Generate(unittest.TestCase):
+    def setUp(self):
+        self.con = store.connect(":memory:"); self.addCleanup(self.con.close)
+        import datetime
+        self.today = datetime.date.today().isoformat(); self.old = (datetime.date.today() - datetime.timedelta(days=30)).isoformat()
+        for ev, when in (("EV-0001", self.today), ("EV-0002", self.old)):
+            self.con.execute("INSERT INTO evidence(ev_id,title,collected,content_md,folder) VALUES (?,?,?,?,?)", (ev, "Doc " + ev, when, "summary", "x"))
+        self.con.execute("INSERT INTO evidence_files(id,ev_id,path,role,ext,size_bytes,sha256,text_md) VALUES ('f1','EV-0001','t.txt','text','txt',1,'', 'The board approved the lease.')")
+
+    def test_new_documents_get_one_review_task_each_and_old_ones_are_left_alone(self):
+        self.assertEqual(aiqueue.generate(self.con)["documents"], 1)
+        self.assertEqual(aiqueue.generate(self.con)["documents"], 0)                       # not added twice
+        aiqueue.classify_all(self.con)
+        t = aiqueue.claim(self.con)
+        self.assertEqual([x["ref"] for x in t], ["DOC-EV-0001"])
+        self.assertEqual(t[0]["evidence"][0]["text"], "The board approved the lease.")     # the AI is shown the document itself
+        self.assertIn("proposed findings", t[0]["next_step"])
+        self.assertEqual(aiqueue.generate(self.con, doc_days=60)["documents"], 1)          # a wider window picks up the older one
+
+    def test_a_claim_whose_support_moved_gets_a_recheck_task(self):
+        c = self.con
+        c.execute("INSERT INTO claims(id,ref,claim,status,source_evidence,updated) VALUES ('c1','C-1','The lease was approved','supported','EV-0001; EV-0099','2026-01-01')")
+        c.execute("INSERT INTO claims(id,ref,claim,status,source_evidence,updated) VALUES ('c2','C-2','Fine claim','supported','EV-0001','2026-12-01')")
+        c.execute("INSERT INTO claims(id,ref,claim,status,source_evidence,updated) VALUES ('c3','C-3','Retracted','retracted','EV-0099','2026-01-01')")
+        c.execute("INSERT INTO findings(id,category,status,issue,record_ref,updated,loaded_from) VALUES ('f1','note','open','x','r1','2026-06-01','t')")
+        c.execute("INSERT INTO claim_findings(claim_id,finding_id) VALUES ('c1','f1')")
+        self.assertEqual(aiqueue.generate(c, doc_days=0)["claims"], 1)
+        t = c.execute("SELECT title, next_step FROM actions WHERE ref='CLM-C-1'").fetchone()
+        self.assertIn("EV-0099 is not in the case", t[1]); self.assertIn("changed after the claim", t[1])
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM actions WHERE ref IN ('CLM-C-2','CLM-C-3')").fetchone()[0], 0)
+
+class ConfirmIdentity(unittest.TestCase):
+    def setUp(self):
+        self.con = store.connect(":memory:"); self.addCleanup(self.con.close)
+
+    def person(self, name, **f):
+        e = store.add_entity(self.con, "Person", name)
+        for k, v in f.items(): store.add_fact(self.con, e, k, v)
+        return e
+
+    def test_only_a_close_but_not_exact_name_asks_for_a_check(self):
+        self.person("Casey Roe"); new = self.person("Casey A. Roe")
+        tid = aiqueue.confirm_identity(self.con, new, "EV-0009")
+        t = self.con.execute("SELECT title, ai_class, ai_state, source_evidence FROM actions WHERE id=?", (tid,)).fetchone()
+        self.assertIn("Casey A. Roe", t[0]); self.assertIn("Casey Roe", t[0]); self.assertEqual(t[1:], ("ai", "queued", "EV-0009"))
+        self.assertIsNone(aiqueue.confirm_identity(self.con, new, "EV-0009"))              # asked once
+
+    def test_a_name_with_no_close_neighbour_or_a_neighbour_the_records_rule_out_is_just_new(self):
+        self.person("Casey Roe", state_id="ZZ1111111"); self.person("Dana Fox")
+        self.assertIsNone(aiqueue.confirm_identity(self.con, self.person("Evan Lake"), "EV-1"))
+        self.assertIsNone(aiqueue.confirm_identity(self.con, self.person("Casey A. Roe", state_id="ZZ2222222"), "EV-1"))     # a different official ID
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM actions").fetchone()[0], 0)
+
 class Sweep(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, self.tmp, True)

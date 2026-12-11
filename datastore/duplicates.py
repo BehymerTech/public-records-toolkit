@@ -12,6 +12,7 @@ People (compared inside a surname block; never across different surnames except 
   swapped          first and last name reversed ("Mickey Breann" / "Breann Mickey")                                      possible
 Only an initial counts as high for middle-name; a whole extra name word (a maiden or hyphenated name, or an OCR slip) is only "possible". same-name is high only when at
 most one state ID is known across everyone with that name, so several real people sharing a name are never offered as sure matches.
+A name family that appears with more than one generation suffix (Vince / Vince II / Vince III) is never "high": an unsuffixed name could be any of them.
 A pair is dropped when the records prove the people differ: different state IDs, different birth years or dates, a different suffix (Jr./Sr./II...), or one is an
 "AMBIGUOUS NAME" bucket (those are never merged).
 Businesses and addresses: the same name after dropping punctuation, "the", legal endings (inc, llc, corp...) and street-word spelling (street/st); or the same entity number.
@@ -94,6 +95,11 @@ def candidates(con):
         p = _parts(key)
         if p:
             blocks.setdefault(p[2], []).append((eid, p)); swaps.setdefault(frozenset((p[0], p[2])), []).append((eid, p))
+    # a family that shares a first and last name across generations (Sr., II, III, or none) can never be a sure match: a name without a suffix could be any of them
+    gens = {}
+    for grp in blocks.values():
+        for e, p in grp:
+            gens.setdefault((p[0], p[2]), set()).add(p[3])
     seen = set()
     for grp in list(blocks.values()) + [v for v in swaps.values() if len({e for e, _ in v}) > 1]:
         if len(grp) > BLOCK_MAX:
@@ -108,6 +114,8 @@ def candidates(con):
                     ids = set().union(*(state.get(e, set()) for e, p in blocks[pa[2]] if p == pa))
                     if len(ids) > 1:
                         r = ("same-name", "possible")
+                if r and r[1] == "high" and len(gens.get((pa[0], pa[2]), ())) > 1:
+                    r = (r[0], "possible")
                 if r and not _differ(a, b, state, years, dates):
                     seen.add((a, b)); out.append((a, b, *r))
     for typ, ident in (("Business", "entity_no"), ("Address", "")):
@@ -128,6 +136,25 @@ def candidates(con):
                         # "Acme LLC" and "Acme Inc." can be two real companies: unlike legal endings are only possible matches, except when the entity number is the same
                         conf = "high" if why == "same-entity-number" or typ == "Address" or _endings(nm[group[i]]) == _endings(nm[group[j]]) else "possible"
                         seen.add((group[i], group[j])); out.append((group[i], group[j], why, conf))
+    return out
+
+def near_matches(con, eid):
+    """People whose name is close to (not the same as) this person's and who the records do not rule out: [(id, reason, confidence)]. Used to decide whether a
+    newly attached name needs an identity check; an exact name match never does."""
+    row = con.execute("SELECT name_key FROM entities WHERE id=? AND type='Person'", (eid,)).fetchone()
+    mine = _parts(row[0]) if row else None
+    if not mine:
+        return []
+    state, years, dates = _vals(con, "state_id"), _vals(con, "birth_year"), _vals(con, "birth_date")
+    buckets = {r[0] for r in con.execute("SELECT entity_id FROM facts WHERE field='bucket'")}
+    out = []
+    for oid, key in con.execute("SELECT id, name_key FROM entities WHERE type='Person' AND id!=? AND name_key!='' AND (name_key LIKE ? OR name_key LIKE ?)", (eid, f"%{mine[2]}", f"{mine[2]} %")):
+        other = _parts(key)
+        if not other or oid in buckets:
+            continue
+        r = person_reason(mine, other)
+        if r and not _differ(eid, oid, state, years, dates):
+            out.append((oid, *r))
     return out
 
 def refresh(con):

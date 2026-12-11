@@ -122,15 +122,39 @@ def parse(text, fname=""):
             out["warnings"].append(f"the headline ({out['headline']!r}) does not match the current job in the experience list ({cur[0]['title']!r}); both are recorded as shown")
     return out
 
+PAGE_SPLIT = re.compile(r"\f?--- page \d+[^\n]*---")
+URL_LINE = re.compile(r"^URL:\s*(\S+)", re.M)
+
+def profiles_in(text, fname=""):
+    """Every profile found in the text. A web capture (WACZ) lists its pages with a 'URL:' line, and the address names the person; an image or PDF is named by its
+    file name. Pages of one person (the main page and its details/experience page) are joined into one profile."""
+    found = {}
+    for chunk in PAGE_SPLIT.split(text):
+        u = URL_LINE.search(chunk)
+        ident = u.group(1) if u and "linkedin.com/in/" in u.group(1) else (fname if not u else "")
+        res = parse(chunk, ident) if ident else None
+        if not res:
+            continue
+        have = found.get(res["profile"])
+        if not have:
+            found[res["profile"]] = res; continue
+        keys = {(j["title"].lower(), j["start"]) for j in have["jobs"]}
+        have["jobs"] += [j for j in res["jobs"] if (j["title"].lower(), j["start"]) not in keys]
+        for k in ("headline", "connections", "followers"):
+            have[k] = have[k] or res[k]
+        have["warnings"] = sorted(set(have["warnings"]) | set(res["warnings"]))
+    return list(found.values())
+
 def main():
     a = json.load(sys.stdin)
     work, fname = Path(a["work_dir"]), Path(a["file"]).name
     text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in sorted((work / "text").glob("*.txt")))
-    res = parse(text, fname)
+    res = profiles_in(text, fname)
     if not res:
         print(json.dumps({"summary": "not a LinkedIn profile capture, or the person or jobs could not be read", "jobs": 0})); return
-    (work / "linkedin_profile.json").write_text(json.dumps(res, indent=1))
-    print(json.dumps({"summary": f"{len(res['jobs'])} job(s) read for {res['name']}" + (f"; {len(res['warnings'])} warning(s)" if res["warnings"] else ""), "jobs": len(res["jobs"]), "name": res["name"]}))
+    (work / "linkedin_profile.json").write_text(json.dumps({"profiles": res}, indent=1))
+    n = sum(len(r["jobs"]) for r in res)
+    print(json.dumps({"summary": f"{n} job(s) read for " + ", ".join(r["name"] for r in res) + (f"; {sum(len(r['warnings']) for r in res)} warning(s)" if any(r["warnings"] for r in res) else ""), "jobs": n, "profiles": len(res)}))
 
 if __name__ == "__main__":
     main()
