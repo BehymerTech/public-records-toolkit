@@ -38,6 +38,36 @@ def ocr_page(pdf, n, dpi, tmp):
         i.unlink()
     return text
 
+def wacz_pages(path, warnings):
+    """One text per captured page, headed by its address, title and capture time. Reads only pages/pages.jsonl (the archive itself, which can be gigabytes, is not opened)."""
+    import zipfile
+    out = []
+    try:
+        z = zipfile.ZipFile(path)
+    except zipfile.BadZipFile:
+        raise SystemExit("this does not look like a WACZ file (not a zip archive)")
+    with z:
+        names = [n for n in z.namelist() if n.endswith("pages.jsonl")]
+        if not names:
+            raise SystemExit("this WACZ has no pages/pages.jsonl, so there is no page list to read")
+        empty = 0
+        for n in sorted(names):
+            for line in z.read(n).decode("utf-8", "replace").splitlines():
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(d, dict) or not d.get("url"):
+                    continue
+                text = re.sub(r"\n{3,}", "\n\n", str(d.get("text") or "")).strip()[:200000]
+                empty += not text
+                out.append(f"URL: {d['url']}\nTitle: {d.get('title', '')}\nCaptured: {d.get('ts', '')}\n\n{text}")
+    if not out:
+        raise SystemExit("this WACZ lists no pages")
+    if empty:
+        warnings.append(f"{empty} of {len(out)} captured page(s) have no recorded text (record with page text on, or use the HTML saved from the page)")
+    return out
+
 def extract(path, dpi=200, have_ocr=None):
     """(list of page texts, list of methods per page, warnings). Methods: text, ocr, unread."""
     have_ocr = shutil.which("tesseract") is not None if have_ocr is None else have_ocr
@@ -64,6 +94,8 @@ def extract(path, dpi=200, have_ocr=None):
         pl = Plain(); pl.feed(path.read_text(encoding="utf-8", errors="replace"))
         import re as _re
         return [_re.sub(r"\n\s*\n+", "\n\n", _re.sub(r"[ \t]+", " ", "".join(pl.out))).strip()], ["text"], warnings
+    if suffix == ".wacz":                                         # a web capture (ArchiveWeb.page, Browsertrix): the text the browser rendered, page by page
+        return wacz_pages(path, warnings), None, warnings
     if suffix in IMAGES:
         if not have_ocr:
             return [""], ["unread"], ["tesseract is not installed, so this image was not read"]
@@ -95,6 +127,7 @@ def main():
     if not src.is_file():
         raise SystemExit(f"no such file: {src}")
     pages, methods, warnings = extract(src, int(a.get("dpi") or 200))
+    methods = methods or ["text"] * len(pages)
     (work / "text").mkdir(parents=True, exist_ok=True)
     body = "\n".join(f"\n\f--- page {i} ---\n{t}" if len(pages) > 1 else t for i, t in enumerate(pages, 1))
     out = work / "text" / (src.stem + ".txt")

@@ -3,7 +3,7 @@
     <case>/config/pipelines/pdf-dropbox.yaml
         pipeline: pdf-dropbox
         title: PDFs and images to searchable evidence
-        match: ["*.pdf", "*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.txt", "*.md", "*.csv", "*.tsv", "*.json", "*.html", "*.htm"]
+        match: ["*.pdf", "*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.txt", "*.md", "*.csv", "*.tsv", "*.json", "*.html", "*.htm", "*.wacz"]
         stages:
           - {id: text,     connector: tool-pdf-ocr,       inputs: {file: "{file}", work_dir: "{work_dir}"}}
           - {id: pay,      connector: tool-pay-history,   inputs: {file: "{file}", work_dir: "{work_dir}"}}   # optional: pay records in HR lists
@@ -25,7 +25,7 @@ import yaml
 from . import config, run as runner
 
 FOLDERS = ("inbox", "processing", "processed", "failed", "duplicates", "work")
-DEFAULT_MATCH = ["*.pdf", "*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.txt", "*.md", "*.csv", "*.tsv", "*.json", "*.html", "*.htm"]
+DEFAULT_MATCH = ["*.pdf", "*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.txt", "*.md", "*.csv", "*.tsv", "*.json", "*.html", "*.htm", "*.wacz"]
 DEFAULT = {"pipeline": "pdf-dropbox", "title": "PDFs and images to searchable evidence",
            "match": DEFAULT_MATCH,
            "stages": [{"id": "text", "connector": "tool-pdf-ocr", "inputs": {"file": "{file}", "work_dir": "{work_dir}"}},

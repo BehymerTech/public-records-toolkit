@@ -65,6 +65,61 @@ def add_task(con, title, next_step="", subject_entity_id=None, source_evidence="
                 (aid, ref, "follow_up", title[:300], subject_entity_id, store.today(), "new", "Added for the AI pass", "manual", next_step[:500], source_evidence, store.today(), "ai-queue", "ai", "manual", "queued"))
     return aid
 
+def confirm_identity(con, entity_id, evidence=""):
+    """Called when a record brought in a name that matched nobody exactly. If a close name exists (a middle initial, one letter off, an initial for a first name, a
+    swapped name) and nothing in the records rules it out, add one task to confirm whether they are the same person. An exact match never gets here, and a name with no close
+    neighbour is simply a new person. Returns the task id, or None."""
+    from . import duplicates
+    near = duplicates.near_matches(con, entity_id)
+    if not near:
+        return None
+    me = con.execute("SELECT name FROM entities WHERE id=?", (entity_id,)).fetchone()[0]
+    names = {r[0]: r[1] for r in con.execute("SELECT id, name FROM entities WHERE id IN (%s)" % ",".join("?" * len(near)), [n[0] for n in near])}
+    close = "; ".join(f"{names[o]} ({r})" for o, r, _ in near[:3])
+    return add_task(con, f"Confirm identity: is '{me}' the same person as {close}?",
+                    next_step="Compare employer, role, dates and any ID on both records; say which facts agree and which do not. Do not merge.",
+                    subject_entity_id=entity_id, source_evidence=evidence, ref=f"ID-{entity_id[:8]}")
+
+DOC_NEXT = ("Read the document text. List, each with the exact words or page that supports it: (1) proposed findings (who, category, issue); (2) facts to record on people or "
+            "organizations; (3) connections between named people, organizations, addresses or dates; (4) anything that contradicts what the case already holds. Say what is unclear. Do not merge anyone.")
+
+def generate(con, doc_days=3):
+    """Add tasks the AI pass should work, without duplicating any: one document review per evidence item collected in the last `doc_days` days (older material is not swept
+    unless a person queues it), and one re-check per claim whose support has moved. Returns {"documents": n, "claims": n}."""
+    out = {"documents": 0, "claims": 0}
+    since = (datetime.date.today() - datetime.timedelta(days=doc_days)).isoformat()
+    for ev, title in con.execute("SELECT ev_id, title FROM evidence WHERE collected>=? ORDER BY ev_id", (since,)).fetchall():
+        out["documents"] += add_task(con, f"Review {ev} for findings, facts and connections: {title[:120]}", DOC_NEXT, source_evidence=ev, ref=f"DOC-{ev}") is not None
+    for cid, ref, claim, status, ev, upd in con.execute("SELECT id, ref, claim, status, source_evidence, COALESCE(updated,'') FROM claims WHERE status IN ('draft','supported')").fetchall():
+        problems = claim_problems(con, cid, ev, upd)
+        if problems:
+            out["claims"] += add_task(con, f"Re-check claim {ref}: {claim[:120]}", "Problems found: " + "; ".join(problems) + ". Say whether the claim still holds, and what would change it.", source_evidence=ev, ref=f"CLM-{ref}") is not None
+    return out
+
+def claim_problems(con, claim_id, source_evidence, claim_updated):
+    """Why a claim may no longer rest on what it was built from: a cited evidence item that does not exist, or a finding it rests on that changed or was cleared after the claim."""
+    out = []
+    for ev in re.findall(r"EV-\d{4}", source_evidence or ""):
+        if con.execute("SELECT 1 FROM evidence WHERE ev_id=?", (ev,)).fetchone() is None:
+            out.append(f"{ev} is not in the case")
+    for status, cat, upd in con.execute("SELECT f.status, f.category, COALESCE(f.updated,'') FROM claim_findings cf JOIN findings f ON f.id=cf.finding_id WHERE cf.claim_id=?", (claim_id,)).fetchall():
+        if status == "cleared" or cat in ("cleared", "not-needed"):
+            out.append("a finding it rests on is now cleared")
+        elif upd and claim_updated and upd > claim_updated:
+            out.append("a finding it rests on changed after the claim was written")
+    return sorted(set(out))
+
+def evidence_text(con, ev_ids, limit=9000):
+    """What the AI sees of an evidence item: its summary and the start of its extracted text."""
+    out = []
+    for ev in ev_ids[:3]:
+        r = con.execute("SELECT title, source_location, content_md FROM evidence WHERE ev_id=?", (ev,)).fetchone()
+        if not r:
+            continue
+        txt = "\n".join(x[0] for x in con.execute("SELECT text_md FROM evidence_files WHERE ev_id=? AND role='text' AND text_md!='' ORDER BY path", (ev,)))
+        out.append({"ev_id": ev, "title": r[0], "source": r[1], "summary": r[2][:2000], "text": txt[:limit]})
+    return out
+
 def context(con, row):
     """What the AI is shown about one task: the action, its recent history, and the facts on its subject (capped)."""
     a = dict(zip(("id", "ref", "kind", "title", "status", "status_text", "next_step", "source_evidence", "subject_entity_id"), row))
@@ -75,6 +130,9 @@ def context(con, row):
         a["subject_facts"] = [dict(zip(("field", "value", "date", "evidence"), r)) for r in con.execute(
             "SELECT field, substr(value,1,200), date, source_evidence FROM facts WHERE entity_id=? ORDER BY COALESCE(date,'') DESC LIMIT 40", (a["subject_entity_id"],))]
     del a["subject_entity_id"]
+    evs = re.findall(r"EV-\d{4}", a["source_evidence"] or "")
+    if evs and a["ref"].startswith(("DOC-", "ID-", "CLM-")):
+        a["evidence"] = evidence_text(con, evs)
     return a
 
 def claim(con, limit=5):

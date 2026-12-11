@@ -109,7 +109,7 @@ class Step(unittest.TestCase):
         p = subprocess.run([sys.executable, "fetch.py"], cwd=PF, input=json.dumps({"file": f"/x/{fname}", "work_dir": str(self.work)}), capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)
         f = self.work / "linkedin_profile.json"
-        return json.loads(f.read_text()) if f.exists() else None
+        return json.loads(f.read_text())["profiles"][0] if f.exists() else None
 
     def test_step_writes_the_json_and_skips_other_documents(self):
         self.assertEqual(len(self.run_step(GROUPED)["jobs"]), 4)
@@ -138,6 +138,29 @@ class Step(unittest.TestCase):
         before = n(); runner.run(FE, case, {"file": str(png), "work_dir": str(self.work)})
         self.assertEqual(n(), before)
 
+    def test_an_exact_name_attaches_silently_and_a_close_name_asks_for_one_identity_check(self):
+        case = self.tmp / "case"; shutil.copytree(ROOT / "examples" / "sample-case", case); ingest.build(case, case / "datastore" / "case.db")
+        con = sqlite3.connect(case / "datastore" / "case.db"); con.close()
+        from datastore import store
+        c = store.connect(case / "datastore" / "case.db"); store.person(c, "Pat A. Example"); c.commit(); c.close()     # a near neighbour, not an exact match
+        self.run_step(GROUPED)
+        (case / "dropbox" / "processing").mkdir(parents=True, exist_ok=True); png = case / "dropbox" / "processing" / NAME; png.write_bytes(b"\x89PNG\r\n")
+        runner.run(FE, case, {"file": str(png), "work_dir": str(self.work)})
+        con = sqlite3.connect(case / "datastore" / "case.db")
+        try:
+            tasks = con.execute("SELECT title FROM actions WHERE loaded_from='ai-queue' AND ref LIKE 'ID-%'").fetchall()
+            self.assertEqual(len(tasks), 1); self.assertIn("Pat A. Example", tasks[0][0])
+        finally:
+            con.close()
+        c = store.connect(case / "datastore" / "case.db"); c.execute("DELETE FROM actions WHERE loaded_from='ai-queue'"); c.commit(); c.close()
+        (self.work / "linkedin_profile.json").unlink(); self.run_step(GROUPED)
+        runner.run(FE, case, {"file": str(png), "work_dir": str(self.work)})                  # now "Pat Example" exists exactly: nothing to ask
+        con = sqlite3.connect(case / "datastore" / "case.db")
+        try:
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM actions WHERE loaded_from='ai-queue'").fetchone()[0], 0)
+        finally:
+            con.close()
+
     def test_evidence_text_flags_the_headline_conflict(self):
         case = self.tmp / "case"; shutil.copytree(ROOT / "examples" / "sample-case", case); ingest.build(case, case / "datastore" / "case.db")
         self.run_step(GROUPED)
@@ -145,7 +168,7 @@ class Step(unittest.TestCase):
         out = runner.run(FE, case, {"file": str(png), "work_dir": str(self.work)})
         md = next((Path(out["folder"])).glob("content.md")).read_text()
         self.assertIn("Profile warning", md)
-        self.assertIn("Matched to a person by name only", md)
+        self.assertIn("close but not exact name match", md); self.assertNotIn("Pay records", md)      # a profile is not a pay list
 
 if __name__ == "__main__":
     unittest.main()

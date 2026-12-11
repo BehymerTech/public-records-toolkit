@@ -62,6 +62,29 @@ class Employment(unittest.TestCase):
         self.assertEqual(self.con.execute("SELECT COUNT(*) FROM links WHERE a_entity_id=? AND b_entity_id=?", (self.new, org)).fetchone()[0], 1)
         self.assertTrue(any("Dee Member" in s for s in rep["skipped"]))
 
+    def test_self_reported_jobs_make_links_marked_self_reported_until_a_record_agrees(self):
+        rules = employment.validate({"employers": [{"entity": "Example City Schools", "current_within_days": 540, "signals": [
+            {"field": "pay_event"}, {"field": "employment", "matches": "Example City", "span": True, "self_reported": True}]}]})
+        a, b, c = (store.person(self.con, n)[0] for n in ("Ann Resume", "Bob Resume", "Cy Resume"))
+        store.add_fact(self.con, a, "employment", "Teacher, Example City Schools (Jan 2020 \u2013 present)", date="2020-01-01", loaded_from="t")        # only a profile says so
+        store.add_fact(self.con, b, "employment", "Aide, Example City Schools (Jan 2015 \u2013 Jun 2018)", date="2015-01-01", loaded_from="t")          # ended long ago
+        store.add_fact(self.con, c, "employment", "Clerk, Example City Schools (Feb 2019 \u2013 present)", date="2019-02-01", loaded_from="t")
+        store.add_fact(self.con, c, "pay_event", "$ 9", date="2026-10-01", loaded_from="t")                                                        # and a pay record agrees
+        employment.apply(self.con, rules, TODAY)
+        got = {r[0]: r[1:] for r in self.con.execute("SELECT a_entity_id, kind, status, basis FROM links WHERE note=?", (employment.AUTO,))}
+        self.assertEqual(got[a][:2], ("employed by", "self_reported")); self.assertIn("self-reported only", got[a][2])
+        self.assertEqual(got[b][:2], ("formerly employed by", "self_reported"))
+        self.assertEqual(got[c][:2], ("employed by", "confirmed")); self.assertNotIn("self-reported only", got[c][2])
+        store.add_fact(self.con, a, "pay_event", "$ 9", date="2026-11-01", loaded_from="t"); employment.apply(self.con, rules, TODAY)           # a record arrives later
+        self.assertEqual(self.con.execute("SELECT status FROM links WHERE a_entity_id=? AND note=?", (a, employment.AUTO)).fetchone()[0], "confirmed")
+
+    def test_span_end_dates(self):
+        d = datetime.date
+        self.assertEqual(employment._span_end("X (Feb 2017 \u2013 Oct 2024)", TODAY), d(2024, 10, 31))
+        self.assertEqual(employment._span_end("X (Jan 2020 \u2013 Dec 2021)", TODAY), d(2021, 12, 31))
+        self.assertEqual(employment._span_end("X (Jul 2026 \u2013 present)", TODAY), TODAY)
+        self.assertIsNone(employment._span_end("no dates here", TODAY))
+
     def test_bad_rules_are_reported_not_raised(self):
         (self.tmp / "config" / "employers.yaml").write_text("employers:\n  - entity: X\n")
         self.assertIn("signal", employment.refresh(self.con, self.tmp)["problem"])

@@ -121,9 +121,12 @@ def _run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None,
     ingest.ingest_evidence(con, case_dir, only={ev_id})
     loaded_from = f"connector:{spec['id']}"
     n = 0
+    new_people = []
     for f in doc.get("facts") or []:
         if f["entity_type"] == "Person":
             eid, basis = store.person(con, f["name"], f.get("state_id", ""), ev_id, "", loaded_from)
+            if basis == "name-only-new" and eid not in new_people:
+                new_people.append(eid)
         else:
             m = f.get("match") or {}                       # an identifier the entity already carries (an entity number) beats its name
             found = con.execute("SELECT e.id FROM entities e JOIN facts x ON x.entity_id=e.id WHERE e.type=? AND x.field=? AND x.value=? LIMIT 2", (f["entity_type"], m.get("field"), m.get("value"))).fetchall() if m else []
@@ -135,6 +138,12 @@ def _run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None,
                        url=doc["evidence"].get("source_location", ""), tier=doc["evidence"].get("tier") or spec["tier"],
                        record_ref=f.get("record_ref", ""), match_basis=basis, loaded_from=loaded_from)
         n += 1
+    try:                                                           # a name that matched nobody exactly but is close to someone: one identity-check task (never a merge)
+        from datastore import aiqueue
+        for eid in new_people:
+            aiqueue.confirm_identity(con, eid, ev_id)
+    except Exception:
+        pass
     notes = 0
     board_id = None
     if doc.get("board"):                                           # the board these notes belong to, created and tied to its parent when new

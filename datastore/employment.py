@@ -8,9 +8,13 @@
             signals:                              # what counts as evidence that a person works for it
               - {field: pay_event}                                   # a pay record (its date)
               - {field: assignment, matches: 'Example City', date_from_text: '\\((\\d{4})\\)'}   # a state assignment; the year in the text
+              - {field: employment, matches: 'Example City', span: true, self_reported: true}     # a job a person listed for themselves (LinkedIn, a resume)
         boards:
           - entity: Example School Board          # a board entity; members are the names on its recorded roll calls
             current_within_days: 400
+
+A signal with `span: true` reads the date from a value that ends "(Jul 2026 – present)" or "(Feb 2017 – Oct 2024)": the end month, or today for "present". A signal with
+`self_reported: true` is what a person said about themselves: the link is marked self_reported unless a signal that is not self-reported agrees (current or former).
 
 For each person with a signal this writes one link: `employed by` (latest evidence within the window) or `formerly employed by` (older), from the
 person to the organization; for boards `board member of` or `former board member of`. The basis states the latest evidence ("no record since" is
@@ -57,7 +61,7 @@ def validate(d):
                         re.compile(str(s[k]))
                     except re.error as x:
                         raise RuleError(f"{e['entity']}: bad pattern in {k}: {x}")
-            sigs.append({k: s[k] for k in ("field", "matches", "date_from_text") if k in s})
+            sigs.append({**{k: s[k] for k in ("field", "matches", "date_from_text") if k in s}, **{k: bool(s[k]) for k in ("span", "self_reported") if k in s}})
         if not sigs:
             raise RuleError(f"{e['entity']}: give at least one signal")
         out["employers"].append({"entity": str(e["entity"]).strip(), "aliases": [str(a).strip() for a in e.get("aliases") or [] if str(a).strip()],
@@ -92,7 +96,23 @@ def _date(value, spec_date, rx):
                 return datetime.date(y, 6, 30)             # a school year written as one year: mid-year is the safest single date
     return None
 
-def _set_link(con, person, org, kind, other, basis, today):
+SPAN = re.compile(r"\((?:[A-Za-z]{3} \d{4}|\d{4}) [\u2013-] (present|([A-Za-z]{3}) (\d{4}))\)\s*$", re.I)
+MONTHS = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1)}
+
+def _span_end(value, today):
+    """The latest date a '... (Feb 2017 \u2013 Oct 2024)' job text supports: the last day of the end month, or today for 'present'."""
+    m = SPAN.search(value or "")
+    if not m:
+        return None
+    if m.group(1).lower() == "present":
+        return today
+    mo = MONTHS.get(m.group(2).lower())
+    if not mo:
+        return None
+    y = int(m.group(3))
+    return (datetime.date(y + (mo == 12), mo % 12 + 1, 1) - datetime.timedelta(days=1))
+
+def _set_link(con, person, org, kind, other, basis, today, status="confirmed"):
     """Make `person -kind-> org` the only auto link between them. Returns 1 when something changed."""
     mine = con.execute("SELECT id, kind, basis FROM links WHERE a_entity_id=? AND b_entity_id=? AND note=?", (person, org, AUTO)).fetchall()
     if con.execute("SELECT 1 FROM links WHERE a_entity_id=? AND b_entity_id=? AND kind IN (?,?) AND note!=?", (person, org, kind, other, AUTO)).fetchone():
@@ -105,11 +125,11 @@ def _set_link(con, person, org, kind, other, basis, today):
         if k != kind:
             con.execute("DELETE FROM links WHERE id=?", (lid,)); changed = 1
     if same:
-        if same[0][2] != basis:
-            con.execute("UPDATE links SET basis=? WHERE id=?", (basis, same[0][0])); changed = 1
+        if same[0][2] != basis or con.execute("SELECT status FROM links WHERE id=?", (same[0][0],)).fetchone()[0] != status:
+            con.execute("UPDATE links SET basis=?, status=? WHERE id=?", (basis, status, same[0][0])); changed = 1
         return changed
     con.execute("INSERT INTO links(id,a_entity_id,b_entity_id,kind,status,basis,note,created) VALUES (?,?,?,?,?,?,?,?)",
-                (store.new_id(), person, org, kind, "confirmed", basis, AUTO, today))
+                (store.new_id(), person, org, kind, status, basis, AUTO, today))
     return 1
 
 def apply(con, rules, today=None):
@@ -121,22 +141,28 @@ def apply(con, rules, today=None):
         org = find_org(con, e["entity"]) or store.named(con, "Business", e["entity"])
         for a in e["aliases"]:
             store.add_alias(con, org, a, source="config", source_ref="employers.yaml")
-        last = {}
+        last, hard = {}, {}
         for s in e["signals"]:
             q, args = "SELECT f.entity_id, f.value, f.date FROM facts f JOIN entities p ON p.id=f.entity_id WHERE p.type='Person' AND f.field=?", [s["field"]]
             if "matches" in s:
                 q += " AND regexp(?, f.value)"; args.append(s["matches"])
             for pid, value, fdate in con.execute(q, args).fetchall():
-                d = _date(value, fdate, s.get("date_from_text"))
+                d = (_span_end(value, today) if s.get("span") else None) or _date(value, fdate, s.get("date_from_text"))
                 if d and (pid not in last or d > last[pid]):
                     last[pid] = d
+                if d and not s.get("self_reported") and (pid not in hard or d > hard[pid]):
+                    hard[pid] = d
         cutoff = today - datetime.timedelta(days=e["days"])
         cur = fmr = changed = 0
         for pid, d in last.items():
-            if d >= cutoff:
-                changed += _set_link(con, pid, org, EMPLOYED, FORMER, f"{e['entity']}: latest record {d.isoformat()} (a {s_names(e)} record, within {e['days']} days)", today.isoformat()); cur += 1
+            now_current = d >= cutoff
+            agreed = pid in hard and ((hard[pid] >= cutoff) == now_current)          # a record that is not self-reported says the same thing
+            st = "confirmed" if agreed else "self_reported"
+            note = "" if agreed else " (self-reported only: LinkedIn or a resume, no pay or state record agrees)"
+            if now_current:
+                changed += _set_link(con, pid, org, EMPLOYED, FORMER, f"{e['entity']}: latest record {d.isoformat()} (a {s_names(e)} record, within {e['days']} days){note}", today.isoformat(), st); cur += 1
             else:
-                changed += _set_link(con, pid, org, FORMER, EMPLOYED, f"{e['entity']}: latest record {d.isoformat()}, none since (older than {e['days']} days; this does not say when or whether they left)", today.isoformat()); fmr += 1
+                changed += _set_link(con, pid, org, FORMER, EMPLOYED, f"{e['entity']}: latest record {d.isoformat()}, none since (older than {e['days']} days; this does not say when or whether they left){note}", today.isoformat(), st); fmr += 1
         for (pid,) in con.execute("SELECT DISTINCT a_entity_id FROM links WHERE b_entity_id=? AND note=? AND kind IN (?,?)", (org, AUTO, EMPLOYED, FORMER)).fetchall():
             if pid not in last:                            # the evidence is gone (a fact was deleted): the derived link goes too
                 con.execute("DELETE FROM links WHERE a_entity_id=? AND b_entity_id=? AND note=?", (pid, org, AUTO)); changed += 1

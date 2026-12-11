@@ -18,7 +18,7 @@ from datastore import aiqueue, store   # noqa: E402
 
 PROMPT = """You are helping check one investigation case. Below are tasks from its Actions list that need analysis, not outreach. For each task, use only the
 facts and history given here (and any files you can read in the case folder: {case}). Write what you found as short markdown: what you checked, what the evidence
-shows (cite EV-NNNN ids as given), what is still unknown, and one suggested next step. Say plainly when the given material is not enough. Do not invent sources.
+shows (cite EV-NNNN ids as given; a task with "evidence" carries that document's text), what is still unknown, and one suggested next step. Say plainly when the given material is not enough. Do not invent sources.
 Everything you write is a suggestion that a person will review; you cannot change records.
 Reply with ONLY this JSON, no other text: {{"results": [{{"id": "<task id>", "result_md": "<markdown>"}}]}}
 
@@ -40,9 +40,9 @@ def parse_results(text, wanted):
 def run(case, limit=5, command=None, timeout=900):
     db = Path(case) / "datastore" / "case.db"
     con = store.connect(db)
-    aiqueue.classify_all(con); con.commit()
+    made = aiqueue.generate(con); aiqueue.classify_all(con); con.commit()
     tasks = aiqueue.claim(con, limit); con.commit()
-    summary = {"claimed": len(tasks), "submitted": 0, "failed": 0}
+    summary = {"generated": made, "claimed": len(tasks), "submitted": 0, "failed": 0}
     if not tasks:
         con.close(); return summary
     cmd = command or os.environ.get("PRT_AI_COMMAND") or "claude -p"
