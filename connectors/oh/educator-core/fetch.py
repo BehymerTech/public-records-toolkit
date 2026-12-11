@@ -2,7 +2,7 @@
 """Ohio educator profile connector. stdin: {"state_id": "..." | "state_ids": "A, B, C", "fixture": "optional/path.json"}; stdout: connector JSON.
 One ID gives one evidence item as before; a list (up to 150) gives one evidence item holding every profile found, so a watch list is one scheduled run.
 Standard library only. Network calls are spaced 1 s apart. SSN and contact details are dropped; only the birth year is kept, for deconfliction."""
-import datetime as dt, json, sys, time, urllib.parse, urllib.request
+import datetime as dt, json, re, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 
 BASE = "https://core.ode.state.oh.us/CORE4/ODE.CORE.Lic.Profile.Public.UI"
@@ -111,11 +111,77 @@ def load(args, sid):
         return clean(json.load(open(fx)))
     return pull(sid)
 
+SUFFIX = {"jr", "sr", "ii", "iii", "iv", "v"}
+
+def split_name(name):
+    """'First Middle Last Jr.' -> (first, middle, last). Generation suffixes are dropped (the state's record does not carry them in the name search)."""
+    toks = [t for t in re.sub(r"[.,]", " ", name).split() if t.lower() not in SUFFIX]
+    if len(toks) < 2:
+        return "", "", ""
+    return toks[0], " ".join(toks[1:-1]), toks[-1]
+
+def search_name(args, name, birth_year=""):
+    """Educators whose public record matches this name (exact first and last name, case aside; birth year when given). Returns (matches, error)."""
+    first, middle, last = split_name(name)
+    if not last:
+        return [], "needs a first and last name"
+    if args.get("fixture"):
+        fx = Path(args["fixture"]) / "search.json"
+        rows = clean(json.load(open(fx)).get("PerList") or []) if fx.exists() else []
+    else:
+        rows = clean(get("API/persons/search", **{k: v for k, v in dict(lastName=last, firstName=first, birthYear=birth_year).items() if v}).get("PerList") or [])
+    rows = [r for r in rows if str(r.get("LastName", "")).lower() == last.lower() and str(r.get("FirstName", "")).lower() == first.lower()]
+    if birth_year:
+        rows = [r for r in rows if not (r.get("BirthYear") or "") or str(r.get("BirthYear")) == str(birth_year)]
+    return rows, ""
+
+def squash(v):
+    return " ".join(str(v if v is not None else "").split())
+
+def incremental(args, today):
+    """The run started from tagged people: look each up (by state ID, or by name when none is recorded) and keep only records not already in the case.
+    `known` maps a state ID or name to the (field, value, note, record_ref) of facts already loaded from this connector."""
+    known = {k: {tuple(squash(x) for x in f) for f in v} for k, v in (args.get("known") or {}).items()}
+    targets, notes = [(s, s) for s in ids_of(args)], []                      # (state id, key into known)
+    for n in args.get("names") or []:
+        nm, by = (n.get("name"), n.get("birth_year", "")) if isinstance(n, dict) else (str(n), "")
+        rows, err = search_name(args, nm, by)
+        if err or not rows:
+            notes.append(f"{nm}: " + (err or "no public educator record with this name")); continue
+        if len(rows) > 1:
+            notes.append(f"{nm}: {len(rows)} educators have this name; add the state ID to the person to look them up"); continue
+        targets.append((rows[0]["StateID"], nm))
+    if len(targets) > MAX_BATCH:
+        raise SystemExit(f"at most {MAX_BATCH} people per run; narrow the tag")
+    parts, fresh = [], 0
+    for sid, key in targets:
+        try:
+            part = build(load(args, sid), today)
+        except (SystemExit, OSError) as e:
+            notes.append(f"{sid}: {e}"); continue
+        have = known.get(key) or known.get(sid) or set()
+        new = [f for f in part["facts"] if tuple(squash(x) for x in (f["field"], f["value"], f["note"], f["record_ref"])) not in have]
+        if new:
+            part["facts"] = new; parts.append(part); fresh += len(new)
+    if not parts:
+        print(json.dumps({"unchanged": f"{len(targets)} looked up; " + ("; ".join(notes) if notes else "no new records")}))
+        return
+    md = [f"# Ohio educator profiles with new records ({len(parts)} of {len(targets)} looked up)", "", f"Source: state educator public profiles. Tier T1. Collected {today}. Only people with records not seen before are listed.", ""]
+    if notes:
+        md += ["Not looked up: " + "; ".join(notes), ""]
+    for p in parts:
+        md += ["---", "", p["evidence"]["content_md"]]
+    print(json.dumps({"evidence": {"title": f"Ohio educator profiles, new records {today} ({len(parts)} people)"[:150], "type": "document", "tier": "T1", "source_location": BASE, "collected": today,
+                                   "content_md": "\n".join(md), "originals": [o for p in parts for o in p["evidence"]["originals"]]},
+                      "facts": [f for p in parts for f in p["facts"]]}))
+
 def main():
     args = json.load(sys.stdin)
+    if args.get("known") is not None or args.get("names"):
+        return incremental(args, dt.date.today().isoformat())
     ids = ids_of(args)
     if not ids:
-        raise SystemExit("give a state_id, or state_ids (a list separated by commas or spaces)")
+        raise SystemExit("give a state_id, state_ids (a list separated by commas or spaces), or tags")
     today = dt.date.today().isoformat()
     if len(ids) == 1:
         print(json.dumps(build(load(args, ids[0]), today)))

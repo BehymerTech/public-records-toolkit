@@ -7,8 +7,11 @@ fetch: python3 fetch.py
 timeout: 1800                 # seconds; a batch of 150 profiles takes about ten minutes
 inputs:
   - {name: state_id, type: string, required: false, note: "one state educator ID"}
-  - {name: state_ids, type: string, required: false, note: "batch: up to 150 IDs separated by commas or spaces (one of state_id / state_ids is required)"}
+  - {name: state_ids, type: string, required: false, note: "batch: up to 150 IDs separated by commas or spaces (one of state_id / state_ids / tags is required)"}
+  - {name: tags, type: string, required: false, note: "tags (ids or names, comma separated), for example OEDW-Watchlist: everyone carrying one is looked up, by the state ID on their record or, when they have none, by name (one exact match only). Only records not already in the case are fetched"}
   - {name: fixture, type: path, required: false, note: "offline JSON in the same shape; used by tests"}
+tag_people: {state_id_input: state_ids, name_input: names}     # the runner turns `tags` into state IDs and names (the connector never sees the case)
+incremental: true                                               # the runner passes the facts already loaded from this connector for those people, so only new records are fetched
 emits:
   evidence:
     type: document
