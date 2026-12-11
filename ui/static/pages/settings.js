@@ -1,9 +1,16 @@
 // Settings: what is running, and a restart button that needs no terminal and no root password.
-import { h } from "/app.js";
+import { h, tabs } from "/app.js";
 
 const fmtUp = (s) => s < 90 ? `${s} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : s < 172800 ? `${(s / 3600).toFixed(1)} hours` : `${Math.round(s / 86400)} days`;
 
-export async function render(root, api) {
+export async function render(root, api, arg = "") {
+  const sub = arg === "activity", body = h("div");
+  root.append(h("h2", {}, "Settings"), tabs("#settings", [["", "Server and tokens"], ["activity", "Activity Log"]], sub ? "activity" : "", "Settings sections"), body);
+  if (sub) { const m = await import("/pages/activity.js"); return m.render(body, api); }
+  return renderMain(body, api);
+}
+
+async function renderMain(root, api) {
   const s = await api.get("/api/settings");
   const row = (k, v) => [h("dt", {}, k), h("dd", {}, v)];
   const msg = h("p", { class: "msg", role: "status" });
@@ -42,8 +49,7 @@ export async function render(root, api) {
         h("div", { class: "small" }, "Used by " + t.used_by.join(", ") + ". ", t.help_url ? h("a", { href: t.help_url, target: "_blank", rel: "noopener noreferrer" }, "Get a token") : ""),
         h("div", {}, input, " ", save, " ", clr, " ", note));
     }) : [h("p", { class: "small" }, "No installed connector needs a token.")]));
-  root.append(h("h2", {}, "Settings"),
-    h("div", { class: "card" }, h("h2", {}, "Server"),
+  root.append(    h("div", { class: "card" }, h("h2", {}, "Server"),
       h("dl", { class: "kv" }, ...row("Version", `${s.commit || "unknown"}${s.branch ? " on " + s.branch : ""}${s.last_commit ? " (" + s.last_commit + ")" : ""}`),
         ...row("Source code", s.repo_url ? h("a", { href: s.repo_url, target: "_blank", rel: "noopener noreferrer" }, s.repo_url) : "not a git checkout"),
         ...row("Running for", fmtUp(s.uptime_seconds) + ` (since ${s.started})`), ...row("Started by", s.managed_by), ...row("Python", s.python),
@@ -55,6 +61,6 @@ export async function render(root, api) {
       s.restart_enabled ? "" : h("p", { class: "notice" }, "Restart is turned off on this server (PRT_ALLOW_RESTART=0)."),
       restart, confirm, msg),
     h("div", { class: "card gap" }, h("h2", {}, "Other settings"),
-      h("ul", { class: "runs" }, h("li", {}, "Theme: the picker in the page header."), h("li", {}, h("a", { href: "#connectors" }, "Connector schedules"), ": set on each saved connector."),
+      h("ul", { class: "runs" }, h("li", {}, "Theme: the picker in the page header."), h("li", {}, h("a", { href: "#workflows/connectors" }, "Connector schedules"), ": set on each saved connector."),
         h("li", {}, "Server options (port, allowed host names, scheduler on or off) are set when it starts: see Run at boot in the ", h("a", { href: "#help" }, "README"), "."))));
 }

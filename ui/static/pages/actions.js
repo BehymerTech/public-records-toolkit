@@ -24,7 +24,7 @@ export async function render(root, api, arg = "") {
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { f.q = search.value.trim(); load(); }, 250); });
 
   root.append(
-    h("h2", {}, "Actions"), summary,
+    h("h2", {}, "Triage"), summary,
     h("div", { class: "filters" },
       h("div", {}, h("label", { for: "f-status" }, "Status"), status),
       h("div", {}, h("label", { for: "f-kind" }, "Kind"), kind),
@@ -171,7 +171,7 @@ async function detail(root, api, id) {
   const sel = h("select", { id: "d-status" }, STATUSES.map((s) => h("option", { value: s, selected: s === a.status }, s)));
   sel.addEventListener("change", async () => { try { await api.put(`/api/actions/${id}/status`, { status: sel.value }); say("Status confirmed."); } catch (e) { say(e.message, false); } });
 
-  root.replaceChildren(h("a", { class: "back", href: "#actions" }, "← Actions"), h("h2", {}, `${a.ref}: ${a.title}`),
+  root.replaceChildren(h("a", { class: "back", href: "#actions" }, "← Triage"), h("h2", {}, `${a.ref}: ${a.title}`),
     h("dl", { class: "kv" }, h("dt", {}, "Kind"), h("dd", {}, KINDS[a.kind] || a.kind), h("dt", {}, "To"), h("dd", {}, a.to_name || ""), h("dt", {}, "Sent"), h("dd", {}, (a.sent_date || "") + (a.age_days != null ? ` (${a.age_days} days ago)` : "")),
       h("dt", {}, "Status"), h("dd", {}, sel, " ", h("span", { class: "guess" }, a.status_basis === "manual" ? "confirmed" : "guessed from wording"), a.status_text ? h("div", { class: "small" }, a.status_text) : ""),
       h("dt", {}, "Phase"), h("dd", {}, a.phase, a.attention.map((r) => h("span", { class: "badge new" }, r))),

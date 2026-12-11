@@ -5,16 +5,23 @@
   "module": "/pages/dashboard.js"
  },
  {
+  "id": "actions",
+  "title": "Triage",
+  "module": "/pages/actions.js",
+  "description": "The work queue: records requests, outreach, drafts, follow-ups and AI suggestions to review; confirm statuses.",
+  "icon": "triage"
+ },
+ {
   "id": "search",
   "title": "Search",
   "module": "/pages/search.js",
   "description": "Full-text search across the evidence, with highlighted passages."
  },
  {
-  "id": "entities",
-  "title": "Entities",
-  "module": "/pages/entities.js",
-  "description": "People, businesses and addresses (entities) with every fact and its source."
+  "id": "workflows",
+  "title": "Workflows",
+  "module": "/pages/workflows.js",
+  "description": "Collect: the dropbox, the workflows that file what you drop, and the connectors that fetch records (a sub-page)."
  },
  {
   "id": "evidence",
@@ -23,16 +30,22 @@
   "description": "Evidence items: search, read the text, open the originals, see what cites them."
  },
  {
-  "id": "findings",
-  "title": "Findings",
-  "module": "/pages/findings.js",
-  "description": "Findings about people and organizations, and the claims the work rests on."
- },
- {
   "id": "documents",
   "title": "Documents",
   "module": "/pages/documents.js",
   "description": "The case's own reports, profiles and visualizations."
+ },
+ {
+  "id": "entities",
+  "title": "Entities",
+  "module": "/pages/entities.js",
+  "description": "People, businesses and addresses (entities) with every fact and its source."
+ },
+ {
+  "id": "findings",
+  "title": "Findings",
+  "module": "/pages/findings.js",
+  "description": "Findings about people and organizations, and the claims the work rests on."
  },
  {
   "id": "timeline",
@@ -47,40 +60,16 @@
   "description": "A graph of how people, organizations and records connect."
  },
  {
-  "id": "tables",
-  "title": "Tables",
-  "module": "/pages/tables.js",
-  "description": "CSV files from the case loaded as searchable, sortable tables."
- },
- {
-  "id": "actions",
-  "title": "Actions",
-  "module": "/pages/actions.js",
-  "description": "Records requests, outreach, drafts and follow-ups; confirm statuses."
- },
- {
   "id": "boards",
   "title": "Boards",
   "module": "/pages/boards.js",
   "description": "Governing bodies: who votes with whom (heat map, trends, member profiles, motions) and the board notes behind them."
  },
  {
-  "id": "connectors",
-  "title": "Connectors",
-  "module": "/pages/connectors.js",
-  "description": "Configure and run data collectors."
- },
- {
-  "id": "activity",
-  "title": "Activity",
-  "module": "/pages/activity.js",
-  "description": "A log of which connectors ran and what the workflows processed."
- },
- {
-  "id": "workflows",
-  "title": "Workflows",
-  "module": "/pages/workflows.js",
-  "description": "The dropbox and a picture of every workflow: what feeds the case, and where each file or source is in the process."
+  "id": "tables",
+  "title": "Tables",
+  "module": "/pages/tables.js",
+  "description": "CSV files from the case loaded as searchable, sortable tables."
  },
  {
   "id": "share",
@@ -98,7 +87,7 @@
   "id": "settings",
   "title": "Settings",
   "module": "/pages/settings.js",
-  "description": "What is running, and restart the server."
+  "description": "What is running, API tokens, restart the server, and the Activity Log (a sub-page)."
  },
  {
   "id": "view",

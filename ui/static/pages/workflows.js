@@ -1,7 +1,7 @@
 // Workflows: the dropbox (drop a PDF or scan; it is read, OCR'd where needed, and filed as evidence automatically) and a generated picture of
 // every workflow in the case. The pictures come from /api/workflows, built from the saved connector configs, the pipeline definitions and the
 // run history, so nothing here is drawn by hand: a new config or pipeline appears on its own.
-import { h, evLinks } from "/app.js";
+import { h, evLinks, tabs } from "/app.js";
 import { icon } from "/icons.js";
 
 const STEP_ICON = { source: "search", manual: "person", dropbox: "dropbox", connector: "connectors", transform: "documents", evidence: "evidence", records: "entities", tags: "tag", backups: "folder" };
@@ -66,7 +66,15 @@ async function workflowEditor(api, saved) {
   return h("div", {}, box, msg);
 }
 
-export async function render(root, api) {
+export async function render(root, api, arg = "") {
+  const sub = arg === "connectors" || arg.startsWith("connectors/");
+  const body = h("div");
+  root.append(h("h2", {}, "Workflows"), tabs("#workflows", [["", "Dropbox and workflows"], ["connectors", "Connectors"]], sub ? "connectors" : "", "Workflows sections"), body);
+  if (sub) { const m = await import("/pages/connectors.js"); return m.render(body, api, arg.slice("connectors/".length)); }
+  return renderMain(body, api);
+}
+
+async function renderMain(root, api) {
   const msg = h("p", { class: "msg", role: "status" });
   const flowsBox = h("div"), boxArea = h("div"), history = h("div");
   let timer;
@@ -138,8 +146,7 @@ export async function render(root, api) {
     else if (root.isConnected) timer = setTimeout(refresh, 30000);
   }
 
-  root.append(h("h2", {}, "Workflows"),
-    h("p", { class: "small" }, "Drop a file and it is read (the text layer first, OCR for scanned pages), kept byte for byte as evidence with its text, and filed. The same steps are connectors, so you can see and change them like any other. Files you add are processed straight away, and the dropbox is also checked every few minutes."),
+  root.append(    h("p", { class: "small" }, "Drop a file and it is read (the text layer first, OCR for scanned pages), kept byte for byte as evidence with its text, and filed. The same steps are connectors, so you can see and change them like any other. Files you add are processed straight away, and the dropbox is also checked every few minutes."),
     h("h3", {}, "Dropbox"), drop, h("div", {}, runBtn), msg, boxArea, history,
     h("details", { class: "gap" }, h("summary", {}, "Create or edit a workflow"), h("p", { class: "small" }, "A workflow decides which dropped files it takes and which connectors read and file them. Changes apply to the next file."), await workflowEditor(api, () => refresh())),
     h("h3", { class: "gap" }, "Workflow pictures"), h("p", { class: "small" }, "Generated from your saved connector configs and pipelines and their run history."), flowsBox);
