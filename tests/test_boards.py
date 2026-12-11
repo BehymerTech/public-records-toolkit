@@ -45,6 +45,7 @@ class Analytics(unittest.TestCase):
         tags.create_manual(self.con, "deceased", "Deceased"); tags.add_manual(self.con, di, "deceased", "obituary")
         D = boardvotes.load(self.con, self.bid)
         self.assertNotIn("Di Dunn", D["sitting"])
+        self.assertNotIn("Di Dunn", [m["name"] for m in boardvotes.meta(D)["members"]])
         self.assertEqual(D["members"]["Di Dunn"]["cast"], self.D["members"]["Di Dunn"]["cast"])
 
     def test_matrix_and_pair_votes(self):
