@@ -187,6 +187,17 @@ CREATE TABLE IF NOT EXISTS claims (
 );
 CREATE INDEX IF NOT EXISTS idx_claims_status ON claims(status);
 
+-- Finding lifecycle: every status change made from the Findings page (one row per finding per change). A status set by hand is kept when the source file is reloaded.
+CREATE TABLE IF NOT EXISTS finding_history (
+  id          TEXT PRIMARY KEY,
+  finding_id  TEXT NOT NULL,
+  changed_at  TEXT NOT NULL,
+  old_status  TEXT NOT NULL DEFAULT '',
+  new_status  TEXT NOT NULL DEFAULT '',
+  how         TEXT NOT NULL DEFAULT ''                  -- ui | bulk
+);
+CREATE INDEX IF NOT EXISTS idx_finding_history ON finding_history(finding_id, changed_at);
+
 -- Which findings a claim rests on (many to many). Both sides keep their ids across reloads, so the link survives.
 CREATE TABLE IF NOT EXISTS claim_findings (
   claim_id   TEXT NOT NULL REFERENCES claims(id) ON DELETE CASCADE,

@@ -41,6 +41,28 @@ export async function render(root, api, arg = "") {
 async function findings(root, api) {
   const f = { q: "", category: "", status: "", hide_cleared: localStorage.getItem("prt-hide-cleared") === "0" ? "" : "1", offset: 0, sort: "", dir: "" };
   const summary = h("p", { class: "small", role: "status" }), body = h("tbody"), pg = h("div", { class: "pager" });
+  const picked = new Set();                                     // finding ids ticked for a group change; kept while you page and filter
+  let statuses = [], shown = [];
+  const selAll = h("input", { type: "checkbox", "aria-label": "Select every finding on this page" });
+  const bulkMsg = h("span", { class: "small", role: "status" }), bulkSel = h("select", { id: "b-status", "aria-label": "New status for the selected findings" });
+  const bulkGo = h("button", { class: "primary", type: "button" }, "Apply");
+  const bulkClear = h("button", { class: "secondary", type: "button" }, "Clear selection");
+  const bulk = h("div", { class: "filters", hidden: true }, h("strong", {}, ""), h("div", {}, h("label", { for: "b-status" }, "Set status to"), bulkSel), bulkGo, bulkClear, bulkMsg);
+  const paintBulk = () => {
+    bulk.hidden = picked.size === 0; bulk.firstChild.textContent = `${picked.size} selected`;
+    selAll.checked = shown.length > 0 && shown.every((r) => picked.has(r.id)); selAll.indeterminate = !selAll.checked && shown.some((r) => picked.has(r.id));
+    bulkGo.textContent = `Apply to ${picked.size}`;
+  };
+  selAll.addEventListener("change", () => { shown.forEach((r) => (selAll.checked ? picked.add(r.id) : picked.delete(r.id))); body.querySelectorAll("input.pick").forEach((b) => { b.checked = selAll.checked; }); paintBulk(); });
+  bulkClear.addEventListener("click", () => { picked.clear(); body.querySelectorAll("input.pick").forEach((b) => { b.checked = false; }); paintBulk(); });
+  bulkGo.addEventListener("click", async () => {
+    if (!picked.size || !bulkSel.value) return;
+    try {
+      const r = await api.post("/api/findings/status", { ids: [...picked], status: bulkSel.value });
+      bulkMsg.textContent = `${r.changed} changed to ${bulkSel.value}` + (r.unchanged ? `, ${r.unchanged} already were` : "") + (r.missing.length ? `, ${r.missing.length} not found` : "") + ".";
+      picked.clear(); load();
+    } catch (e) { bulkMsg.textContent = "could not save: " + e.message; }
+  });
   const hide = h("input", { id: "f-hide", type: "checkbox", checked: f.hide_cleared === "1" });
   hide.addEventListener("change", () => { f.hide_cleared = hide.checked ? "1" : ""; localStorage.setItem("prt-hide-cleared", hide.checked ? "1" : "0"); go(); });
   const cat = h("select", { id: "f-cat" }, [h("option", { value: "" }, "Any")]), st = h("select", { id: "f-st" }, [h("option", { value: "" }, "Any")]);
@@ -51,22 +73,32 @@ async function findings(root, api) {
   st.addEventListener("change", () => { f.status = st.value; go(); });
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { f.q = search.value.trim(); go(); }, 250); });
   root.append(summary, h("div", { class: "filters" }, h("div", {}, h("label", { for: "f-cat" }, "Category"), cat), h("div", {}, h("label", { for: "f-st" }, "Status"), st), h("div", {}, h("label", { for: "f-q" }, "Search"), search), h("label", { class: "check", for: "f-hide" }, hide, "hide cleared")),
-    h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "Who", key: "name" }, { label: "Category", key: "category" }, { label: "Status", key: "status" }, { label: "Role", key: "role" }, { label: "Issue", key: "issue" }, { label: "Evidence", key: "evidence" }, { label: "Date", key: "updated" }], f, load), body)), pg);
+    bulk, h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: selAll }, { label: "Who", key: "name" }, { label: "Category", key: "category" }, { label: "Status", key: "status" }, { label: "Role", key: "role" }, { label: "Issue", key: "issue" }, { label: "Evidence", key: "evidence" }, { label: "Date", key: "updated" }], f, load), body)), pg);
   async function load() {
     const d = await api.get("/api/findings" + qs({ ...f, limit: PAGE }));
-    if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 7, class: "empty" }, "No datastore in this case yet."))); return; }
+    if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 8, class: "empty" }, "No datastore in this case yet."))); return; }
     if (!facets) {
       cat.append(...Object.entries(d.facets.category).map(([k, n]) => h("option", { value: k }, `${k || "(none)"} (${n})`)));
       st.append(...Object.entries(d.facets.status).map(([k, n]) => h("option", { value: k }, `${k || "(none)"} (${n})`)));
       facets = true;
     }
+    statuses = d.statuses; shown = d.rows;
+    bulkSel.replaceChildren(...statuses.map((k) => h("option", { value: k }, k)));
     summary.textContent = `${d.total.toLocaleString()} findings` + (f.hide_cleared === "1" && d.cleared_count ? ` (${d.cleared_count.toLocaleString()} cleared hidden)` : "") + ".";
     body.replaceChildren(...(d.rows.length ? d.rows.map((r) => {
       const more = h("details", {}, h("summary", {}, "detail"), h("p", { class: "small" }, r.detail || "(none)"), r.notified ? h("p", { class: "small" }, "Told: " + r.notified) : "");
       more.append(commentsToggle(api, "finding", r.id));
-      return h("tr", {}, h("td", {}, r.entity_id ? h("a", { href: "#entities/" + r.entity_id }, r.name) : ""), h("td", {}, h("span", { class: "badge pending" }, r.category || "")), h("td", {}, r.status),
+      const box = h("input", { type: "checkbox", class: "pick", "aria-label": "Select " + (r.name || "finding") + ": " + r.issue, checked: picked.has(r.id) });
+      box.addEventListener("change", () => { box.checked ? picked.add(r.id) : picked.delete(r.id); paintBulk(); });
+      const st1 = h("select", { "aria-label": "Status of " + (r.name || "finding") + ": " + r.issue }, [...new Set([r.status, ...statuses])].filter((v) => v !== "").map((v) => h("option", { value: v, selected: v === r.status }, v)));
+      const note = h("div", { class: "small", role: "status" });
+      st1.addEventListener("change", async () => { try { await api.put(`/api/findings/${r.id}/status`, { status: st1.value }); r.status = st1.value; note.textContent = "saved"; if (f.hide_cleared === "1") load(); } catch (e) { note.textContent = "could not save: " + e.message; } });
+      const hist = h("details", {}, h("summary", {}, "status history"), h("ul", { class: "runs" }));
+      hist.addEventListener("toggle", async () => { if (!hist.open) return; const d2 = await api.get(`/api/findings/${r.id}/history`); hist.lastChild.replaceChildren(...(d2.rows.length ? d2.rows.map((x) => h("li", {}, `${x.changed_at.replace("T", " ")}: ${x.old_status || "(none)"} \u2192 ${x.new_status}`)) : [h("li", { class: "small" }, "No changes made here yet.")])); });
+      return h("tr", {}, h("td", {}, box), h("td", {}, r.entity_id ? h("a", { href: "#entities/" + r.entity_id }, r.name) : ""), h("td", {}, h("span", { class: "badge pending" }, r.category || "")), h("td", {}, st1, note, hist),
         h("td", { class: "cell-title" }, r.role), h("td", { class: "cell-title" }, r.issue, r.claims.length ? h("div", { class: "small" }, h("a", { href: "#findings/claims" }, "Claims resting on this: " + r.claims.join(", "))) : "", more), h("td", {}, evLinks(r.source_evidence)), h("td", { class: "small" }, r.updated || ""));
-    }) : [h("tr", {}, h("td", { colspan: 7, class: "empty" }, "No findings match."))]));
+    }) : [h("tr", {}, h("td", { colspan: 8, class: "empty" }, "No findings match."))]));
+    paintBulk();
     pager(pg, f, d.total, PAGE, load);
   }
   await load();

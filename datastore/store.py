@@ -63,6 +63,9 @@ def _migrate(con):
                    ("ai_result", "TEXT NOT NULL DEFAULT ''"), ("ai_at", "TEXT"), ("review_state", "TEXT NOT NULL DEFAULT ''")):
         if acols and c not in acols:
             con.execute(f"ALTER TABLE actions ADD COLUMN {c} {ddl}")
+    fcols = {r[1] for r in con.execute("PRAGMA table_info(findings)")}
+    if fcols and "status_manual" not in fcols:
+        con.execute("ALTER TABLE findings ADD COLUMN status_manual INTEGER NOT NULL DEFAULT 0")     # 1 = a person set the status; a reload of the source file keeps it
     bcols = {r[1] for r in con.execute("PRAGMA table_info(board_notes)")}
     for c, ddl in (("board_id", "TEXT REFERENCES entities(id)"), ("event_kind", "TEXT NOT NULL DEFAULT ''")):
         if bcols and c not in bcols:

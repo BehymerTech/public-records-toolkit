@@ -1,6 +1,6 @@
 """API for the Findings page: findings about people and organizations, and the claims the work relies on."""
 import re
-from datastore import store
+from datastore import findings as findings_mod, store
 from . import _db
 
 CLEARED = "(f.category IN ('cleared','not-needed') OR f.status='cleared')"      # same meaning as the Cleared tag rule
@@ -41,7 +41,43 @@ def register(routes, ctx):
                 r["claims"] = refs.get(r["id"], [])
             facets = {k: dict(con.execute(f"SELECT {k}, COUNT(*) FROM findings GROUP BY {k} ORDER BY 2 DESC").fetchall()) for k in ("category", "status")}
             cleared = con.execute(f"SELECT COUNT(*) FROM findings f WHERE {CLEARED}").fetchone()[0]
-            return 200, {"datastore": True, "rows": rows, "total": total, "limit": limit, "offset": offset, "facets": facets, "cleared_count": cleared}
+            known = [k for k in facets["status"] if k]
+            return 200, {"datastore": True, "rows": rows, "total": total, "limit": limit, "offset": offset, "facets": facets, "cleared_count": cleared,
+                         "statuses": list(findings_mod.STANDARD) + [k for k in known if k not in findings_mod.STANDARD]}
+        finally:
+            con.close()
+
+    def _change(ctx, ids, status, how):
+        con = _db.rw(ctx)
+        try:
+            res = findings_mod.set_status(con, ids, status, how)
+            con.commit()
+            return res
+        finally:
+            con.close()
+
+    def set_one(ctx, m, body, q=None):
+        try:
+            res = _change(ctx, [m.group(1)], (body or {}).get("status"), "ui")
+        except ValueError as e:
+            return 400, {"error": str(e)}
+        return (404, {"error": "no such finding"}) if res["missing"] else (200, {"id": m.group(1), "status": body["status"].strip(), **res})
+
+    def set_many(ctx, m, body, q=None):
+        ids = (body or {}).get("ids")
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+            return 400, {"error": "send ids: a list of finding ids"}
+        try:
+            return 200, _change(ctx, ids, (body or {}).get("status"), "bulk")
+        except ValueError as e:
+            return 400, {"error": str(e)}
+
+    def history(ctx, m, body, q=None):
+        con = _db.ro(ctx)
+        if con is None:
+            return 404, {"error": "no datastore"}
+        try:
+            return 200, {"rows": findings_mod.history(con, m.group(1))}
         finally:
             con.close()
 
@@ -167,6 +203,9 @@ def register(routes, ctx):
     if _db.path(ctx).exists():
         store.connect(_db.path(ctx)).close()
     routes.add("GET", r"/api/findings", findings)
+    routes.add("PUT", r"/api/findings/([0-9a-f-]{36})/status", set_one)
+    routes.add("POST", r"/api/findings/status", set_many)
+    routes.add("GET", r"/api/findings/([0-9a-f-]{36})/history", history)
     routes.add("GET", r"/api/claims", claims)
     routes.add("POST", r"/api/claims", add_claim)
     routes.add("PUT", r"/api/claims/([0-9a-f-]{36})", edit_claim)
