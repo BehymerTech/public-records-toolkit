@@ -27,7 +27,7 @@ export async function render(root, api) {
         h("a", { class: "tile", href: "#entities/ambiguous" }, h("div", { class: "label" }, icon("group", 16), " Ambiguous-name buckets"), h("div", { class: "stat" }, n(d.ambiguous_buckets)),
           h("div", { class: "sub" }, "Same-name entities never merged by guess; needs review")),
         h("div", { class: "tile" }, h("div", { class: "label" }, icon("doc", 16), " Facts"), h("div", { class: "stat" }, n(d.facts)), h("div", { class: "sub" }, "each with its source evidence")),
-        h("div", { class: "tile" }, h("div", { class: "label" }, icon("actions", 16), " Actions"),
+        h("div", { class: "tile" }, h("div", { class: "label" }, icon("triage", 16), " Triage"),
           h("div", { class: "stat" }, n(Object.values(d.actions).reduce((a, b) => a + b, 0))),
           h("div", { class: "chips" }, ["new", "pending", "complete"].map((s) => chip(`${n(d.actions[s])} ${s}`, "#actions/" + s))),
           d.actions_attention ? h("div", { class: "sub" }, h("a", { class: "warnflag", href: "#actions/attention" }, `${n(d.actions_attention)} need attention (overdue, a reply is owed, or no activity)`)) : "",

@@ -98,6 +98,11 @@ export function commentsToggle(api, type, id) {
   return d;
 }
 
+// Sub-page tabs under a page: items are [segment, label]; "" is the page itself.
+export function tabs(base, items, cur, label = "Sections") {
+  return h("nav", { class: "tabs", "aria-label": label }, items.map(([k, t]) => h("a", { href: base + (k ? "/" + k : ""), "aria-current": k === cur ? "page" : false }, t)));
+}
+
 export const api = {
   async get(path) { return parse(await fetch(path)); },
   async post(path, body) {
@@ -126,11 +131,13 @@ async function main() {
   const nav = document.getElementById("nav");
   const root = document.getElementById("page");
   async function show() {
-    const [id0, arg] = (location.hash.slice(1) || pages[0].id).split("/");
+    const [id0, ...restSeg] = (location.hash.slice(1) || pages[0].id).split("/"), arg = restSeg.join("/");
+    if (id0 === "connectors") { location.replace("#workflows/connectors" + (arg ? "/" + arg : "")); return; }     // Connectors is a sub-page of Workflows
+    if (id0 === "activity") { location.replace("#settings/activity"); return; }                                    // Activity is the Activity Log under Settings
     if (id0 === "board-notes") { location.replace("#boards/notes"); return; }                // Board notes now lives under Boards
     const id = id0 === "people" ? "entities" : id0;                                 // the page was called People; old links still work
     const page = pages.find((p) => p.id === id) || pages[0];
-    nav.replaceChildren(...pages.filter((p) => p.nav !== false).map((p) => h("a", { href: "#" + p.id, "aria-current": p.id === page.id ? "page" : false, title: p.title }, icon(p.id, 16), h("span", { class: "navlabel" }, p.title))));
+    nav.replaceChildren(...pages.filter((p) => p.nav !== false).map((p) => h("a", { href: "#" + p.id, "aria-current": p.id === page.id ? "page" : false, title: p.title }, icon(p.icon || p.id, 16), h("span", { class: "navlabel" }, p.title))));
     root.replaceChildren(h("p", { class: "small" }, "Loading…"));
     try {
       const mod = await import(page.module);

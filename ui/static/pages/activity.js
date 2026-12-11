@@ -6,7 +6,7 @@ export async function render(root, api) {
     [["", "Any"], ["done", "done"], ["error", "error"], ["failed", "failed"]].map(([v, t]) => h("option", { value: v }, t)));
   const search = h("input", { id: "a-q", type: "search", size: 36, placeholder: "connector, file name or EV id", autocomplete: "off" });
   const summary = h("p", { class: "small", role: "status" }), body = h("tbody", {});
-  root.append(h("h2", {}, "Activity"), h("p", { class: "small" }, "Connector runs (from the page, the schedule and the command line) and every file the dropbox workflows took in, newest first. Times are UTC; a row with only a date comes from an evidence item's collected date."),
+  root.append(h("h3", {}, "Activity Log"), h("p", { class: "small" }, "Connector runs (from the page, the schedule and the command line) and every file the dropbox workflows took in, newest first. Times are UTC; a row with only a date comes from an evidence item's collected date."),
     h("div", { class: "filters" }, h("div", {}, h("label", { for: "a-kind" }, "Kind"), kind), h("div", {}, h("label", { for: "a-status" }, "Outcome"), status), h("div", {}, h("label", { for: "a-q" }, "Search"), search)), summary,
     h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["When", "Kind", "What", "Outcome", "Evidence", "Detail"].map((x) => h("th", {}, x)))), body)));
   let timer, first = true;
