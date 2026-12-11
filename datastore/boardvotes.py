@@ -87,18 +87,18 @@ def load(con, board_id):
     if linked:
         sitting = {m for m in members if any(i in linked for i in _store.persons_named(con, m))}
     gone = _deceased(con)
-    if gone:                                                   # a member who has died is not sitting; the votes already cast stay on the record
-        sitting = {m for m in sitting if not any(i in gone for i in _store.persons_named(con, m))}
+    deceased = {m for m in members if gone and any(i in gone for i in _store.persons_named(con, m))} if gone else set()
+    sitting -= deceased                                        # a member who has died is left out of the page; the vote totals and history keep their ballots
     events = [{"id": r[0], "date": r[1], "kind": r[2] or "board", "label": r[3], "detail": r[4], "src": r[5]} for r in
               con.execute("SELECT id, meeting_date, event_kind, title, body_md, source_url FROM board_notes WHERE board_id=? AND kind='event' ORDER BY meeting_date", (board_id,))]
     bands = [{"label": r[0], "role": r[1], "start": r[2], "end": r[3]} for r in con.execute("SELECT label, role, start, end FROM board_bands WHERE board_id=? ORDER BY start", (board_id,))]
-    data = {"votes": votes, "order": order, "split": [v for v in order if v["split"]], "members": members, "latest": latest, "sitting": sitting, "events": events, "bands": bands}
+    data = {"votes": votes, "order": order, "split": [v for v in order if v["split"]], "members": members, "latest": latest, "sitting": sitting, "deceased": deceased, "events": events, "bands": bands}
     _cache[board_id] = (fp, data)
     return data
 
 def _members_in(D, names):
     if names:
-        out = [n for n in names.split("|") if n in D["members"]]
+        out = [n for n in names.split("|") if n in D["members"] and n not in D["deceased"]]
         if out:
             return out
     return sorted(D["sitting"], key=lambda n: -D["members"][n]["cast"])
@@ -114,7 +114,7 @@ def meta(D):
         if v:
             e["vote"] = {"id": v["id"], "subject": v["subject"], "result": v["result"], "mover": v["mover"], "seconder": v["seconder"], "ballots": _roll(v)}
     members = [{"name": n, "short": short(n), "slot": m["slot"], "first": m["first"], "last": m["last"], "ballots": m["cast"], "current": n in D["sitting"]}
-               for n, m in sorted(D["members"].items(), key=lambda kv: -kv[1]["cast"])]
+               for n, m in sorted(D["members"].items(), key=lambda kv: -kv[1]["cast"]) if n not in D["deceased"]]
     return {"members": members, "first": D["order"][0]["date"] if D["order"] else None, "latest": D["latest"], "events": ev, "bands": D["bands"],
             "votes": len(D["order"]), "roll_calls": sum(v["roll_recorded"] for v in D["order"]), "split": len(D["split"])}
 
@@ -133,7 +133,8 @@ def _quarter_mid(d):
     return (dt.date(y, q * 3 + 1, 1) + dt.timedelta(days=45)).isoformat(), f"{y} Q{q + 1}"
 
 def series(D, p):
-    default = max(D["members"], key=lambda n: D["members"][n]["cast"]) if D["members"] else ""
+    alive = [n for n in D["members"] if n not in D["deceased"]]
+    default = max(alive, key=lambda n: D["members"][n]["cast"]) if alive else ""
     focus = p.get("focus") or default
     if focus not in D["members"]:
         raise ValueError(f"unknown member {focus}")
