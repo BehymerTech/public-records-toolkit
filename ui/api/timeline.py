@@ -119,7 +119,7 @@ def register(routes, ctx):
                     add(lane, d, "Referenced entities", f"{name}: {text}", note, ev, "#entities/" + ref)
             if "_board_notes" in wanted:
                 for r in con.execute(f"SELECT entity_id, meeting_date, kind, title, result, source_evidence, id FROM board_notes WHERE entity_id IN ({ph}) LIMIT {MAX_EVENTS + 1}", ids):
-                    add(r[0], r[1], "Board notes", r[3] or r[2], r[4], r[5], "#board-notes")
+                    add(r[0], r[1], "Board notes", r[3] or r[2], r[4], r[5], "#boards/notes")
             if "_actions" in wanted or "_action_events" in wanted:
                 acts = con.execute(f"SELECT id, subject_entity_id, to_entity_id, sent_date, title, status, source_evidence FROM actions WHERE subject_entity_id IN ({ph}) OR to_entity_id IN ({ph})", ids + ids).fetchall()
                 for aid, sub, to, sent, title, status, ev in acts:

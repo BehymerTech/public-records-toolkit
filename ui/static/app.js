@@ -127,6 +127,7 @@ async function main() {
   const root = document.getElementById("page");
   async function show() {
     const [id0, arg] = (location.hash.slice(1) || pages[0].id).split("/");
+    if (id0 === "board-notes") { location.replace("#boards/notes"); return; }                // Board notes now lives under Boards
     const id = id0 === "people" ? "entities" : id0;                                 // the page was called People; old links still work
     const page = pages.find((p) => p.id === id) || pages[0];
     nav.replaceChildren(...pages.filter((p) => p.nav !== false).map((p) => h("a", { href: "#" + p.id, "aria-current": p.id === page.id ? "page" : false, title: p.title }, icon(p.id, 16), h("span", { class: "navlabel" }, p.title))));
