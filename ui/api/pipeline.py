@@ -63,6 +63,31 @@ def register(routes, ctx):
         kick()
         return 200, {"queued": dest.name}
 
+    def editor(ctx, m, body, q=None):
+        pipeline.ensure_default(ctx.case_dir)
+        sp = specs()
+        conns = [{"id": c["id"], "title": c.get("title", c["id"]), "kind": c.get("kind", "source"), "inputs": [{"name": i["name"], "required": bool(i.get("required")), "note": i.get("note", ""), "type": i.get("type", "")} for i in c.get("inputs") or []]}
+                 for c in sp.values() if c.get("kind") != "manual"]
+        return 200, {"pipelines": pipeline.load_all(ctx.case_dir), "connectors": sorted(conns, key=lambda c: (c["kind"] != "transform", c["id"])), "placeholders": list(pipeline.PLACEHOLDERS)}
+
+    def save_pipe(ctx, m, body, q=None):
+        b = dict(body or {})
+        creating = not m.groups()
+        if m.groups():
+            b["name"] = m.group(1)
+        try:
+            return 200, {"saved": pipeline.save(ctx.case_dir, b, specs(), creating=creating)}
+        except pipeline.PipelineError as e:
+            return 400, {"error": str(e)}
+
+    def delete_pipe(ctx, m, body, q=None):
+        names = [p["name"] for p in pipeline.load_all(ctx.case_dir)]
+        if m.group(1) not in names:
+            return 404, {"error": "no such workflow"}
+        if len(names) <= 1:
+            return 400, {"error": "keep at least one workflow, or the dropbox has nowhere to send files"}
+        return (200, {"ok": True}) if pipeline.delete(ctx.case_dir, m.group(1)) else (404, {"error": "no such workflow"})
+
     def flows(ctx, m, body, q=None):
         sp = specs()
         sts = {s["name"]: s for s in schedule.statuses(ctx.case_dir, ctx.connectors_dir)}
@@ -114,3 +139,7 @@ def register(routes, ctx):
     routes.add("POST", r"/api/dropbox/run", run_now)
     routes.add("POST", r"/api/dropbox/retry", retry)
     routes.add("GET", r"/api/workflows", flows)
+    routes.add("GET", r"/api/pipelines", editor)
+    routes.add("POST", r"/api/pipelines", save_pipe)
+    routes.add("PUT", r"/api/pipelines/([a-z0-9][a-z0-9_-]{0,60})", save_pipe)
+    routes.add("DELETE", r"/api/pipelines/([a-z0-9][a-z0-9_-]{0,60})", delete_pipe)
