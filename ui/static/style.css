@@ -288,3 +288,9 @@ li.aicomment { border-left:3px solid var(--accent); padding-left:.6rem; backgrou
 .aichanges { margin:.4rem 0; padding:.4rem .7rem; border-left:3px solid var(--accent); } .aichanges ul { margin:.3rem 0; padding-left:1.1rem; } .aichanges li { margin:.3rem 0; } li.chg-undone, li.chg-dismissed { opacity:.55; text-decoration:line-through; }
 details.multi { position:relative; display:inline-block; } details.multi > summary { cursor:pointer; list-style:none; border:1px solid var(--line); border-radius:6px; padding:.3rem .6rem; min-width:9rem; max-width:16rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; background:var(--surface); }
 .multipanel { position:absolute; z-index:20; background:var(--surface); border:1px solid var(--line); border-radius:6px; padding:.4rem .7rem; box-shadow:0 4px 14px var(--shadow, rgba(0,0,0,.3)); min-width:10rem; } .multipanel label { display:block; white-space:nowrap; }
+/* Triage filter bar: every control the same height, labels on one line, nothing floating */
+.filters { align-items:flex-start; row-gap:12px; } .filters > div { display:flex; flex-direction:column; }
+.filters select, .filters input[type="search"], .filters details.multi > summary { height:40px; box-sizing:border-box; margin:0; }
+.filters details.multi { display:block; } .filters details.multi > summary { display:flex; align-items:center; }
+.filters > label.check { align-self:flex-start; margin-top:24px; height:40px; display:flex; align-items:center; gap:.4rem; }
+.viewlinks { min-height:1.2rem; margin-top:2px; }
