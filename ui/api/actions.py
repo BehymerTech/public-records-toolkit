@@ -49,10 +49,12 @@ def register(routes, ctx):
             return 200, {"datastore": False, "rows": [], "counts": {}}
         try:
             where, args = [], []
-            if q.get("status") in STATUSES:
-                where.append("a.status=?"); args.append(q["status"])
-            if q.get("kind") in KINDS:
-                where.append("a.kind=?"); args.append(q["kind"])
+            sts = [x for x in (q.get("status") or "").split(",") if x in STATUSES]          # several allowed: status=new,pending
+            if sts:
+                where.append(f"a.status IN ({','.join('?' * len(sts))})"); args += sts
+            kds = [x for x in (q.get("kind") or "").split(",") if x in KINDS]
+            if kds:
+                where.append(f"a.kind IN ({','.join('?' * len(kds))})"); args += kds
             ai = {"review": "a.review_state='needed'", "queued": "a.ai_state IN ('queued','working')", "ai": "a.ai_class='ai'", "human": "a.ai_class!='ai'", "reviewed": "a.review_state IN ('accepted','rejected')"}.get(q.get("ai"))
             if ai:
                 where.append(ai)

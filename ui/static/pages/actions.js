@@ -1,7 +1,8 @@
 // Actions page: records requests, outreach, drafts and follow-ups. Statuses are guesses until a person confirms them.
 import { h, qs, evLinks, sortHead, commentsPanel, md } from "/app.js";
 
-const STATUSES = ["new", "pending", "complete", "on_hold"];
+const STATUSES = ["new", "pending", "on_hold", "complete"];
+const DEFAULT_STATUS = "new,pending,on_hold";                                                   // everything but complete
 const SLABEL = (s) => (s === "on_hold" ? "on hold" : s);
 const ASSIGNEES = { "": "Anyone", me: "Me", none: "Unassigned" };
 const URGENCIES = { "": "Any", critical: "Critical", high: "High", medium: "Medium", low: "Low" };
@@ -11,14 +12,26 @@ const KINDS = { records_request: "Records request", outreach: "Outreach", draft:
 
 export async function render(root, api, arg = "") {
   if (/^[0-9a-f-]{36}$/.test(arg)) return detail(root, api, arg);
-  const f = { status: STATUSES.includes(arg) ? arg : "", kind: "", q: "", ai: arg === "ai-review" ? "review" : "", owner: ["you", "ai", "agency"].includes(arg) ? arg : "", attention: arg === "attention" ? "1" : "", assignee: arg === "mine" ? "me" : "", urgency: ["critical", "high"].includes(arg) ? arg : "", sort: "", dir: "" };
+  const f = { status: STATUSES.includes(arg) ? arg : (arg === "all" ? "" : DEFAULT_STATUS), kind: "", q: "", ai: arg === "ai-review" ? "review" : "", owner: ["you", "ai", "agency"].includes(arg) ? arg : "", attention: arg === "attention" ? "1" : "", assignee: arg === "mine" ? "me" : "", urgency: ["critical", "high"].includes(arg) ? arg : "", sort: "", dir: "" };
   const picked = new Set();
   const summary = h("p", { class: "small", role: "status" });
   const body = h("tbody");
   let timer;
 
-  const status = h("select", { id: "f-status", "aria-label": "Status" }, [h("option", { value: "" }, "Any"), ...STATUSES.map((s) => h("option", { value: s, selected: s === f.status }, SLABEL(s)))]);
-  const kind = h("select", { id: "f-kind", "aria-label": "Kind" }, [h("option", { value: "" }, "Any"), ...Object.entries(KINDS).map(([k, v]) => h("option", { value: k }, v))]);
+  // A drop-down of tick boxes: pick several. Nothing ticked (or everything ticked) means any. The value is a comma-separated list.
+  function multi(id, label, options, initial) {
+    const boxes = options.map(([v, t]) => { const c = h("input", { type: "checkbox", value: v }); return [c, h("label", { class: "check" }, c, " " + t)]; });
+    const sum = h("summary", { id, "aria-label": label }), d = h("details", { class: "multi" }, sum, h("div", { class: "multipanel" }, boxes.map((x) => x[1])));
+    const names = Object.fromEntries(options), text = () => { const on = boxes.filter(([c]) => c.checked).map(([c]) => names[c.value]); return on.length === 0 || on.length === boxes.length ? "Any" : on.join(", "); };
+    Object.defineProperty(d, "value", { get: () => { const on = boxes.filter(([c]) => c.checked).map(([c]) => c.value); return on.length === boxes.length ? "" : on.join(","); },
+      set: (v) => { const want = String(v || "").split(",").filter(Boolean); boxes.forEach(([c]) => { c.checked = want.includes(c.value); }); sum.textContent = text(); } });
+    boxes.forEach(([c]) => c.addEventListener("change", () => { sum.textContent = text(); d.dispatchEvent(new Event("change")); }));
+    document.addEventListener("click", (e) => { if (d.open && !d.contains(e.target)) d.open = false; });
+    d.value = initial;
+    return d;
+  }
+  const status = multi("f-status", "Status", STATUSES.map((s) => [s, SLABEL(s)]), f.status);
+  const kind = multi("f-kind", "Kind", Object.entries(KINDS), f.kind);
   const ai = h("select", { id: "f-ai", "aria-label": "AI pass" }, Object.entries(AI_FILTERS).map(([k, v]) => h("option", { value: k, selected: k === f.ai }, v)));
   ai.addEventListener("change", () => { f.ai = ai.value; load(); });
   const owner = h("select", { id: "f-owner", "aria-label": "Next owner" }, Object.entries(OWNERS).map(([k, v]) => h("option", { value: k, selected: k === f.owner }, v)));
