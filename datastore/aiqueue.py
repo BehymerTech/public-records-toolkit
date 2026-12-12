@@ -178,7 +178,7 @@ def submit(con, action_id, result_md, failed=False, proposals=None, cfg=None):
 
 def review(con, action_id, accepted, actor="", comment="", then=""):
     """A person's decision on an AI result. Accepting keeps the write-up in the task's comments (author ai, shown with a robot) so the history reads in order,
-    adds the person's own comment when they give one, and logs who accepted it. `then='ai'` hands the task straight back to the AI pass; otherwise it is the
+    adds the person's own comment when they give one, and logs who accepted it. `then='ai'` hands the task straight back to the AI pass, `then='close'` marks it complete; otherwise it is the
     person's move ("decide the next step"). Rejecting returns the task to `human` (manual) so it is not queued again."""
     r = con.execute("SELECT review_state, ai_result, ai_at FROM actions WHERE id=?", (action_id,)).fetchone()
     if r is None:
@@ -193,6 +193,8 @@ def review(con, action_id, accepted, actor="", comment="", then=""):
         triage.log(con, action_id, "Accepted the AI result" + (" with a comment" if comment.strip() else ""), actor)
         if then == "ai":
             hand_off(con, action_id, "ai", actor)
+        elif then == "close":
+            triage.set_status(con, action_id, "complete", actor, "")
     else:
         con.execute("UPDATE actions SET review_state='rejected', ai_class='human', ai_class_basis='manual', ai_state='', updated=? WHERE id=?", (store.today(), action_id))
         if comment.strip():
