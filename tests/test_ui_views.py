@@ -322,6 +322,15 @@ class Lifecycle(Base):
         self.assertEqual(self.call("PUT", f"/api/actions/{aid}/hand-off", {"to": "ai"})[0], 400)       # already with the AI
         self.assertIn("Passed to the AI pass", self.get(f"/api/actions/{aid}")[1]["events"][-1]["summary"] + " ".join(e["summary"] for e in self.get(f"/api/actions/{aid}")[1]["events"]))
 
+    def test_status_and_kind_accept_several_values(self):
+        allr = self.get("/api/actions")[1]["rows"]
+        two = self.get("/api/actions?status=new,pending")[1]["rows"]
+        self.assertEqual({r["status"] for r in two}, {"new", "pending"} & {r["status"] for r in allr})
+        self.assertEqual(len(two), sum(1 for r in allr if r["status"] in ("new", "pending")))
+        kinds = sorted({r["kind"] for r in allr})[:2]
+        self.assertEqual({r["kind"] for r in self.get("/api/actions?kind=" + ",".join(kinds))[1]["rows"]}, set(kinds))
+        self.assertEqual(len(self.get("/api/actions?status=bogus")[1]["rows"]), len(allr))          # unknown values are ignored
+
     def test_closing_completes_and_michigan_extension_sets_due_date(self):
         a = self.action("2")
         self.call("PUT", f"/api/actions/{a['id']}", {"jurisdiction": "MI"})
