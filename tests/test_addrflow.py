@@ -82,5 +82,91 @@ class Flow(unittest.TestCase):
         r = addrflow.run(self.con, self.case, a, manual=True, geocode=lambda con, eid, name: store.add_fact(con, eid, "county", "Sample County"))
         self.assertEqual(r["county"], "Sample County"); self.assertEqual(r["status"], "proposed")
 
+
+class More(Flow):
+    def test_a_live_arcgis_layer_and_a_json_service_are_searched_without_an_index(self):
+        def fetch(url, params=None, headers=None):
+            if url.endswith("/0") and params == {"f": "json"}:
+                return {"fields": [{"name": "SITEADDRESS"}, {"name": "OWNER"}, {"name": "PARCELID"}]}
+            if url.endswith("/query"):
+                self.assertIn("LIKE '100 SAMPLE%'", params["where"])
+                return {"features": [{"attributes": {"SITEADDRESS": "100 SAMPLE COURT", "OWNER": "ROE CASEY A", "PARCELID": "Z1"}}, {"attributes": {"SITEADDRESS": "100 SAMPLE AVE", "OWNER": "X", "PARCELID": "Z2"}}]}
+            return {"data": {"hits": [{"addr": "100 Sample Ct", "who": "Roe Casey", "pin": "J1", "sold": "2020-01-02", "price": "$12,000"}]}}
+        arc = {"id": "a", "type": "arcgis", "layer_url": "https://gis.example.gov/x/MapServer/0"}
+        got, meta = parcels.search(self.case, arc, "100 Sample Ct, Riverton 45406", fetch=fetch)
+        self.assertEqual([(p["parcel_id"], p["owner"]) for p in got], [("Z1", "ROE CASEY A")])
+        js = {"id": "j", "type": "json", "url": "https://x.example.gov/s?q={address}", "records_path": "data.hits", "fields": {"location": "addr", "owner1": "who", "parcel_id": "pin", "sale_date": "sold", "sale_price": "price"}}
+        got, _ = parcels.search(self.case, js, "100 Sample Ct", fetch=fetch)
+        self.assertEqual((got[0]["parcel_id"], got[0]["sale_price"], got[0]["sale_date"]), ("J1", 12000.0, "2020-01-02"))
+        (self.case / "config" / "county-sources.yaml").write_text("sources:\n  - {id: live, county: Sample, state: OH, type: arcgis, layer_url: 'https://gis.example.gov/x/MapServer/0'}\n")
+        store.person(self.con, "Casey Roe"); a = self.addr("100 Sample Ct, Riverton 45406")
+        self.assertEqual(addrflow.run(self.con, self.case, a, fetch=fetch)["status"], "proposed")
+
+    def test_freshness_flags_an_old_index_and_a_newer_file(self):
+        import datetime as dt
+        f = parcels.freshness(self.case)[0]
+        self.assertFalse(f["stale"])
+        self.assertTrue(parcels.freshness(self.case, dt.date.today() + dt.timedelta(days=120))[0]["stale"])
+        with zipfile.ZipFile(self.case / "lists" / "parcels2.zip", "w") as z:
+            z.writestr("p.csv", HEAD + "\n")
+        (self.case / "config" / "county-sources.yaml").write_text(YAML.replace("lists/parcels.zip", "lists/parcels*.zip"))
+        f = parcels.freshness(self.case)[0]
+        self.assertTrue(f["newer_file"] and f["stale"])
+
+    def test_a_rebuilt_list_that_shows_a_new_owner_proposes_the_change_but_an_unchanged_one_stays_quiet(self):
+        store.person(self.con, "Casey Roe"); a = self.addr("100 Sample Ct, Riverton 45406")
+        addrflow.run(self.con, self.case, a)
+        self.assertEqual(addrflow.auto(self.con, self.case)["ran"], 0)
+        new = [r.replace("ROE CASEY A", "NEW OWNER LLC") for r in ROWS]
+        with zipfile.ZipFile(self.case / "lists" / "parcels.zip", "w") as z:
+            z.writestr("p.csv", ("\n".join([HEAD] + new) + "\n").encode("cp1252"))
+        self.con.execute("UPDATE address_workflow SET built='2000-01-01'")                     # as if the first run used an older build
+        r = addrflow.auto(self.con, self.case); parcels.build(self.case, spec=parcels.load_sources(self.case)[0])
+        self.con.execute("UPDATE address_workflow SET built='2000-01-01'"); r = addrflow.auto(self.con, self.case)
+        self.assertEqual(r["ran"], 1)
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM ai_enrichments WHERE summary LIKE '%county_owner_changed%'").fetchone()[0], 1)
+
+    def test_the_case_can_turn_automatic_runs_off_and_a_source_added_later_retries_no_source_addresses(self):
+        self.addr("300 Other Ct, Riverton 45406")
+        addrflow.set_automatic(self.case, False)
+        self.assertEqual(addrflow.auto(self.con, self.case), {"off": True}); self.assertEqual(self.con.execute("SELECT COUNT(*) FROM address_workflow").fetchone()[0], 0)
+        addrflow.set_automatic(self.case, True)
+        saved = (self.case / "config" / "county-sources.yaml").read_text()
+        (self.case / "config" / "county-sources.yaml").write_text("sources:\n  - {id: other, county: Elsewhere, state: OH, type: csv, file: lists/x.csv}\n")
+        addrflow.auto(self.con, self.case); self.assertEqual(self.con.execute("SELECT status FROM address_workflow").fetchone()[0], "no-source")
+        (self.case / "config" / "county-sources.yaml").write_text(saved)
+        self.assertEqual(addrflow.auto(self.con, self.case)["ran"], 1)
+        self.assertEqual(self.con.execute("SELECT status FROM address_workflow").fetchone()[0], "no-connection")
+
+    def test_the_county_can_be_set_by_hand(self):
+        a = self.addr("100 Sample Ct, Riverton 45406", county="")
+        self.assertEqual(addrflow.set_county(self.con, a, "Sample", "tester"), "Sample County")
+        self.assertEqual(addrflow.run(self.con, self.case, a, manual=True)["county"], "Sample County")
+        with self.assertRaises(ValueError):
+            addrflow.set_county(self.con, a, "")
+
+    def test_other_lists_by_address_propose_a_link_only_for_a_name_already_in_the_case(self):
+        from datastore import addrtables
+        (self.case / "lists" / "orgs.csv").write_text("NAME,STREET,ZIP,EIN\nAcme Club Inc,100 Sample Ct,45406,11-111\nStranger Co,100 Sample Ct,45406,22-222\n")
+        (self.case / "config" / "address-lookups.yaml").write_text("lookups:\n  - id: orgs\n    label: Registered organizations\n    file: lists/orgs.csv\n    encoding: utf-8\n    columns: {street: STREET, zip: ZIP, name: NAME}\n    show: [EIN]\n    link_kind: registered at\n")
+        addrtables.build(self.case, addrtables.load(self.case)[0])
+        b = store.named(self.con, "Business", "Acme Club LLC"); a = self.addr("100 Sample Ct, Riverton 45406")
+        r = addrflow.run(self.con, self.case, a)
+        self.assertEqual(r["status"], "proposed")
+        links = self.con.execute("SELECT summary FROM ai_enrichments WHERE kind='link' AND summary LIKE '%registered at%'").fetchall()
+        self.assertEqual(len(links), 1); self.assertIn("Acme Club LLC", links[0][0])
+        self.assertIn("Stranger Co", self.con.execute("SELECT text_md FROM evidence_files WHERE ev_id=? AND role='text'", (r["ev_id"],)).fetchone()[0])
+
+    def test_owned_parcels_are_found_for_a_name_and_the_library_adds_a_source(self):
+        self.assertEqual([p["parcel_id"] for p in parcels.owned_by(self.case, "Casey Roe")], ["X00 00001 0002"])
+        from datastore import county_library
+        county_library.add(self.case, "arcgis-template", county="Lucas", state="OH", fips="39095")
+        self.assertIn("lucas-oh", [s["id"] for s in parcels.load_sources(self.case)])
+        with self.assertRaises(ValueError):
+            county_library.add(self.case, "arcgis-template", county="Lucas", state="OH")
+
+if __name__ == "__main__":
+    unittest.main()
+
 if __name__ == "__main__":
     unittest.main()

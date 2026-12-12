@@ -7,7 +7,7 @@ Montgomery County). A zip cannot be searched, so build() reads the newest roll o
 Addresses are compared in the toolkit's normal form (addresses.normalize): Drive/DR, West/W, punctuation and case do not matter. Owner names are in the county's
 LAST FIRST MIDDLE order and are matched word by word. The roll is a public record: report what it says and where it came from, and treat a match on address alone as a
 lead (an owner can differ from the person living there)."""
-import csv, datetime as dt, hashlib, io, re, sqlite3, zipfile
+import csv, datetime as dt, hashlib, io, json, re, sqlite3, urllib.parse, urllib.request, zipfile
 from pathlib import Path
 from . import addresses
 
@@ -207,3 +207,128 @@ def compare_case(case_con, pcon, limit=500):
         agrees = None if not rec else any(_words(a) == _words(b) or set(_words(a).split()) <= set(_words(b).split()) or set(_words(b).split()) <= set(_words(a).split()) for a in rec for b in owners)
         out.append({"address": name, "entity_id": eid, "county_owner": owners, "recorded_owner": rec, "agrees": agrees})
     return out
+
+
+# ---- sources that are not a file: an ArcGIS layer or a JSON web service, searched live by address --------------------------------------------------------------------
+
+UA = "public-records-toolkit/1.0 (https://github.com/BehymerTech/public-records-toolkit)"
+ARC_FIELDS = {"location": ("SITEADDRESS", "SITE_ADDRESS", "SITEADDR", "SITUS", "SITUSADDRESS", "PROP_ADDR", "PROPADDR", "PROPERTY_ADDRESS", "FULLADDR", "FULL_ADDRESS", "ADDRESS", "LOCADDR", "ADDR"),
+              "owner1": ("OWNER", "OWNER1", "OWNERNAME", "OWNER_NAME", "OWN_NAME", "OWNNAME", "TAXPAYER", "OWNER_1"),
+              "parcel_id": ("PARCELID", "PARCEL_ID", "PARCELNO", "PARCEL", "PIN", "APN", "PARCEL_NUMBER", "PARCELNUMBER", "PID", "TAXID"),
+              "owner2": ("OWNER2", "OWNERNAME2", "OWNER_2"), "mail1": ("MAILADDR", "MAIL_ADDR", "MAILADDRESS", "MAILING_ADDRESS", "PADDR1"), "zip": ("ZIP", "SITEZIP", "SITE_ZIP", "ZIPCODE"),
+              "city": ("CITY", "SITECITY", "SITE_CITY"), "sale_date": ("SALEDATE", "SALE_DATE", "LASTSALEDATE"), "sale_price": ("SALEPRICE", "SALE_PRICE", "LASTSALEPRICE"),
+              "assessed": ("ASSESSED", "TOTALVALUE", "TOTAL_VALUE", "APPRAISED", "MARKETVALUE")}
+KEYS = ("parcel_id", "location", "zip", "city", "owner1", "owner2", "mail1", "mail2", "mail3", "sale_date", "sale_price", "assessed", "tax_year")
+
+def http_json(url, params=None, headers=None):
+    """GET a JSON document. Raises ValueError with a plain reason (an ArcGIS error arrives as HTTP 200 with an "error" object)."""
+    full = url + (("?" + urllib.parse.urlencode(params)) if params else "")
+    try:
+        with urllib.request.urlopen(urllib.request.Request(full, headers={"User-Agent": UA, "Accept": "application/json", **(headers or {})}), timeout=60) as r:
+            d = json.loads(r.read().decode("utf-8", "replace"))
+    except Exception as e:
+        raise ValueError(f"{url} could not be read: {e}")
+    if isinstance(d, dict) and isinstance(d.get("error"), dict):
+        raise ValueError(f"{url} answered an error: {d['error'].get('message') or d['error']}")
+    return d
+
+def _dig(d, path):
+    for k in [p for p in str(path or "").split(".") if p]:
+        d = d.get(k) if isinstance(d, dict) else None
+    return d
+
+def remote_lookup(spec, address, fetch=None, limit=5):
+    """Parcels at an address from a live source. type arcgis: a layer_url (the layer's own field names are recognised, or give `fields: {location: ..., owner1: ...}`);
+    type json: a `url` with {address} {street} {number} {zip} placeholders, `records_path` (dotted path to the list of records, default the whole answer) and
+    `fields` naming the record keys for ours. `headers` may carry an API key. Returns the same parcel dicts as lookup_address. `fetch(url, params, headers)` replaces the network (tests)."""
+    fetch = fetch or http_json
+    n = addresses.normalize(address)
+    if not n["street"]:
+        return []
+    num, rest = n["street"].split(" ", 1)
+    word = rest.split(" ")[0]
+    fm = dict(spec.get("fields") or {})
+    if spec.get("type") == "arcgis":
+        layer = str(spec["layer_url"]).rstrip("/")
+        names = [f["name"] for f in (fetch(layer, {"f": "json"}, None).get("fields") or [])]
+        up = {x.upper(): x for x in names}
+        for k, wanted in ARC_FIELDS.items():
+            fm.setdefault(k, next((up[w] for w in wanted if w in up), ""))
+        if not fm.get("location"):
+            raise ValueError("the layer has no recognisable address field: name it under `fields: {location: ...}` in county-sources.yaml")
+        lit = lambda v: str(v).replace("'", "''")
+        d = fetch(layer + "/query", {"f": "json", "where": f"UPPER({fm['location']}) LIKE '{lit(num + ' ' + word)}%'", "outFields": "*", "returnGeometry": "false", "resultRecordCount": 50}, None)
+        recs = [f.get("attributes") or {} for f in d.get("features") or []]
+    elif spec.get("type") == "json":
+        q = urllib.parse.quote
+        d = fetch(str(spec["url"]).format(address=q(address), street=q(n["street"]), number=q(num), zip=q(n["zip"] or "")), None, spec.get("headers"))
+        recs = _dig(d, spec.get("records_path")) if spec.get("records_path") else d
+        recs = [r for r in (recs if isinstance(recs, list) else [recs]) if isinstance(r, dict)]
+    else:
+        raise ValueError(f"source type {spec.get('type')!r} cannot be searched live")
+    out = []
+    for r in recs:
+        p = {k: str(_dig(r, fm[k]) if "." in str(fm.get(k, "")) else r.get(fm.get(k, ""), "") or "").strip() for k in KEYS if fm.get(k)}
+        p = {k: p.get(k, "") for k in KEYS}
+        m = addresses.normalize(p["location"] + " " + p["zip"])
+        if not (m["street"] and addresses.compatible(m, n)):
+            continue
+        p["sale_date"], p["sale_price"], p["assessed"] = _date(p["sale_date"]), _num(re.sub(r"[$,]", "", p["sale_price"])), _num(re.sub(r"[$,]", "", p["assessed"]))
+        p["owner"] = " / ".join(x for x in (p.pop("owner1"), p.pop("owner2")) if x)
+        p["tax_year"] = p["tax_year"] or str(dt.date.today().year)
+        out.append(p)
+        if len(out) >= limit:
+            break
+    return out
+
+def search(case_dir, spec, address, fetch=None, limit=5):
+    """(parcels, {"source": where it came from, "built": date}) for one configured source, whatever its type. A file source whose index is not built raises FileNotFoundError."""
+    if spec.get("type") in ("arcgis", "json"):
+        return remote_lookup(spec, address, fetch, limit), {"source": spec.get("layer_url") or spec.get("url", ""), "built": dt.date.today().isoformat()}
+    con = open_index(case_dir, spec["id"])
+    if con is None:
+        raise FileNotFoundError(spec["id"])
+    try:
+        return lookup_address(con, address, limit), {"source": info(con).get("source", ""), "built": info(con).get("built", "")[:10]}
+    finally:
+        con.close()
+
+def freshness(case_dir, today=None):
+    """[{id, county, type, built, age_days, stale, newer_file, note}] for each configured source: how old its index is (a source may set stale_days; default 90),
+    and whether a newer file than the one indexed now exists. A live source (arcgis, json) is always current."""
+    today = today or dt.date.today()
+    out = []
+    for sp in load_sources(case_dir):
+        row = {"id": sp["id"], "county": sp.get("county", ""), "type": sp.get("type", "csv"), "built": "", "age_days": None, "stale": False, "newer_file": False, "note": ""}
+        if row["type"] in ("arcgis", "json"):
+            row["note"] = "searched live"; out.append(row); continue
+        con = open_index(case_dir, sp["id"])
+        if con is None:
+            row["note"] = "index not built"; row["stale"] = True; out.append(row); continue
+        try:
+            meta = info(con)
+        finally:
+            con.close()
+        row["built"] = meta.get("built", "")[:10]
+        row["age_days"] = (today - dt.date.fromisoformat(row["built"])).days if row["built"] else None
+        newest = find_source(case_dir, sp)
+        row["newer_file"] = bool(newest and Path(newest).resolve() != Path(meta.get("source", "")).resolve())
+        limit = int(sp.get("stale_days") or 90)
+        row["stale"] = row["newer_file"] or (row["age_days"] is not None and row["age_days"] > limit)
+        row["note"] = ("a newer file is available: rebuild the index" if row["newer_file"] else f"built {row['built']}, {row['age_days']} days ago" + (" (older than %d days: check for a newer list)" % limit if row["stale"] else ""))
+        out.append(row)
+    return out
+
+def owned_by(case_dir, name, limit=25):
+    """Parcels whose owner line contains every word of a name, in every file source that has an index: [{source, county, ...parcel}]. A lead only: a common name matches strangers."""
+    out = []
+    for sp in load_sources(case_dir):
+        con = open_index(case_dir, sp["id"]) if sp.get("type", "csv") == "csv" else None
+        if con is None:
+            continue
+        try:
+            for p in lookup_owner(con, name, limit):
+                out.append(dict(p, source=sp["id"], county=sp.get("county", "")))
+        finally:
+            con.close()
+    return out[:limit]

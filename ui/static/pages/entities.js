@@ -295,6 +295,7 @@ async function detail(root, api, id, all = false) {
     e.type === "Social" ? ownersBlock(api, id, d.owners || [], () => detail(root, api, id)) : "",
     e.type === "Person" || e.type === "Business" ? accountsBlock(api, e, d.accounts || [], () => detail(root, api, id)) : "",
     e.type === "Address" ? addressFlowBlock(api, e) : "",
+    e.type === "Person" || e.type === "Business" ? parcelsBlock(api, e) : "",
     boardBlock(d.board_activity || []),
     connectionsBlock(d.connections || [], id),
     findingsBlock(d.findings || [], d.claims || []),
@@ -442,21 +443,54 @@ function existingAccountForm(api, e, refresh) {
 // On an address: run the address enrichment workflow (county, county parcel list, owners, connections to the case) and show how the last run went.
 function addressFlowBlock(api, e) {
   const box = h("div", { class: "fieldblock" }, h("h2", {}, "Address workflow")), out = h("div", {}), msg = h("p", { class: "msg", role: "status" });
+  const county = h("input", { size: 22, placeholder: "e.g. Montgomery County", "aria-label": "County" }), setBtn = h("button", { type: "button" }, "Set county and run");
+  const auto = h("input", { type: "checkbox", id: "aw-auto" }), autoRow = h("label", { class: "small", for: "aw-auto" }, auto, " Start this workflow automatically for every new address in this case");
+  const run = async (body, label) => {
+    msg.className = "msg"; msg.textContent = "Running…"; btn.disabled = setBtn.disabled = true;
+    try { const r = await api.post(`/api/entities/${e.id}/address-workflow`, body); show(r.state); msg.textContent = r.proposed ? `${r.proposed} change(s) are waiting for your review in Triage.` : "Done: nothing new to propose."; }
+    catch (x) { msg.className = "msg err"; msg.textContent = x.message; }
+    btn.disabled = setBtn.disabled = false;
+  };
   const show = (st) => {
-    if (!st) { out.replaceChildren(h("p", { class: "small" }, "Not run yet. It confirms the county, searches the county's parcel list for this address, and compares the owners with the case. Anything it finds is proposed in Triage for your review; nothing is added until you accept.")); return; }
-    out.replaceChildren(h("p", { class: "small" }, `Last run ${st.ran}${st.manual ? " (by a person)" : " (automatic)"}: ${st.status}`),
+    auto.checked = !st || st.automatic !== false;
+    const stale = ((st && st.sources) || []).filter((s) => s.stale);
+    const lines = [stale.length ? h("p", { class: "msg err" }, "County list out of date: " + stale.map((s) => `${s.id} (${s.note})`).join("; ")) : ""];
+    if (!st || !st.status) { out.replaceChildren(...lines, h("p", { class: "small" }, "Not run yet. It confirms the county, searches the county's parcel list for this address, and compares the owners with the case. Anything it finds is proposed in Triage for your review; nothing is added until you accept.")); return; }
+    out.replaceChildren(...lines, h("p", { class: "small" }, `Last run ${st.ran}${st.manual ? " (by a person)" : " (automatic)"}: ${st.status}`),
       h("ol", { class: "runs" }, st.steps.map((s) => h("li", {}, h("span", { class: s.ok ? "badge complete" : "badge on_hold" }, s.ok ? "ok" : "stopped"), " ", h("strong", {}, s.step + ": "), s.detail))),
       st.action_id ? h("p", {}, h("a", { href: "#triage" }, "Review the proposed changes in Triage")) : "", st.ev_id ? h("p", { class: "small" }, "County answer saved as ", h("a", { href: "#evidence/" + st.ev_id }, st.ev_id)) : "");
   };
   const btn = h("button", { type: "button" }, "Run address workflow");
-  btn.addEventListener("click", async () => {
-    btn.disabled = true; msg.className = "msg"; msg.textContent = "Running…";
-    try { const r = await api.post(`/api/entities/${e.id}/address-workflow`, {}); show(r.state); msg.textContent = r.proposed ? `${r.proposed} change(s) are waiting for your review in Triage.` : "Done: nothing new to propose."; }
-    catch (x) { msg.className = "msg err"; msg.textContent = x.message; }
-    btn.disabled = false;
-  });
+  btn.addEventListener("click", () => run({}));
+  setBtn.addEventListener("click", () => { if (county.value.trim()) run({ county: county.value.trim() }); });
+  auto.addEventListener("change", async () => { try { await api.put("/api/address-workflow/settings", { automatic: auto.checked }); } catch (x) { msg.className = "msg err"; msg.textContent = x.message; auto.checked = !auto.checked; } });
   api.get(`/api/entities/${e.id}/address-workflow`).then((r) => show(r.state)).catch(() => {});
-  box.append(out, h("div", {}, btn), msg);
+  box.append(out, h("div", {}, btn), h("details", {}, h("summary", {}, "The county is wrong or unknown"), h("div", { class: "small" }, "Set it yourself: ", county, " ", setBtn)), h("div", {}, autoRow), msg);
+  return box;
+}
+
+// On a person or business: the parcels the county list shows them owning (looked up on request; a name match is a lead, not proof it is the same person).
+function parcelsBlock(api, e) {
+  const box = h("div", { class: "fieldblock" }, h("h2", {}, "County parcels"));
+  const list = h("ul", { class: "runs" }), msg = h("p", { class: "msg", role: "status" });
+  const go = h("button", { type: "button" }, `Look up parcels owned by ${e.name}`);
+  go.addEventListener("click", async () => {
+    go.disabled = true; msg.className = "msg"; msg.textContent = "Searching…";
+    try {
+      const r = await api.get(`/api/entities/${e.id}/parcels`);
+      msg.textContent = r.note || (r.rows.length ? `${r.rows.length} parcel(s) list an owner with every word of this name. A common name matches strangers: check before relying on it.` : "No parcel in the county lists indexed here has an owner with this name.");
+      list.replaceChildren(...r.rows.map((p) => {
+        const add = h("button", { class: "link", type: "button" }, "add this address to the case");
+        add.addEventListener("click", async () => {
+          try { await api.post("/api/entities", { type: "Address", fields: { street: p.location, city: p.city, state: p.state, zip: p.zip } }); add.replaceWith(h("span", { class: "small" }, "added")); }
+          catch (x) { add.replaceWith(h("span", { class: "msg err" }, x.message)); }
+        });
+        return h("li", {}, `${p.location}, ${p.city || ""} ${p.zip} `, h("span", { class: "small" }, `parcel ${p.parcel_id}, owner ${p.owner}` + (p.sale_date ? `, sold ${p.sale_date}` : "") + (p.sale_price ? ` for $${Number(p.sale_price).toLocaleString()}` : "") + ` (${p.county} County list)`), " ", add);
+      }));
+    } catch (x) { msg.className = "msg err"; msg.textContent = x.message; }
+    go.disabled = false;
+  });
+  box.append(h("div", {}, go), msg, list);
   return box;
 }
 
