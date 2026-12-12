@@ -413,12 +413,38 @@ function ownersBlock(api, id, owners, refresh) {
   return box;
 }
 
+// Attach a social account that is already recorded (found by handle, platform or address) to this person or business.
+function existingAccountForm(api, e, refresh) {
+  const q = h("input", { type: "search", size: 30, placeholder: "search handles, e.g. @name or a platform", "aria-label": "Search accounts", autocomplete: "off" }), hits = h("ul", { class: "runs" });
+  const status = h("select", { "aria-label": "How well is the owner known" }, Object.entries(STATUS_TEXT).reverse().map(([v, t]) => h("option", { value: v }, t)));
+  const basis = h("input", { size: 36, placeholder: "what shows it (optional)", "aria-label": "Basis" }), msg = h("p", { class: "msg", role: "status" });
+  let timer;
+  q.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      if (!q.value.trim()) { hits.replaceChildren(); return; }
+      const d = await api.get("/api/entities" + qs({ q: q.value.trim(), type: "Social", limit: 10 }));
+      hits.replaceChildren(...d.rows.map((r) => {
+        const b = h("button", { class: "link", type: "button" }, `link to ${e.name}`);
+        b.addEventListener("click", async () => {
+          try { await api.post(`/api/social/${r.id}/owners`, { owner_id: e.id, status: status.value, basis: basis.value }); refresh(); }
+          catch (x) { msg.className = "msg err"; msg.textContent = x.message; }
+        });
+        return h("li", {}, platformBadge(platformOf(r.name), 18), `${r.name} `, b);
+      }));
+      if (!d.rows.length) hits.replaceChildren(h("li", { class: "small" }, "No recorded account matches."));
+    }, 250);
+  });
+  return h("div", {}, q, h("div", {}, "Owner is ", status, " ", basis), hits, msg);
+}
+
 // On a person or business: their social accounts, and a form to add one already tied to them.
 function accountsBlock(api, e, accounts, refresh) {
   const box = h("div", { class: "fieldblock" }, h("h2", {}, `Social accounts (${accounts.length})`));
   if (accounts.length) box.append(h("ul", { class: "runs" }, accounts.map((a) => h("li", {}, platformBadge(platformOf(a.name), 20), h("a", { href: "#entities/" + a.id }, a.name), ` (${STATUS_TEXT[a.status]}) `,
     a.url ? h("a", { href: a.url, target: "_blank", rel: "noopener noreferrer" }, "profile") : "", a.basis ? h("span", { class: "small" }, " " + a.basis) : ""))));
   box.append(h("details", {}, h("summary", {}, "Add a social handle for " + e.name), socialForm(api, { id: e.id, name: e.name }, refresh)));
+  box.append(h("details", {}, h("summary", {}, "Link an account that is already in the case to " + e.name), existingAccountForm(api, e, refresh)));
   return box;
 }
 
