@@ -111,6 +111,10 @@ def _save_evidence(con, case_dir, address, lines, source_label, location):
     from . import ingest
     text = "\n".join([f"County parcel lookup for {address}", f"Searched: {source_label}", ""] + lines) + "\n"
     title = f"County parcel lookup: {address}"
+    same = con.execute("SELECT e.ev_id FROM evidence e JOIN evidence_files f ON f.ev_id=e.ev_id AND f.role='text' WHERE e.title=? AND substr(f.text_md, instr(f.text_md, char(10)) + 1)=? ORDER BY e.ev_id LIMIT 1",
+                       (title, text.split("\n", 1)[1])).fetchone()
+    if same:                                                                # the same answer as an earlier run (the first line, with the title, aside): no second evidence item
+        return same[0], text
     doc = {"evidence": {"title": title, "type": "records-api", "tier": "T1", "source_location": location, "originals": [{"filename": "lookup.txt", "text": text}], "text": [{"filename": "lookup.txt", "text": text}],
                         "content_md": f"# {title}\n\n" + "\n".join("- " + l for l in [f"Searched: {source_label}"] + lines)}}
     ev_id, folder, meta = runner.write_evidence(case_dir, {"tier": "T1", "id": "workflow-address-enrichment"}, doc, {"address": address})
@@ -245,7 +249,10 @@ def run(con, case_dir, entity_id, actor="", manual=False, geocode=None, fetch=No
                 props.append(("link", {"a": a, "b": b, "kind": kind, "a_name": store_name(con, a), "b_name": store_name(con, b)},
                               f"Link {store_name(con, a)} and {store_name(con, b)}: {kind}", q))
     for kind, payload, summary, quote in props:
-        if not con.execute("SELECT 1 FROM ai_enrichments WHERE action_id=? AND kind=? AND payload=? AND status IN ('proposed','applied')", (aid, kind, json.dumps(payload))).fetchone():
+        other = enrich.twin(con, kind, payload)
+        if other:                                                           # already waiting (on this task or another address's, such as the same two addresses linked from both ends)
+            enrich.also_found(con, other, ev_id, "address workflow")
+        elif not con.execute("SELECT 1 FROM ai_enrichments WHERE action_id=? AND kind=? AND payload=? AND status IN ('proposed','applied')", (aid, kind, json.dumps(payload))).fetchone():
             con.execute("INSERT INTO ai_enrichments(id,action_id,kind,payload,summary,confidence,evidence,quote,status,reason,created) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                         (store.new_id(), aid, kind, json.dumps(payload), summary[:300], "high", ev_id, quote[:600], "proposed",
                          "from a public list; the name on a list is not necessarily who lives or works there", store.today()))

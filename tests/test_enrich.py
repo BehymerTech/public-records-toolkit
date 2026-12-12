@@ -51,14 +51,12 @@ class Enrich(unittest.TestCase):
         for t in (self.a, t2, t3): enrich.process(self.con, t, [self.fact(confidence="medium")])                                              # three tasks propose the same fact
         enrich.process(self.con, t4, [self.fact(confidence="medium", evidence="EV-0325")])                                                     # a fourth from another evidence item
         ids = [r[0] for r in self.con.execute("SELECT id FROM ai_enrichments ORDER BY rowid")]
-        self.assertEqual(len(ids), 4)
+        self.assertEqual(len(ids), 2)                                                                                                         # three tasks, one document: one proposal, noted as also found; the other document is kept
+        self.assertIn("also found in", self.con.execute("SELECT reason FROM ai_enrichments WHERE id=?", (ids[0],)).fetchone()[0])
         self.assertEqual(enrich.apply(self.con, ids[0], "joe"), (True, ""))
-        self.assertEqual(enrich.apply(self.con, ids[1], "joe"), (True, "already recorded"))
-        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM facts WHERE field='business_interest' AND loaded_from='ai-pass'").fetchone()[0], 1)
-        out = enrich.bulk(self.con, [ids[2], ids[3]], "apply", "joe")                                                                         # the repeat is reported, the corroboration kept
-        self.assertEqual(out["done"], 1); self.assertEqual(len(out["skipped"]), 1)
+        self.assertEqual(enrich.apply(self.con, ids[1], "joe"), (True, ""))                                                                  # a second document is corroboration: kept
         self.assertEqual(self.con.execute("SELECT COUNT(*) FROM facts WHERE field='business_interest' AND loaded_from='ai-pass'").fetchone()[0], 2)
-        self.assertEqual([r[0] for r in self.con.execute("SELECT status FROM ai_enrichments ORDER BY rowid")], ["applied", "dismissed", "dismissed", "applied"])
+        self.assertEqual([r[0] for r in self.con.execute("SELECT status FROM ai_enrichments ORDER BY rowid")], ["applied", "applied"])
 
     def test_a_change_naming_a_record_that_does_not_exist_can_create_it_when_a_person_approves(self):
         q = "Business: Marisol Quillfeather LLC (owner)"

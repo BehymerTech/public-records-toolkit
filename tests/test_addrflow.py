@@ -175,6 +175,23 @@ class More(Flow):
         self.assertIn("Casey Roe", text.title()); self.assertNotIn("STRANGER", text.upper())
         self.assertEqual(self.con.execute("SELECT COUNT(*) FROM ai_enrichments WHERE kind='link' AND summary LIKE '%registered to vote at%'").fetchone()[0], 1)
 
+    def test_the_same_finding_is_put_forward_once_across_reruns_tasks_and_directions(self):
+        from datastore import enrich
+        store.person(self.con, "Casey Roe"); a = self.addr("100 Sample Ct, Riverton 45406"); b = self.addr("200 Example Ct, Riverton 45406")
+        r1 = addrflow.run(self.con, self.case, a, manual=True)
+        r2 = addrflow.run(self.con, self.case, a, manual=True)                       # the same answer again: no second evidence item, no second copy of anything
+        self.assertEqual(r1["ev_id"], r2["ev_id"])
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM evidence WHERE title LIKE 'County parcel lookup%'").fetchone()[0], 1)
+        n = self.con.execute("SELECT COUNT(*) FROM ai_enrichments").fetchone()[0]
+        link = {"a": a, "b": b, "kind": "same owner mailing address as"}
+        i = store.new_id()
+        self.con.execute("INSERT INTO ai_enrichments(id,action_id,kind,payload,summary,confidence,evidence,quote,status,created) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                         (i, r1["action_id"], "link", json.dumps(link), "x", "high", r1["ev_id"], "q" * 20, "proposed", "2026-01-01"))
+        self.assertEqual(enrich.twin(self.con, "link", {"a": b, "b": a, "kind": "Same owner mailing address as"}), i)      # the other end of the same link, in any order and case
+        self.assertIsNone(enrich.twin(self.con, "link", {"a": b, "b": a, "kind": "owner of the property at"}))
+        enrich.also_found(self.con, i, "EV-9999", "ADDR-9"); enrich.also_found(self.con, i, "EV-9999", "ADDR-9")
+        self.assertEqual(self.con.execute("SELECT reason FROM ai_enrichments WHERE id=?", (i,)).fetchone()[0].count("also found in EV-9999"), 1)
+
     def test_owned_parcels_are_found_for_a_name_and_the_library_adds_a_source(self):
         self.assertEqual([p["parcel_id"] for p in parcels.owned_by(self.case, "Casey Roe")], ["X00 00001 0002"])
         from datastore import county_library

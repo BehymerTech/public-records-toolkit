@@ -62,6 +62,35 @@ def _fact_exists(con, eid, field, value):
 def _link_exists(con, a, b, kind):
     return con.execute("SELECT 1 FROM links WHERE ((a_entity_id=? AND b_entity_id=?) OR (a_entity_id=? AND b_entity_id=?)) AND lower(kind)=lower(?)", (a, b, b, a, kind)).fetchone() is not None
 
+def proposal_key(kind, p):
+    """What a proposed change IS, apart from where it came from: a fact is (record, field, value), a link is (the two records in either order, label)."""
+    if kind == "fact":
+        return ("fact", p.get("entity"), str(p.get("field", "")).lower(), str(p.get("value", "")).strip().lower())
+    return ("link", frozenset((p.get("a"), p.get("b"))), str(p.get("kind", "")).strip().lower())
+
+def twin(con, kind, payload, not_action=None, evidence=None):
+    """The id of a change already waiting (on any task, or any other task than `not_action`) that says the same thing, or None. A change already recorded is caught by the callers' own checks.
+    One finding is put in front of a reviewer once, whichever pass or workflow found it."""
+    want = proposal_key(kind, payload)
+    for i, a, pl in con.execute("SELECT id, action_id, payload FROM ai_enrichments WHERE kind=? AND status='proposed'", (kind,)):
+        if not_action and a == not_action:
+            continue
+        if evidence is not None and con.execute("SELECT evidence FROM ai_enrichments WHERE id=?", (i,)).fetchone()[0] != evidence:
+            continue                                                          # the same finding from a different document is corroboration, not a repeat
+        try:
+            if proposal_key(kind, json.loads(pl)) == want:
+                return i
+        except ValueError:
+            continue
+    return None
+
+def also_found(con, enrich_id, ev, where=""):
+    """Note on the waiting change that the same finding turned up again, in another record or task (corroboration), without showing it twice."""
+    r = con.execute("SELECT reason FROM ai_enrichments WHERE id=?", (enrich_id,)).fetchone()
+    tag = f"also found in {ev}" + (f" ({where})" if where else "")
+    if r is not None and tag not in r[0]:
+        con.execute("UPDATE ai_enrichments SET reason=? WHERE id=?", ((r[0] + "; " if r[0] else "") + tag, enrich_id))
+
 def process(con, action_id, proposals, cfg=None, actor="ai"):
     """Check every proposal from one AI write-up; apply the verified high-confidence ones when allowed. Returns counts {applied, proposed, skipped}."""
     cfg = cfg or {"auto_apply": "high", "fields": ALLOWED_FIELDS}
@@ -109,6 +138,10 @@ def process(con, action_id, proposals, cfg=None, actor="ai"):
                         problems.append(f"{_name(con, e)} is not named in the quote")
             payload = {"a": a, "b": b, "kind": kind, "a_name": str(p.get("from") or "")[:200], "b_name": str(p.get("to") or "")[:200]}
             summary = f"Link {_name(con, a) if a else p.get('from')} and {_name(con, b) if b else p.get('to')}: {kind}"
+        other = twin(con, p["type"], payload, not_action=action_id, evidence=ev if text is not None else ev[:20])       # (the same finding from another document on THIS task stays: a second source is corroboration)
+        if other:                                                           # the same finding is already waiting on another task: shown once, with a note
+            also_found(con, other, ev if text is not None else ev[:20], ref)
+            out["skipped"] += 1; continue
         if con.execute("SELECT 1 FROM ai_enrichments WHERE action_id=? AND kind=? AND payload=? AND evidence=? AND quote=? AND status IN ('proposed','applied')", (action_id, p["type"], json.dumps(payload), ev if text is not None else ev[:20], quote[:600])).fetchone():
             out["skipped"] += 1; continue                                   # the same change is already waiting or recorded for this task (a re-run proposes it again)
         eid_ = store.new_id()
