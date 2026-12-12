@@ -74,6 +74,17 @@ class Enrich(unittest.TestCase):
         self.assertEqual(n, 1)
         self.assertEqual(self.con.execute("SELECT COUNT(*) FROM links WHERE kind='Website designer for'").fetchone()[0], 1)
 
+    def test_a_name_that_probably_means_an_existing_record_offers_it_and_can_use_it(self):
+        biz = store.named(self.con, "Business", "Brand New Club Inc.")
+        q = "Business: Jocelyn Rhynard LLC (owner)"
+        enrich.process(self.con, self.a, [{"type": "link", "from": "Jocelyn Rhynard", "to": "Brand New Club", "kind": "Member of", "confidence": "medium", "evidence": "EV-0324", "quote": q}])
+        c = enrich.for_actions(self.con, [self.a])[self.a][0]
+        m = c["missing"][0]
+        self.assertEqual((m["name"], m["matches"][0]["id"], m["guess"]), ("Brand New Club", biz, "use:" + biz))
+        self.assertEqual(enrich.apply(self.con, c["id"], "joe", use={"b": biz}), (True, ""))
+        self.assertEqual(self.con.execute("SELECT b_entity_id FROM links WHERE kind='Member of'").fetchone()[0], biz)
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM entities WHERE name LIKE 'Brand New Club%'").fetchone()[0], 1)      # nothing new was created
+
     def test_what_is_not_verified_is_only_proposed_and_never_applied(self):
         cases = [self.fact(quote="Business: Some Other Company (owner)"),              # quote not in the evidence
                  self.fact(evidence="EV-9999"),                                        # no such evidence

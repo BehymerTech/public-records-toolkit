@@ -153,13 +153,19 @@ export async function render(root, api, arg = "") {
       const li = h("li", { class: "chg-" + c.status + (c.id === flashId ? " chg-flash" : ""), "data-id": c.id });
       const decide = (action, working, flash) => () => run(li, working, () => api.put("/api/enrichments/" + c.id, { action }), c.id);
       // an end that names no record yet: say what it is, and approving creates the record (the normal way) before the change is recorded
-      const picks = (c.missing || []).map((m) => ({ m, sel: h("select", { "aria-label": `What is ${m.name}?` }, ["Business", "Person", "Address"].map((t) => h("option", { value: t, selected: t === m.guess }, t))) }));
-      const makeAndApply = () => run(li, "creating and applying…", () => api.put("/api/enrichments/" + c.id, { action: "apply", create: Object.fromEntries(picks.map((x) => [x.m.slot, x.sel.value])) }), c.id);
+      const picks = (c.missing || []).map((m) => {
+        const opts = [...(m.matches || []).map((x) => h("option", { value: "use:" + x.id, selected: m.guess === "use:" + x.id }, `Use ${x.name} (${x.type}): ${x.why}`)),
+          ...["Business", "Person", "Address"].map((t) => h("option", { value: "new:" + t, selected: m.guess === t }, `Create a new ${t.toLowerCase()} named ${m.name}`))];
+        return { m, sel: h("select", { "aria-label": `What is ${m.name}?` }, opts) };
+      });
+      const makeAndApply = () => run(li, "applying…", () => api.put("/api/enrichments/" + c.id, { action: "apply",
+        use: Object.fromEntries(picks.filter((x) => x.sel.value.startsWith("use:")).map((x) => [x.m.slot, x.sel.value.slice(4)])),
+        create: Object.fromEntries(picks.filter((x) => x.sel.value.startsWith("new:")).map((x) => [x.m.slot, x.sel.value.slice(4)])) }), c.id);
       li.append(h("span", { class: "badge " + (c.status === "applied" ? "complete" : c.status === "proposed" ? "new" : "") }, LABEL[c.status] || c.status), " ", h("span", { class: c.status === "dismissed" ? "struck" : "" }, c.summary),
         h("div", { class: "small" }, `${c.confidence} confidence · `, c.evidence ? h("a", { href: "#evidence/" + c.evidence }, c.evidence) : "", ` · “${c.quote}”`, c.reason && c.status === "proposed" ? " · " + c.reason : ""),
         h("div", { class: "small chgoutcome" }, outcome(c)), h("span", { class: "small chgstate", role: "status" }), h("span", { class: "small msg err chgerr" }), " ",
         c.status === "applied" ? btn("Undo", decide("undo", "undoing…")) : c.status === "proposed" && c.evidence && c.quote ? h("span", {},
-          picks.length ? h("div", { class: "small chgcreate" }, "No record yet: ", picks.map((x) => h("span", {}, `“${x.m.name}” is a `, x.sel, " ")), btn("Create and apply", makeAndApply, "primary")) : btn("Apply", decide("apply", "applying…"), "primary"), " ", btn("Dismiss", decide("dismiss", "dismissing…"))) : "");
+          picks.length ? h("div", { class: "small chgcreate" }, "No record is named exactly this: ", picks.map((x) => h("div", {}, `“${x.m.name}” → `, x.sel)), btn("Apply with this choice", makeAndApply, "primary")) : btn("Apply", decide("apply", "applying…"), "primary"), " ", btn("Dismiss", decide("dismiss", "dismissing…"))) : "");
       return li;
     };
     const waiting = ch.filter((c) => c.status === "proposed" && c.evidence && c.quote && /^stated|^automatic/.test(c.reason));
