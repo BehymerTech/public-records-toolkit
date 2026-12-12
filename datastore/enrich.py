@@ -119,6 +119,12 @@ def process(con, action_id, proposals, cfg=None, actor="ai"):
             out["proposed"] += 1
     return out
 
+def _already(con, enrich_id, action_id, summary, actor):
+    """The change is already in the case: close it as dismissed with that reason. Returns (True, 'already recorded') so a caller can tell it from a new record."""
+    con.execute("UPDATE ai_enrichments SET status='dismissed', decided_by=?, reason='already recorded: nothing added' WHERE id=?", (actor or "ai", enrich_id))
+    triage.log(con, action_id, "Not added, already recorded: " + summary, actor or "ai")
+    return True, "already recorded"
+
 def apply(con, enrich_id, actor="", auto=False):
     """Record a proposed change (after checking it again). Returns (True, '') or (False, why)."""
     r = con.execute("SELECT action_id, kind, payload, summary, evidence, quote, status FROM ai_enrichments WHERE id=?", (enrich_id,)).fetchone()
@@ -128,6 +134,13 @@ def apply(con, enrich_id, actor="", auto=False):
     if status != "proposed":
         return False, f"it is already {status}"
     p = json.loads(payload)
+    # Look again at what the case holds now: the change may have been recorded since it was proposed (by a connector, by hand, or by another task's proposal).
+    # A fact the same record already carries from the SAME evidence item is a repeat and is not added again; the same value from a different evidence item is kept,
+    # because a second source is corroboration. A link between the same two records with the same label is always a repeat.
+    if kind == "fact" and p.get("entity") and con.execute("SELECT 1 FROM facts WHERE entity_id=? AND field=? AND lower(value)=lower(?) AND source_evidence=?", (p["entity"], p.get("field", ""), store.norm(str(p.get("value", ""))), ev)).fetchone():
+        return _already(con, enrich_id, action_id, summary, actor)
+    if kind == "link" and p.get("a") and p.get("b") and _link_exists(con, p["a"], p["b"], p.get("kind", "")):
+        return _already(con, enrich_id, action_id, summary, actor)
     ref = (con.execute("SELECT ref FROM actions WHERE id=?", (action_id,)).fetchone() or ["?"])[0]
     note = f"Added by the AI pass on task {ref}: “{quote[:200]}”"
     if kind == "fact":
@@ -188,6 +201,8 @@ def bulk(con, ids, action, actor=""):
             continue
         if action == "apply":
             ok, why = apply(con, i, actor)
+            if ok and why == "already recorded":
+                skipped.append(f"{r[0]} (already recorded)"); continue
         elif action == "dismiss":
             ok, why = dismiss(con, i, actor), "not waiting for a decision"
         else:

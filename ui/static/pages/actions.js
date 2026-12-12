@@ -140,15 +140,15 @@ export async function render(root, api, arg = "") {
     const redraw = async (flash, msg) => { try { a.changes = await api.get(`/api/actions/${a.id}/changes`); } catch (e) { msg = "saved, but could not re-read the list: " + e.message; } holder.replaceWith(changesBlock(a, flash, msg)); };
     const ch = a.changes || [];
     const say_ = h("div", { class: "small chgsay", role: "status" }, say);
-    const run = async (li, working, call, flash) => {
+    const run = async (li, working, call, flash) => {                  // `call` may return {note}: said under the list once it is redrawn
       li.classList.add("chg-busy"); li.querySelectorAll("button").forEach((x) => (x.disabled = true));
       const st = li.querySelector(".chgstate"); st.textContent = working;
-      try { await call(); await redraw(flash, ""); }
+      try { const r = await call(); await redraw(flash, r && r.note === "already recorded" ? "That change was already in the case (from the same evidence), so nothing was added; it is closed as dismissed." : ""); }
       catch (e) { li.classList.remove("chg-busy"); li.querySelectorAll("button").forEach((x) => (x.disabled = false)); st.textContent = ""; li.querySelector(".chgerr").textContent = "Not saved: " + e.message; }
     };
     const btn = (t, fn, cls = "secondary") => { const b = h("button", { type: "button", class: cls }, t); b.addEventListener("click", fn); return b; };
     const LABEL = { applied: "recorded", proposed: "needs approval", dismissed: "dismissed", undone: "undone" };
-    const outcome = (c) => c.status === "applied" ? `Recorded${c.decided_by ? (c.decided_by === "ai" ? " automatically" : " by " + c.decided_by) : ""}` : c.status === "dismissed" ? `Dismissed${c.decided_by ? " by " + c.decided_by : ""}` : c.status === "undone" ? `Undone${c.decided_by ? " by " + c.decided_by : ""}` : "";
+    const outcome = (c) => c.status === "applied" ? `Recorded${c.decided_by ? (c.decided_by === "ai" ? " automatically" : " by " + c.decided_by) : ""}` : c.status === "dismissed" ? `Dismissed${c.decided_by ? " by " + c.decided_by : ""}${/^already/.test(c.reason || "") ? " (already recorded, nothing added)" : ""}` : c.status === "undone" ? `Undone${c.decided_by ? " by " + c.decided_by : ""}` : "";
     const item = (c) => {
       const li = h("li", { class: "chg-" + c.status + (c.id === flashId ? " chg-flash" : ""), "data-id": c.id });
       const decide = (action, working, flash) => () => run(li, working, () => api.put("/api/enrichments/" + c.id, { action }), c.id);

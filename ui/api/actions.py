@@ -333,6 +333,9 @@ def register(routes, ctx):
                 ok, why = enrich.apply(con, m.group(1), who.name())
                 if not ok:
                     return 400, {"error": why}
+                if why:
+                    con.commit()
+                    return 200, {"id": m.group(1), "action": act, "note": why}
             elif not (enrich.dismiss if act == "dismiss" else enrich.undo)(con, m.group(1), who.name()):
                 return 400, {"error": "nothing to " + act}
             con.commit()
