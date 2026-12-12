@@ -158,6 +158,13 @@ def merge(con, keep_id, lose_ids, how="ui"):
             snap["dropped_links"] = [dict(zip(lcols, r)) for r in con.execute("SELECT * FROM links WHERE (a_entity_id=? AND b_entity_id=?) OR (a_entity_id=? AND b_entity_id=?)", (keep_id, lid, lid, keep_id))]
             for d in snap["dropped_links"]:
                 con.execute("DELETE FROM links WHERE id=?", (d["id"],))
+            # a link the kept record already has (same other end, same label) is not carried over twice: the lost record's copy is set aside, and undo restores it
+            have = {d["id"] for d in snap["dropped_links"]}
+            for mine, other in (("a_entity_id", "b_entity_id"), ("b_entity_id", "a_entity_id")):
+                for r in con.execute(f"SELECT l.* FROM links l WHERE l.{mine}=? AND EXISTS (SELECT 1 FROM links k WHERE k.{mine}=? AND k.{other}=l.{other} AND k.kind=l.kind AND k.id!=l.id)", (lid, keep_id)).fetchall():
+                    d = dict(zip(lcols, r))
+                    if d["id"] not in have:
+                        snap["dropped_links"].append(d); have.add(d["id"]); con.execute("DELETE FROM links WHERE id=?", (d["id"],))
             snap["links_a"] = [i for i in snap["links_a"] if i not in {d["id"] for d in snap["dropped_links"]}]
             snap["links_b"] = [i for i in snap["links_b"] if i not in {d["id"] for d in snap["dropped_links"]}]
             con.execute("UPDATE findings SET entity_id=? WHERE entity_id=?", (keep_id, lid))
@@ -165,9 +172,12 @@ def merge(con, keep_id, lose_ids, how="ui"):
             con.execute("UPDATE links SET a_entity_id=? WHERE a_entity_id=?", (keep_id, lid))
             con.execute("UPDATE links SET b_entity_id=? WHERE b_entity_id=?", (keep_id, lid))
             con.execute("UPDATE comments SET target_id=? WHERE target_type='entity' AND target_id=?", (keep_id, lid))
-            for aid in snap["aliases"]:                           # the lost person's own aliases follow; a duplicate of one the kept person has is dropped
+            for aid in list(snap["aliases"]):                     # (a copy: a duplicate is removed from the list as it is dropped) the lost person's own aliases follow; a duplicate of one the kept person has is dropped
                 try:
-                    con.execute("SAVEPOINT al"); con.execute("UPDATE entity_aliases SET entity_id=? WHERE id=?", (keep_id, aid)); con.execute("RELEASE al")
+                    con.execute("SAVEPOINT al")
+                    if (con.execute("SELECT lower(alias) FROM entity_aliases WHERE id=?", (aid,)).fetchone() or [""])[0] == keep[0].lower():
+                        raise sqlite3.IntegrityError("the kept record's own name is not its alias")
+                    con.execute("UPDATE entity_aliases SET entity_id=? WHERE id=?", (keep_id, aid)); con.execute("RELEASE al")
                 except sqlite3.IntegrityError:
                     con.execute("ROLLBACK TO al"); con.execute("RELEASE al")
                     snap["dropped_aliases"] = snap.get("dropped_aliases", []) + [dict(zip(("id", "alias", "alias_key", "source", "source_ref", "note", "created"), con.execute("SELECT id,alias,alias_key,source,source_ref,note,created FROM entity_aliases WHERE id=?", (aid,)).fetchone()))]
