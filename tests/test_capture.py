@@ -65,10 +65,15 @@ class Capture(unittest.TestCase):
         self.assertEqual(changed["status"], "filed"); self.assertNotEqual(changed["ev_id"], ev)
         self.assertEqual([c["status"] for c in capture.history(self.con, entity_id=self.eid)], ["filed", "unchanged", "filed"])
 
-    def test_a_login_wall_is_filed_with_a_warning_and_an_unreachable_page_is_a_recorded_failure(self):
+    def test_a_login_wall_an_empty_page_and_an_error_page_are_rejected_not_filed(self):
+        before = self.con.execute("SELECT COUNT(*) FROM evidence").fetchone()[0]
         r = self.cap("/wall")
-        self.assertEqual(r["status"], "filed"); self.assertIn("login", r["warning"])
-        m = self.cap("/missing"); self.assertIn("HTTP 404", m["warning"])
+        self.assertEqual((r["status"], r["note"]), ("rejected", "could not be captured programmatically")); self.assertIn("could not be captured programmatically", r["summary"])
+        Handler.pages["/form"] = "<html><body><h1>Welcome</h1><form>Email or phone number <input type='password'> Log In Forgot password? Create new account</form>" + "<p>text</p>" * 80 + "</body></html>"
+        self.assertEqual(self.cap("/form")["status"], "rejected")
+        m = self.cap("/missing"); self.assertEqual(m["status"], "rejected"); self.assertIn("HTTP 404", m["warning"])
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM evidence").fetchone()[0], before)                # nothing was filed
+        self.assertEqual({c["status"] for c in capture.history(self.con)}, {"rejected"})
         dead = capture.run(self.case, "http://127.0.0.1:9/", allow_private=True, render="html")
         self.assertEqual(dead["status"], "failed")
         with self.assertRaises(ValueError):
@@ -80,6 +85,10 @@ class Capture(unittest.TestCase):
         pdfb = tiny_pdf("Example Club page printed by the browser " + "x" * 1200)
         r = capture.run(self.case, self.base + "/club", allow_private=True, pdf=lambda url, out: Path(out).write_bytes(pdfb) or True)
         self.assertEqual(r["status"], "filed"); self.assertIn("headless browser", r["note"])
+        walled = tiny_pdf("Log In Email or phone number Password Forgot password " + "x" * 1000)             # the page printed fine, but what it shows is a login form
+        Handler.pages["/club2"] = BODY.replace("every week", "every day")
+        r2 = capture.run(self.case, self.base + "/club2", allow_private=True, pdf=lambda url, out: Path(out).write_bytes(walled) or True)
+        self.assertEqual((r2["status"], r2["note"]), ("rejected", "could not be captured programmatically"))
         from runner import config
         spec = config.discover(ROOT / "connectors")["tool-web-capture"]
         self.assertEqual((spec["kind"], spec["once"]), ("job", True))

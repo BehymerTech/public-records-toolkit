@@ -426,7 +426,7 @@ CREATE TABLE IF NOT EXISTS address_workflow (
   ran        TEXT NOT NULL DEFAULT ''
 );
 
--- Every attempt of the web capture workflow (datastore/capture.py). status: filed | unchanged | duplicate | queued | failed. text_sha fingerprints the page's visible text.
+-- Every attempt of the web capture workflow (datastore/capture.py). status: filed | unchanged | duplicate | queued | rejected | failed. text_sha fingerprints the page's visible text.
 CREATE TABLE IF NOT EXISTS web_captures (
   id        TEXT PRIMARY KEY,
   url       TEXT NOT NULL,                                 -- as requested

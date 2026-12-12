@@ -12,8 +12,9 @@ saved connector config on a schedule):
   5. process it               the copy goes into the dropbox with its source address and capture time, and through the same pipeline as an upload: hashed (an identical
                               file is not stored twice), text extracted, people and businesses it names noted, a task opened for review
   6. tie it to a record       when started from a person, business or social account, a captured_page fact (address, date, evidence item) is added to it
-Every attempt is one row in web_captures (address, record, evidence item, status: filed, unchanged, duplicate, queued, failed; a warning when the page looks like a login wall
-or came back empty). A page behind a login is captured as the visitor sees it, which may be only the login page: say so, and use a manual capture for the rest.
+Every attempt is one row in web_captures (address, record, evidence item, status: filed, unchanged, duplicate, queued, rejected, failed). A page that cannot be rendered
+fully (empty, a login or sign-up form, a script or browser check, an HTTP error) is REJECTED, not filed: the note says "could not be captured programmatically" and the
+warning says why; use a manual capture while logged in for those.
 A scheduled run of the same workflow is a page monitor: it only files something when the page's text changed."""
 import datetime as dt, hashlib, ipaddress, json, os, re, shutil, socket, subprocess, tempfile, urllib.error, urllib.parse, urllib.request
 from html.parser import HTMLParser
@@ -22,6 +23,8 @@ from . import store
 
 UA = "Mozilla/5.0 (compatible; public-records-toolkit page capture; +https://github.com/BehymerTech/public-records-toolkit)"
 MAX_BYTES = 8 * 1024 * 1024
+REJECTED = "could not be captured programmatically"
+SIGNS = ("log in", "sign in", "forgot password", "forgot your password", "forgotten password", "email or phone", "create new account", "create an account", "sign up", "password", "enable javascript", "checking your browser")
 WALL = re.compile(r"(log ?in|sign ?in|sign up|create an account|join )[^.\n]{0,40}(to|for) (continue|see|view|access)|you must (log|sign) in|enable javascript|checking your browser", re.I)
 EXT = {"text/html": ".html", "application/xhtml+xml": ".html", "application/pdf": ".pdf", "image/png": ".png", "image/jpeg": ".jpg", "text/plain": ".txt", "application/json": ".json"}
 
@@ -91,6 +94,33 @@ def visible_text(html):
         pass
     return re.sub(r"\s+", " ", p.title).strip(), re.sub(r"\n\s*\n+", "\n\n", re.sub(r"[ \t]+", " ", "".join(p.out))).strip()
 
+def wall_reason(text, html="", status=200, check_length=True):
+    """Why a page is not worth filing, or ''. A page that is empty, that is a login or sign-up form (a password box, or several of the words a login page uses), that
+    asks for JavaScript or a browser check, or that the site answered with an error, shows nothing about the subject: it is rejected, not filed."""
+    if status >= 400:
+        return f"the site answered HTTP {status}"
+    low = (text or "")[:3000].lower()
+    if check_length and len(text or "") < 400:
+        return "the page is empty or nearly empty"
+    if WALL.search(low):
+        return "the page asks the visitor to log in, enable scripts or pass a browser check"
+    hits = [s for s in SIGNS if s in low]
+    if len(hits) >= 3 or (re.search(r"type=[\"']?password", html or "", re.I) and ("log in" in low or "sign in" in low)):
+        return "the page is a login or sign-up form (" + ", ".join(hits[:4]) + ")"
+    return ""
+
+def pdf_text(data):
+    """The text layer of a PDF held in memory (pdftotext), or '' when the tool is missing."""
+    exe = shutil.which("pdftotext")
+    if not exe:
+        return ""
+    with tempfile.TemporaryDirectory() as td:
+        f = Path(td) / "p.pdf"; f.write_bytes(data)
+        try:
+            return subprocess.run([exe, "-layout", str(f), "-"], capture_output=True, text=True, timeout=60).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+
 def fingerprint(text):
     """What 'the page changed' means: its visible words, ignoring spacing and case."""
     return hashlib.sha256(" ".join(re.findall(r"\w+", text.lower())).encode()).hexdigest()
@@ -153,10 +183,9 @@ def run(case_dir, url, entity_id="", title="", connectors_root=None, render="aut
         is_html = got["content_type"] in ("text/html", "application/xhtml+xml", "")
         ptitle, text = visible_text(got["body"]) if is_html else ("", "")
         warn = ""
-        if is_html and (len(text) < 400 or WALL.search(text[:3000])):
-            warn = "the page is empty or looks like a login or script wall: it may show only what a logged-out visitor sees. A manual capture while logged in is the fuller record"
-        if got["status"] >= 400:
-            warn = (f"the site answered HTTP {got['status']}; " + warn).strip("; ")
+        why = wall_reason(text, got["body"].decode("utf-8", "replace") if is_html else "", got["status"]) if (is_html or got["status"] >= 400) else ""
+        if why:
+            return record("rejected", final_url=final, note=REJECTED, warning=why, summary=f"{url}: {REJECTED} ({why}). Nothing was filed. Capture it by hand while logged in, or upload a saved copy")
         if got["truncated"]:
             warn = (warn + "; the page is larger than 8 MB and was cut off").strip("; ")
         sha = fingerprint(text) if is_html else hashlib.sha256(got["body"]).hexdigest()
@@ -174,6 +203,10 @@ def run(case_dir, url, entity_id="", title="", connectors_root=None, render="aut
                 out = Path(td) / "page.pdf"
                 if (pdf or render_pdf)(final, str(out)):
                     data, ext, how = out.read_bytes(), ".pdf", "a PDF printed by a headless browser after the page's scripts ran"
+                    rendered = pdf_text(data)
+                    why = wall_reason(rendered, "", 200, check_length=False) if rendered.strip() else ""
+                    if why:                                              # the scripts ran and what the visitor sees is a login form
+                        return record("rejected", final_url=final, note=REJECTED, warning=why, summary=f"{url}: {REJECTED} ({why}). Nothing was filed. Capture it by hand while logged in, or upload a saved copy")
         if ext == ".bin":
             return record("failed", final_url=final, note=f"content type {got['content_type']!r} is not one that can be filed", summary=f"{url}: a {got['content_type']} file cannot be filed here")
         ref = f"captured {now} by {actor or 'the web-capture workflow'}; HTTP {got['status']}; kept as {how}" + (f"; requested {url}" if final != url else "")
