@@ -66,7 +66,8 @@ class Login(unittest.TestCase):
 
     def test_accept_with_comment_keeps_the_ai_result_in_the_comments_and_can_pass_it_back(self):
         users.create(self.case, "joe", "a long enough pass", role="admin"); self.sign_in("joe", "a long enough pass")
-        aid = next(r["id"] for r in self.call("GET", "/api/actions")[1]["rows"] if r["status"] != "complete")
+        con = store.connect(self.db); seeded = {r[0] for r in con.execute("SELECT target_id FROM comments")}; con.close()               # the setUp comment sits on one task: use another
+        aid = next(r["id"] for r in self.call("GET", "/api/actions")[1]["rows"] if r["status"] != "complete" and r["id"] not in seeded)
         self.call("PUT", f"/api/actions/{aid}/ai-class", {"class": "ai"})
         con = store.connect(self.db); aiqueue.claim(con, 50); aiqueue.submit(con, aid, "Two people match."); con.commit(); con.close()
         s, d, _ = self.call("PUT", f"/api/actions/{aid}/review", {"accepted": True, "comment": "Check the second one too.", "then": "ai"})
