@@ -41,6 +41,7 @@ class Groups(unittest.TestCase):
         con.commit(); con.close()
         self.assertEqual(self.call("POST", "/api/entities/duplicates/join-aligned", {"dry_run": True})[1], {"groups": 0})      # the swapped third record has no matching line
         con = store.connect(self.db); store.add_fact(con, self.c, "pay_event", "$8.68", note=line % "Other.pdf", date="2017-03-20"); con.commit(); con.close()
+        pay = self.mine()[0]["pay"]; self.assertEqual([r["date"] for r in pay], ["2017-03-20"] * 3); self.assertEqual({r["entity"] for r in pay}, {self.a, self.b, self.c})
         self.assertEqual(self.call("POST", "/api/entities/duplicates/join-aligned", {"dry_run": True})[1], {"groups": 1})
         self.assertEqual(self.call("POST", "/api/entities/duplicates/join-aligned", {})[1], {"groups": 1})
         self.assertEqual(self.mine(), [])
