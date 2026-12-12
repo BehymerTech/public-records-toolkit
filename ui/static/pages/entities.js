@@ -1,5 +1,6 @@
 // Entities page (route #entities): search people, businesses and addresses; open one for its facts grouped by field, with sources.
 import { h, qs, evLinks, pager, sortHead, commentsPanel } from "/app.js";
+import { captureForm } from "/capture.js";
 import { icon, typeIcon, platformBadge, platformOf } from "/icons.js";
 
 const FLAGS = { "": "Any", state_id: "Has an official ID", no_id: "Person without an ID", ambiguous: "Ambiguous-name bucket", dupes: "Possible duplicates (same name)" };
@@ -295,6 +296,7 @@ async function detail(root, api, id, all = false) {
     e.type === "Social" ? ownersBlock(api, id, d.owners || [], () => detail(root, api, id)) : "",
     e.type === "Person" || e.type === "Business" ? accountsBlock(api, e, d.accounts || [], () => detail(root, api, id)) : "",
     e.type === "Address" ? addressFlowBlock(api, e) : "",
+    e.type === "Person" || e.type === "Business" || e.type === "Social" ? captureBlock(api, e) : "",
     e.type === "Person" || e.type === "Business" ? parcelsBlock(api, e) : "",
     boardBlock(d.board_activity || []),
     connectionsBlock(d.connections || [], id),
@@ -466,6 +468,21 @@ function addressFlowBlock(api, e) {
   auto.addEventListener("change", async () => { try { await api.put("/api/address-workflow/settings", { automatic: auto.checked }); } catch (x) { msg.className = "msg err"; msg.textContent = x.message; auto.checked = !auto.checked; } });
   api.get(`/api/entities/${e.id}/address-workflow`).then((r) => show(r.state)).catch(() => {});
   box.append(out, h("div", {}, btn), h("details", {}, h("summary", {}, "The county is wrong or unknown"), h("div", { class: "small" }, "Set it yourself: ", county, " ", setBtn)), h("div", {}, autoRow), msg);
+  return box;
+}
+
+// On a person, business or social account: capture a web page or profile as evidence (tied to this record), and the history of captures.
+function captureBlock(api, e) {
+  const box = h("div", { class: "fieldblock" }, h("h2", {}, "Web capture")), body = h("div", {}), list = h("div", {});
+  const draw = async () => {
+    const d = await api.get(`/api/entities/${e.id}/captures`);
+    body.replaceChildren(captureForm(api, { entityId: e.id, url: d.suggest[0] || "", onDone: draw,
+      note: (d.suggest.length > 1 ? "Other addresses on record: " + d.suggest.slice(1).join(", ") + ". " : "") + "Saved as evidence and tied to " + e.name + ". Capture it again later and it only files something new if the page's text changed." + (d.browser ? "" : " No Chrome or Chromium is installed here, so the page is saved as the server sent it (scripts not run).") }));
+    list.replaceChildren(d.captures.length ? h("ul", { class: "runs" }, d.captures.map((c) => h("li", {}, h("span", { class: "badge " + (c.status === "filed" ? "complete" : c.status === "failed" ? "new" : "pending") }, c.status), " ", c.captured.slice(0, 10), " ",
+      h("a", { href: c.final_url || c.url, target: "_blank", rel: "noopener noreferrer" }, c.url), c.ev_id ? [" ", h("a", { href: "#evidence/" + c.ev_id }, c.ev_id)] : "", c.warning ? h("span", { class: "small" }, " (" + c.warning + ")") : ""))) : h("p", { class: "small" }, "Nothing captured for this record yet."));
+  };
+  draw().catch(() => {});
+  box.append(body, list);
   return box;
 }
 

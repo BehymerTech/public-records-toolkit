@@ -288,13 +288,15 @@ def run_once(case_dir, connector_id, raw_inputs, connectors_root, accept_restric
     if why:
         raise ConnectorError(why)
     inputs = config.validate_inputs(spec, schedule.resolve_inputs(raw_inputs or {}, spec=spec))
+    if spec.get("kind") == "job":                                  # a job that says `once: true` (it takes its input from the page, like the web capture)
+        return run_job(spec["_dir"], case_dir, inputs)
     return run(spec["_dir"], case_dir, inputs, accept_restricted)
 
 def once_blocked(case_dir, spec):
     """Why a connector cannot be run once from the page, or '' when it can."""
     if spec.get("kind") == "manual":
         return "this source is captured by hand: follow the steps and upload what you save"
-    if spec.get("kind") in ("transform", "job"):
+    if spec.get("kind") == "transform" or (spec.get("kind") == "job" and not spec.get("once")):
         return "this is a processing step, not a search; it runs from Workflows"
     gone = [s["name"] for s in secrets.missing_required(case_dir, spec)]
     if gone:

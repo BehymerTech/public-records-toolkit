@@ -425,3 +425,19 @@ CREATE TABLE IF NOT EXISTS address_workflow (
   manual     INTEGER NOT NULL DEFAULT 0,                    -- 1 when a person ran it from the address page
   ran        TEXT NOT NULL DEFAULT ''
 );
+
+-- Every attempt of the web capture workflow (datastore/capture.py). status: filed | unchanged | duplicate | queued | failed. text_sha fingerprints the page's visible text.
+CREATE TABLE IF NOT EXISTS web_captures (
+  id        TEXT PRIMARY KEY,
+  url       TEXT NOT NULL,                                 -- as requested
+  final_url TEXT NOT NULL DEFAULT '',                      -- after redirects
+  entity_id TEXT NOT NULL DEFAULT '',                      -- the person, business or account it was started from ('' for none)
+  ev_id     TEXT NOT NULL DEFAULT '',
+  status    TEXT NOT NULL,
+  warning   TEXT NOT NULL DEFAULT '',
+  note      TEXT NOT NULL DEFAULT '',
+  text_sha  TEXT NOT NULL DEFAULT '',
+  captured  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_web_captures_url ON web_captures(url);
+CREATE INDEX IF NOT EXISTS idx_web_captures_entity ON web_captures(entity_id);

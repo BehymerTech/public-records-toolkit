@@ -1,0 +1,195 @@
+"""Capture a web page or social media page as evidence and hand it to the normal processing. Standard library only (a headless browser is used when one is installed).
+
+    capture.run(case_dir, url, entity_id="", title="")
+
+One workflow, whoever starts it (the Capture button on the Documents page, the Web capture block on a person, business or social account, the connectors page, or a
+saved connector config on a schedule):
+  1. check the address        http or https only, and the host must be on the public internet (a page on this machine or a private network is refused)
+  2. read the page            what the server sends: status, final address after redirects, content type, the page itself (at most 8 MB)
+  3. has it changed?          a fingerprint of the page's visible text is compared with the last capture of the same address; an unchanged page records a check and files nothing
+  4. keep a readable copy     a PDF printed by a headless browser (Chrome or Chromium: it runs the page's scripts, so a page built in the browser is captured as seen). With no
+                              browser, the page as the server sent it (HTML). A file that is not a web page (a PDF, an image) is kept as it is
+  5. process it               the copy goes into the dropbox with its source address and capture time, and through the same pipeline as an upload: hashed (an identical
+                              file is not stored twice), text extracted, people and businesses it names noted, a task opened for review
+  6. tie it to a record       when started from a person, business or social account, a captured_page fact (address, date, evidence item) is added to it
+Every attempt is one row in web_captures (address, record, evidence item, status: filed, unchanged, duplicate, queued, failed; a warning when the page looks like a login wall
+or came back empty). A page behind a login is captured as the visitor sees it, which may be only the login page: say so, and use a manual capture for the rest.
+A scheduled run of the same workflow is a page monitor: it only files something when the page's text changed."""
+import datetime as dt, hashlib, ipaddress, json, os, re, shutil, socket, subprocess, tempfile, urllib.error, urllib.parse, urllib.request
+from html.parser import HTMLParser
+from pathlib import Path
+from . import store
+
+UA = "Mozilla/5.0 (compatible; public-records-toolkit page capture; +https://github.com/BehymerTech/public-records-toolkit)"
+MAX_BYTES = 8 * 1024 * 1024
+WALL = re.compile(r"(log ?in|sign ?in|sign up|create an account|join )[^.\n]{0,40}(to|for) (continue|see|view|access)|you must (log|sign) in|enable javascript|checking your browser", re.I)
+EXT = {"text/html": ".html", "application/xhtml+xml": ".html", "application/pdf": ".pdf", "image/png": ".png", "image/jpeg": ".jpg", "text/plain": ".txt", "application/json": ".json"}
+
+def check_url(url, allow_private=None):
+    """The address cleaned up, or ValueError saying why it is refused."""
+    u = urllib.parse.urlparse(str(url or "").strip())
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise ValueError("give a full web address starting with http:// or https://")
+    if u.username or u.password:
+        raise ValueError("an address with a user name or password in it is not captured")
+    if allow_private is None:
+        allow_private = os.environ.get("WEB_CAPTURE_ALLOW_PRIVATE") == "1"
+    if not allow_private:
+        try:
+            infos = socket.getaddrinfo(u.hostname, u.port or (443 if u.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
+        except OSError:
+            raise ValueError(f"{u.hostname} could not be found")
+        for i in infos:
+            ip = ipaddress.ip_address(i[4][0])
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+                raise ValueError("that address is on this machine or a private network, not the public internet: it is not captured")
+    return urllib.parse.urlunparse(u._replace(fragment=""))
+
+def fetch(url, opener=None):
+    """{status, final_url, content_type, body, error} for a GET. An HTTP error status still returns its body (a 404 page is a record too)."""
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,application/xhtml+xml,application/pdf;q=0.9,*/*;q=0.5"})
+    try:
+        with (opener or urllib.request.urlopen)(req, timeout=45) as r:
+            body = r.read(MAX_BYTES + 1)
+            return {"status": getattr(r, "status", 200), "final_url": r.geturl(), "content_type": (r.headers.get_content_type() or "").lower(), "body": body[:MAX_BYTES], "truncated": len(body) > MAX_BYTES, "error": ""}
+    except urllib.error.HTTPError as e:
+        try:
+            return {"status": e.code, "final_url": url, "content_type": (e.headers.get_content_type() or "").lower() if e.headers else "", "body": e.read(MAX_BYTES), "truncated": False, "error": f"HTTP {e.code}"}
+        finally:
+            e.close()
+    except Exception as e:
+        return {"status": 0, "final_url": url, "content_type": "", "body": b"", "truncated": False, "error": str(e)[:200]}
+
+class _Plain(HTMLParser):
+    def __init__(self):
+        super().__init__(); self.out, self.skip, self.title, self.in_title = [], 0, "", False
+    def handle_starttag(self, tag, attrs):
+        self.skip += tag in ("script", "style", "noscript", "template")
+        self.in_title = tag == "title"
+        if tag in ("br", "p", "div", "tr", "li", "h1", "h2", "h3", "h4", "table"):
+            self.out.append("\n")
+        if tag == "meta":
+            a = dict(attrs)
+            if a.get("property") in ("og:title", "og:description") and a.get("content"):
+                self.out.append(f"\n{a['content']}\n")
+    def handle_endtag(self, tag):
+        self.skip -= (tag in ("script", "style", "noscript", "template")) and self.skip > 0
+        if tag == "title":
+            self.in_title = False
+    def handle_data(self, d):
+        if self.in_title:
+            self.title += d
+        if not self.skip:
+            self.out.append(d)
+
+def visible_text(html):
+    """(title, visible text) of an HTML page: no scripts or styles; the page's own description (og:title, og:description) included because social pages hide the rest."""
+    p = _Plain()
+    try:
+        p.feed(html if isinstance(html, str) else html.decode("utf-8", "replace"))
+    except Exception:
+        pass
+    return re.sub(r"\s+", " ", p.title).strip(), re.sub(r"\n\s*\n+", "\n\n", re.sub(r"[ \t]+", " ", "".join(p.out))).strip()
+
+def fingerprint(text):
+    """What 'the page changed' means: its visible words, ignoring spacing and case."""
+    return hashlib.sha256(" ".join(re.findall(r"\w+", text.lower())).encode()).hexdigest()
+
+def browser():
+    """Path to a headless-capable Chrome or Chromium (WEB_CAPTURE_BROWSER overrides), or ''."""
+    for c in filter(None, [os.environ.get("WEB_CAPTURE_BROWSER"), "google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"]):
+        p = shutil.which(c)
+        if p:
+            return p
+    return ""
+
+def render_pdf(url, out, exe=None, timeout=90):
+    """Print the page to a PDF with a headless browser, after its scripts have run. True when a non-empty PDF was written."""
+    exe = exe or browser()
+    if not exe:
+        return False
+    with tempfile.TemporaryDirectory() as prof:
+        try:
+            subprocess.run([exe, "--headless=new", "--disable-gpu", "--no-sandbox", "--hide-scrollbars", f"--user-data-dir={prof}", "--virtual-time-budget=10000", "--no-pdf-header-footer",
+                            f"--print-to-pdf={out}", url], capture_output=True, timeout=timeout, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+    p = Path(out)
+    return p.exists() and p.stat().st_size > 1000 and p.read_bytes()[:4] == b"%PDF"
+
+def _slug(url):
+    u = urllib.parse.urlparse(url)
+    return re.sub(r"[^a-z0-9]+", "-", (u.hostname + u.path).lower()).strip("-")[:60] or "page"
+
+def history(con, url="", entity_id="", limit=30):
+    q, a = "SELECT id, url, final_url, entity_id, ev_id, status, warning, note, captured FROM web_captures WHERE 1=1", []
+    if url:
+        q += " AND url=?"; a.append(url)
+    if entity_id:
+        q += " AND entity_id=?"; a.append(entity_id)
+    return [dict(zip(("id", "url", "final_url", "entity_id", "ev_id", "status", "warning", "note", "captured"), r)) for r in con.execute(q + " ORDER BY captured DESC, rowid DESC LIMIT ?", a + [limit])]
+
+def run(case_dir, url, entity_id="", title="", connectors_root=None, render="auto", allow_private=None, opener=None, pdf=None, actor=""):
+    """Capture one page. Returns {status, ev_id, warning, summary, ...}; raises ValueError for an address that is refused. `render`: auto (browser if there is one),
+    html (the page as sent). `opener`/`pdf` replace the network and the browser (tests)."""
+    from runner import pipeline
+    case = Path(case_dir)
+    url = check_url(url, allow_private)
+    root = Path(connectors_root) if connectors_root else Path(__file__).resolve().parents[1] / "connectors"
+    con = store.connect(case / "datastore" / "case.db")
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    def record(status, **kw):
+        con.execute("INSERT INTO web_captures(id,url,final_url,entity_id,ev_id,status,warning,note,text_sha,captured) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    (store.new_id(), url, kw.get("final_url", url), entity_id, kw.get("ev_id", ""), status, kw.get("warning", ""), kw.get("note", ""), kw.get("sha", ""), now))
+        con.commit()
+        return {"status": status, **kw}
+    try:
+        if entity_id and not con.execute("SELECT 1 FROM entities WHERE id=?", (entity_id,)).fetchone():
+            raise ValueError("no such record to tie the capture to")
+        got = fetch(url, opener)
+        if got["status"] == 0 or (not got["body"] and got["status"] not in (200, 204)):
+            return record("failed", note=got["error"] or "no answer", summary=f"could not capture {url}: {got['error'] or 'no answer'}")
+        final = got["final_url"]
+        is_html = got["content_type"] in ("text/html", "application/xhtml+xml", "")
+        ptitle, text = visible_text(got["body"]) if is_html else ("", "")
+        warn = ""
+        if is_html and (len(text) < 400 or WALL.search(text[:3000])):
+            warn = "the page is empty or looks like a login or script wall: it may show only what a logged-out visitor sees. A manual capture while logged in is the fuller record"
+        if got["status"] >= 400:
+            warn = (f"the site answered HTTP {got['status']}; " + warn).strip("; ")
+        if got["truncated"]:
+            warn = (warn + "; the page is larger than 8 MB and was cut off").strip("; ")
+        sha = fingerprint(text) if is_html else hashlib.sha256(got["body"]).hexdigest()
+        prev = con.execute("SELECT ev_id FROM web_captures WHERE url=? AND text_sha=? AND status IN ('filed','unchanged','duplicate') AND ev_id!='' ORDER BY captured DESC, rowid DESC LIMIT 1", (url, sha)).fetchone()
+        last = con.execute("SELECT text_sha FROM web_captures WHERE url=? AND status IN ('filed','unchanged','duplicate') ORDER BY captured DESC, rowid DESC LIMIT 1", (url,)).fetchone()
+        if prev and last and last[0] == sha:
+            if entity_id:
+                store.add_fact(con, entity_id, "captured_page", final, note=f"checked {now[:10]}: unchanged since the capture in {prev[0]}", date=now[:10], evidence=prev[0], tier="T3", record_ref=prev[0], loaded_from="web-capture")
+            return record("unchanged", final_url=final, ev_id=prev[0], sha=sha, warning=warn, summary=f"{url}: unchanged since the last capture ({prev[0]}); nothing new filed")
+        stem = f"web-{_slug(final)}-{now[:10].replace('-', '')}"
+        data, ext = got["body"], EXT.get(got["content_type"], ".html" if is_html else ".bin")
+        how = "the page as the server sent it"
+        if is_html and render != "html":
+            with tempfile.TemporaryDirectory() as td:
+                out = Path(td) / "page.pdf"
+                if (pdf or render_pdf)(final, str(out)):
+                    data, ext, how = out.read_bytes(), ".pdf", "a PDF printed by a headless browser after the page's scripts ran"
+        if ext == ".bin":
+            return record("failed", final_url=final, note=f"content type {got['content_type']!r} is not one that can be filed", summary=f"{url}: a {got['content_type']} file cannot be filed here")
+        ref = f"captured {now} by {actor or 'the web-capture workflow'}; HTTP {got['status']}; kept as {how}" + (f"; requested {url}" if final != url else "")
+        stored = pipeline.accept(case, stem + ext, data, source={"connector": "tool-web-capture", "title": title or ptitle or final, "url": final, "ref": ref, "captured": now})
+        results = pipeline.run_all(case, root, log=lambda m: None)
+        res = next((r for r in results if r.get("file") == stored), None)
+        if res is None:                                                   # the dropbox is busy with another file: ours waits in the inbox and is processed with the next run
+            return record("queued", final_url=final, sha=sha, warning=warn, note=how, summary=f"{url}: saved to the dropbox inbox; it will be processed when the dropbox is free")
+        ev_id = res.get("ev_id") or ""
+        if res["status"] == "failed":
+            return record("failed", final_url=final, note=res.get("message", ""), summary=f"{url}: captured but processing failed: {res.get('message', '')}", warning=warn)
+        status = "duplicate" if res["status"] == "duplicate" else "filed"
+        if entity_id and ev_id:
+            store.add_fact(con, entity_id, "captured_page", final, note=("identical to an earlier capture" if status == "duplicate" else f"captured {now[:10]}") + (f" (warning: {warn})" if warn else ""),
+                           date=now[:10], evidence=ev_id, tier="T3", record_ref=ev_id, loaded_from="web-capture")
+        return record(status, final_url=final, ev_id=ev_id, sha=sha, warning=warn, note=how,
+                      summary=f"{url}: {'identical file already filed as ' + ev_id if status == 'duplicate' else 'filed as ' + ev_id} ({how})" + (f". Warning: {warn}" if warn else ""))
+    finally:
+        con.close()

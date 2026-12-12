@@ -1,0 +1,23 @@
+id: tool-web-capture
+kind: job                      # works on the case itself: the page goes through the dropbox pipeline and is filed like an upload
+once: true                     # may be run once from the connectors page with the address typed there
+jurisdiction: any
+title: Capture a web page or social media page as evidence and process it
+tier: T3
+sensitivity: normal
+fetch: python3 fetch.py
+timeout: 600
+inputs:
+  - {name: url, type: string, required: true, note: "the full address of the page (https://...). A page on this machine or a private network is refused"}
+  - {name: entity_id, type: string, required: false, note: "tie the capture to this person, business or social account (the record's id); adds a captured_page fact"}
+  - {name: title, type: string, required: false, note: "a label for the evidence item (default: the page's own title)"}
+  - {name: render, type: string, required: false, note: "auto (default): a PDF printed by a headless browser when Chrome or Chromium is installed, else the page as sent; html: always the page as sent"}
+emits:
+  evidence: {type: document}
+  facts:
+    - {entity_type: Person, field: captured_page}       # only when entity_id names the record; the rest come from the normal processing of the saved copy (names the case holds)
+    - {entity_type: Business, field: captured_page}
+    - {entity_type: Social, field: captured_page}
+polling: {recommended: weekly, minimum: daily}      # a scheduled run is a page monitor: it files something only when the page's visible text changed
+rate_limit: 1 page per run
+terms_note: "Fetches one public web address from this machine and keeps what it shows. Check the site's terms before capturing at scale. A page behind a login is captured as a logged-out visitor sees it, often only a login page (the result says so): capture it by hand while logged in instead. Nothing is sent from the case except the request for the page. A run on a schedule re-reads the page and files a new item only if its visible text changed."
