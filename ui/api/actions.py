@@ -332,7 +332,9 @@ def register(routes, ctx):
             if act == "apply":
                 create = (body or {}).get("create")
                 create = {k: v for k, v in create.items() if isinstance(k, str) and isinstance(v, str)} if isinstance(create, dict) else None
-                ok, why = enrich.apply(con, m.group(1), who.name(), create=create)
+                use = (body or {}).get("use")
+                use = {k: v for k, v in use.items() if isinstance(k, str) and isinstance(v, str) and len(v) == 36} if isinstance(use, dict) else None
+                ok, why = enrich.apply(con, m.group(1), who.name(), create=create, use=use)
                 if not ok:
                     return 400, {"error": why}
                 if why:
