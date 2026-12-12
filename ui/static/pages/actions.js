@@ -133,6 +133,42 @@ export async function render(root, api, arg = "") {
   }
 
   // The AI pass: who may work the task first, and what the AI wrote. Its result is a suggestion until a person accepts or rejects it.
+  // The AI pass's changes for one task. Each one is decided on its own: the click shows what is happening right on that line ("applying…", then what was
+  // recorded and by whom, highlighted briefly) and only this block is redrawn, from a fresh read of that task's changes. Nothing else on the page reloads.
+  function changesBlock(a, flashId = "", say = "") {
+    const holder = h("div", { class: "aichanges", role: "group", "aria-label": "Changes by the AI pass" });
+    const redraw = async (flash, msg) => { try { a.changes = await api.get(`/api/actions/${a.id}/changes`); } catch (e) { msg = "saved, but could not re-read the list: " + e.message; } holder.replaceWith(changesBlock(a, flash, msg)); };
+    const ch = a.changes || [];
+    const say_ = h("div", { class: "small chgsay", role: "status" }, say);
+    const run = async (li, working, call, flash) => {
+      li.classList.add("chg-busy"); li.querySelectorAll("button").forEach((x) => (x.disabled = true));
+      const st = li.querySelector(".chgstate"); st.textContent = working;
+      try { await call(); await redraw(flash, ""); }
+      catch (e) { li.classList.remove("chg-busy"); li.querySelectorAll("button").forEach((x) => (x.disabled = false)); st.textContent = ""; li.querySelector(".chgerr").textContent = "Not saved: " + e.message; }
+    };
+    const btn = (t, fn, cls = "secondary") => { const b = h("button", { type: "button", class: cls }, t); b.addEventListener("click", fn); return b; };
+    const LABEL = { applied: "recorded", proposed: "needs approval", dismissed: "dismissed", undone: "undone" };
+    const outcome = (c) => c.status === "applied" ? `Recorded${c.decided_by ? (c.decided_by === "ai" ? " automatically" : " by " + c.decided_by) : ""}` : c.status === "dismissed" ? `Dismissed${c.decided_by ? " by " + c.decided_by : ""}` : c.status === "undone" ? `Undone${c.decided_by ? " by " + c.decided_by : ""}` : "";
+    const item = (c) => {
+      const li = h("li", { class: "chg-" + c.status + (c.id === flashId ? " chg-flash" : ""), "data-id": c.id });
+      const decide = (action, working, flash) => () => run(li, working, () => api.put("/api/enrichments/" + c.id, { action }), c.id);
+      li.append(h("span", { class: "badge " + (c.status === "applied" ? "complete" : c.status === "proposed" ? "new" : "") }, LABEL[c.status] || c.status), " ", h("span", { class: c.status === "dismissed" ? "struck" : "" }, c.summary),
+        h("div", { class: "small" }, `${c.confidence} confidence · `, c.evidence ? h("a", { href: "#evidence/" + c.evidence }, c.evidence) : "", ` · “${c.quote}”`, c.reason && c.status === "proposed" ? " · " + c.reason : ""),
+        h("div", { class: "small chgoutcome" }, outcome(c)), h("span", { class: "small chgstate", role: "status" }), h("span", { class: "small msg err chgerr" }), " ",
+        c.status === "applied" ? btn("Undo", decide("undo", "undoing…")) : c.status === "proposed" && c.evidence && c.quote ? h("span", {}, btn("Apply", decide("apply", "applying…"), "primary"), " ", btn("Dismiss", decide("dismiss", "dismissing…"))) : "");
+      return li;
+    };
+    const waiting = ch.filter((c) => c.status === "proposed" && c.evidence && c.quote && /^stated|^automatic/.test(c.reason));
+    const head = [h("strong", {}, "Changes by the AI pass"), " ", h("span", { class: "small" }, `${ch.filter((c) => c.status === "proposed").length} waiting · ${ch.filter((c) => c.status === "applied").length} recorded · ${ch.filter((c) => c.status === "dismissed").length} dismissed`)];
+    if (waiting.length > 1) {
+      const all = h("button", { type: "button", class: "primary" }, `Approve all ${waiting.length} verified`);
+      all.addEventListener("click", async () => { all.disabled = true; all.textContent = "approving…"; try { const r = await api.post("/api/enrichments/bulk", { action: "apply", action_ids: [a.id] }); await redraw("", `Approved ${r.done}${r.skipped.length ? `; ${r.skipped.length} could not be applied` : ""}.`); } catch (e) { all.disabled = false; all.textContent = `Approve all ${waiting.length} verified`; say_.textContent = "Not saved: " + e.message; } });
+      head.push(" ", all);
+    }
+    holder.append(...head, say_, h("ul", {}, ch.map(item)));
+    return holder;
+  }
+
   function aiBlock(a) {
     const box = h("div", { class: "small" });
     const state = a.review_state === "needed" ? "AI result waiting for your review" : a.review_state === "accepted" ? "AI result accepted" : a.review_state === "rejected" ? "AI result rejected; now a human task"
@@ -140,21 +176,7 @@ export async function render(root, api, arg = "") {
     const flip = h("button", { class: "link", type: "button", title: "Choose who works this first" }, a.ai_class === "ai" ? "make it a human task" : "send it to the AI pass");
     flip.addEventListener("click", async () => { try { await api.put(`/api/actions/${a.id}/ai-class`, { class: a.ai_class === "ai" ? "human" : "ai" }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } });
     box.append(h("span", { class: "badge " + (a.review_state === "needed" ? "new" : "") }, "AI pass"), " " + state + " · ", flip);
-    const ch = a.changes || [];
-    if (ch.length) {
-      // A decision on one change redraws only this task's AI block (fetched fresh), not the list: nothing else on the page moves or reloads.
-      const refresh = async () => { a.changes = await api.get(`/api/actions/${a.id}/changes`); box.replaceWith(aiBlock(a)); };
-      const act = (id, action) => async (ev) => { const b = ev && ev.currentTarget; if (b) b.disabled = true; try { await api.put("/api/enrichments/" + id, { action }); await refresh(); } catch (e) { if (b) b.disabled = false; note.textContent = "could not save: " + e.message; } };
-      const note = h("div", { class: "msg err small", role: "status" });
-      const btn = (t, fn, cls = "secondary") => { const b = h("button", { type: "button", class: cls }, t); b.addEventListener("click", fn); return b; };
-      const waiting = ch.filter((c) => c.status === "proposed" && c.evidence && c.quote && /^stated|^automatic/.test(c.reason));
-      const all = h("button", { type: "button", class: "primary" }, `Approve all ${waiting.length} verified`);
-      all.addEventListener("click", async () => { try { await api.post("/api/enrichments/bulk", { action: "apply", action_ids: [a.id] }); await refresh(); } catch (e) { note.textContent = "could not save: " + e.message; } });
-      box.append(note, h("div", { class: "aichanges" }, h("strong", {}, "Changes by the AI pass"), waiting.length > 1 ? [" ", all] : "", h("ul", {}, ch.map((c) => h("li", { class: "chg-" + c.status },
-        h("span", { class: "badge " + (c.status === "applied" ? "complete" : c.status === "proposed" ? "new" : "") }, c.status === "applied" ? "recorded" : c.status === "proposed" ? "needs approval" : c.status), " ", c.summary,
-        h("div", { class: "small" }, `${c.confidence} confidence · `, c.evidence ? h("a", { href: "#evidence/" + c.evidence }, c.evidence) : "", ` · “${c.quote}”`, c.reason && c.status !== "applied" ? " · " + c.reason : "", c.status === "applied" && c.decided_by === "ai" ? " · recorded automatically" : ""),
-        c.status === "applied" ? btn("Undo", act(c.id, "undo")) : c.status === "proposed" && c.evidence && c.quote ? h("span", {}, btn("Apply", act(c.id, "apply"), "primary"), " ", btn("Dismiss", act(c.id, "dismiss"))) : "")))));
-    }
+    if ((a.changes || []).length) box.append(changesBlock(a));
     if (a.ai_result) {
       const dec = (accepted) => async () => { try { await api.put(`/api/actions/${a.id}/review`, { accepted }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } };
       const yes = h("button", { class: "primary", type: "button" }, "Accept"), no = h("button", { class: "secondary", type: "button" }, "Reject"), more = h("button", { class: "secondary", type: "button" }, "Accept with comment…"), closeBtn = h("button", { class: "secondary", type: "button", title: "Accept the result and mark the task complete" }, "Accept and close");
