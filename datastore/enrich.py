@@ -119,7 +119,7 @@ def process(con, action_id, proposals, cfg=None, actor="ai"):
             out["proposed"] += 1
     return out
 
-ORG_WORDS = re.compile(r"\b(llc|inc|ltd|corp|co|club|band|creatives|schools?|board|university|college|church|foundation|association|center|group|company|department|district|office|academy|studios?|llp|lp)\b", re.I)
+ORG_WORDS = re.compile(r"\b(llc|inc|ltd|corp|co|club|band|creatives|schools?|sd|isd|csd|usd|district|board|university|college|church|foundation|association|center|group|company|department|district|office|academy|studios?|llp|lp)\b", re.I)
 
 def missing_slots(kind, payload, summary="", reason="", con=None):
     """[{slot, name, guess}] for the ends of a change that name no record yet. New proposals carry the names they were given; older ones are read back from the
