@@ -1,5 +1,5 @@
 """API for the People page: search entities (people, businesses, addresses) and open one with its facts, grouped by field."""
-from datastore import duplicates as dups, merge, photos, query, store, tags
+from datastore import careers, duplicates as dups, merge, photos, query, store, tags
 import re
 from . import _db
 
@@ -186,6 +186,51 @@ def register(routes, ctx):
         finally:
             con.close()
 
+    def _career_pairs(con, pairs):
+        cache = {}
+        ev = lambda e: cache.setdefault(e, careers.events(con, e))
+        return {(p[0], p[1]): careers.align(ev(p[0]), ev(p[1])) for p in pairs}
+
+    def _group_career(rs):
+        vs = [r["verdict"] for r in rs]
+        if "separate" in vs: return "separate"
+        if vs and all(v == "lines up" for v in vs): return "lines up"
+        if any(v in ("lines up", "consistent") for v in vs): return "consistent"
+        return "no overlap"
+
+    def _groups(con):
+        cleared = {r[0] for r in con.execute("SELECT entity_id FROM entity_tags WHERE tag_id=? AND source='suppressed'", (dups.TAG,))}
+        pairs = [p for p in dups.candidates(con) if not (p[0] in cleared and p[1] in cleared)]
+        return pairs, dups._components(pairs)
+
+    def join_aligned(ctx, m, body, q=None):
+        """Join every group whose pay histories line up for each pair in it and that the merge check allows. {"dry_run": true} only counts them."""
+        con = store.connect(_db.path(ctx))
+        try:
+            pairs, comps = _groups(con)
+            cp = _career_pairs(con, pairs)
+            todo = []
+            for comp in comps:
+                ids = set(comp)
+                rs = [cp[(p[0], p[1])] for p in pairs if p[0] in ids]
+                if len(comp) > 8 or _group_career(rs) != "lines up" or merge.check(con, comp)["conflicts"]:
+                    continue
+                weight = lambda e: (bool(con.execute("SELECT 1 FROM facts WHERE entity_id=? AND field='state_id'", (e,)).fetchone()), con.execute("SELECT COUNT(*) FROM facts WHERE entity_id=?", (e,)).fetchone()[0])
+                keep = max(comp, key=weight)
+                todo.append((keep, [e for e in comp if e != keep]))
+            if (body or {}).get("dry_run"):
+                return 200, {"groups": len(todo)}
+            done = 0
+            for keep, lose in todo:
+                try:
+                    merge.merge(con, keep, lose, how="pay-history"); done += 1
+                except merge.MergeError:
+                    continue
+            con.commit()
+            return 200, {"groups": done}
+        finally:
+            con.close()
+
     def duplicate_groups(ctx, m, body, q=None):
         """Possible duplicates grouped by partner: records joined by a candidate pair form one group. Each group lists its members (with what identifies them),
         the pairs and why, and any conflict that would stop a join."""
@@ -195,6 +240,7 @@ def register(routes, ctx):
         try:
             cleared = {r[0] for r in con.execute("SELECT entity_id FROM entity_tags WHERE tag_id=? AND source='suppressed'", (dups.TAG,))}
             pairs = [p for p in dups.candidates(con) if not (p[0] in cleared and p[1] in cleared)]          # both marked "not a duplicate": settled
+            cp = _career_pairs(con, pairs)
             rank = {"high": 0, "possible": 1}
             out = []
             for comp in dups._components(pairs):
@@ -213,7 +259,8 @@ def register(routes, ctx):
                 members.sort(key=lambda x: (-bool(x["state_ids"]), -x["facts"], x["name"]))
                 chk = merge.check(con, [x["id"] for x in members]) if 2 <= len(members) <= 50 else {"conflicts": ["too many records to join at once"], "warnings": []}
                 out.append({"id": members[0]["id"], "type": members[0]["type"], "members": members, "confidence": min((p[3] for p in ps), key=lambda c: rank.get(c, 2)),
-                            "pairs": [{"a": names.get(p[0], ""), "b": names.get(p[1], ""), "reason": p[2], "confidence": p[3]} for p in ps],
+                            "pairs": [{"a": names.get(p[0], ""), "b": names.get(p[1], ""), "reason": p[2], "confidence": p[3], "career": cp[(p[0], p[1])]["verdict"], "career_why": "; ".join(cp[(p[0], p[1])]["reasons"])} for p in ps],
+                            "career": _group_career([cp[(p[0], p[1])] for p in ps]),
                             "conflicts": chk["conflicts"], "warnings": chk["warnings"]})
             out.sort(key=lambda g: (rank.get(g["confidence"], 2), g["type"], g["members"][0]["name"]))
             return 200, {"groups": out}
@@ -244,6 +291,7 @@ def register(routes, ctx):
     routes.add("GET", r"/api/entities/duplicates", duplicates)
     routes.add("GET", r"/api/entities/duplicate-groups", duplicate_groups)
     routes.add("POST", r"/api/entities/duplicates/dismiss", duplicates_dismiss)
+    routes.add("POST", r"/api/entities/duplicates/join-aligned", join_aligned)
     routes.add("GET", r"/api/merges", merges_list)
     routes.add("POST", r"/api/merges/([0-9a-f-]{36})/undo", merge_undo)
     routes.add("GET", r"/api/entities/([0-9a-f-]{36})", detail)
