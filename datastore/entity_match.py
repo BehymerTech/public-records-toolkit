@@ -6,6 +6,8 @@ A name is reduced to its words: lower case, punctuation gone, legal endings (Inc
   0.8  one name's words all appear in the other's (at least two words)
   0.7  spelled almost the same (one or two letters off)
   0.6  most words shared
+A name that says what kind of organization it is (school district, university, college, church, hospital, bank) is never matched to one that says a different kind or none:
+"Riverton City SD" is not offered for "City of Riverton".
 Anything under 0.6 is not offered. A name shared by several records returns all of them, best first, and the caller lets a person choose."""
 import difflib, re
 from . import store
@@ -13,7 +15,18 @@ from .duplicates import LEGAL, STREET
 
 def words(name):
     t = re.sub(r"[^a-z0-9 ]+", " ", str(name or "").lower().replace("&", " and "))
-    return [STREET.get(w, w) for w in t.split() if w not in LEGAL]
+    ws = [STREET.get(w, w) for w in t.split() if w not in LEGAL]
+    ws = ["school" if w in ("sd", "isd", "csd", "usd", "schools") else w for w in ws]
+    if "school" in ws:                                           # "School District", "SD" and "Schools" are one way of saying the same thing
+        ws = [w for i, w in enumerate(ws) if not (w == "district" or (w == "school" and "school" in ws[:i]))]
+    return ws
+
+KIND = {"sd": "school", "isd": "school", "csd": "school", "usd": "school", "school": "school", "schools": "school", "district": "school", "university": "university", "college": "college",
+        "church": "church", "hospital": "hospital", "bank": "bank"}
+
+def kinds(ws):
+    """The kind of organization a name says it is (a school district, a church...), from its words. 'Riverton City SD' is a school district; 'City of Riverton' is not."""
+    return {KIND[w] for w in ws if w in KIND}
 
 def score(qw, cw):
     """(score, why) for the query words against a candidate's words, or (0, '')."""
@@ -21,6 +34,8 @@ def score(qw, cw):
         return 0.0, ""
     if qw == cw:
         return 1.0, "same name apart from the legal ending"
+    if kinds(qw) != kinds(cw):                                  # a school district is not the city it is named for, a church is not a bank: never offered as the same record
+        return 0.0, ""
     if sorted(qw) == sorted(cw):
         return 0.9, "same words in a different order"
     qs, cs = set(qw), set(cw)
