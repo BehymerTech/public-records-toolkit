@@ -7,7 +7,9 @@ An investigator describes each list in config/address-lookups.yaml:
         label: Tax-exempt organizations registered at the address
         file: investigation/evidence/raw-collections/irs-eo-bmf-oh-*/eo_oh.csv     # newest match of the glob, relative to the case folder
         encoding: utf-8                                                             # default cp1252
-        columns: {street: STREET, city: CITY, zip: ZIP, name: NAME}                 # the list's own headings (city and zip are optional)
+        columns: {street: STREET, city: CITY, zip: ZIP, name: NAME}                 # the list's own headings (city and zip are optional; name may be a list of headings, joined with spaces)
+        county: Montgomery                                                          # optional: the list covers this county only, so addresses elsewhere are not searched
+        list_all: false                                                             # default true; false keeps names of people who are NOT in the case out of the evidence (a voter list)
         show: [EIN, ICO]                                                            # extra headings to print with a hit
         name_order: as_is                                                           # as_is (a business, or First Last) or last_first (a county's LAST FIRST MIDDLE)
         link_kind: registered organization at                                       # the label of the link proposed when a name here is already in the case
@@ -28,6 +30,8 @@ def load(case_dir):
     out = []
     for x in (yaml.safe_load(p.read_text()) or {}).get("lookups") or []:
         if isinstance(x, dict) and x.get("id") and isinstance(x.get("columns"), dict) and x["columns"].get("street") and x["columns"].get("name"):
+            if isinstance(x["columns"]["name"], str):
+                x["columns"] = dict(x["columns"], name=[x["columns"]["name"]])
             out.append({**x, "id": re.sub(r"[^a-z0-9-]+", "-", str(x["id"]).lower()).strip("-")})
     return out
 
@@ -49,7 +53,7 @@ def build(case_dir, spec, source=None, log=lambda m: None):
     with (zf.open(next(x for x in zf.namelist() if x.lower().endswith(".csv"))) if zf else open(src, "rb")) as raw:
         r = csv.reader(io.TextIOWrapper(raw, encoding=enc, errors="replace", newline=""))
         head = [h.strip() for h in next(r)]
-        miss = [v for v in list(cols.values()) + list(spec.get("show") or []) if v not in head]
+        miss = [v for c, vs in cols.items() for v in (vs if isinstance(vs, list) else [vs]) if v not in head] + [v for v in spec.get("show") or [] if v not in head]
         if miss:
             raise ValueError(f"the list has no column(s) {', '.join(map(str, miss))}: check `columns` and `show` in address-lookups.yaml (it has {', '.join(head[:12])}…)")
         at = {h: i for i, h in enumerate(head)}
@@ -58,9 +62,10 @@ def build(case_dir, spec, source=None, log=lambda m: None):
         for row in r:
             z = re.sub(r"\D", "", g(row, cols.get("zip", "")))[:5] if cols.get("zip") else ""
             k = addresses.normalize(g(row, cols["street"]) + (" " + z if z else ""))
-            if not k["street"] or not g(row, cols["name"]):
+            nm = " ".join(x for x in (g(row, c) for c in cols["name"]) if x)
+            if not k["street"] or not nm:
                 continue
-            batch.append((k["street"], z, g(row, cols["name"]), json.dumps({c: g(row, c) for c in spec.get("show") or [] if g(row, c)})))
+            batch.append((k["street"], z, nm, json.dumps({c: g(row, c) for c in spec.get("show") or [] if g(row, c)})))
             if len(batch) >= 20000:
                 con.executemany("INSERT INTO rec VALUES (?,?,?,?)", batch); n += len(batch); batch = []
         con.executemany("INSERT INTO rec VALUES (?,?,?,?)", batch); n += len(batch)

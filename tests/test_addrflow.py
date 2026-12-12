@@ -74,8 +74,12 @@ class Flow(unittest.TestCase):
         b = self.addr("1 Main St, Riverton 45406", county="Other County")
         r = addrflow.run(self.con, self.case, b)
         self.assertEqual(r["status"], "no-source"); self.assertIn("county-sources.yaml", r["steps"][-1]["detail"])
-        c = self.addr("PO Box 5, Riverton 45406")
-        self.assertEqual(addrflow.run(self.con, self.case, c)["status"], "no-parcel")
+        c = self.addr("PO Box 5, Riverton 45406", county="")
+        self.assertEqual(addrflow.run(self.con, self.case, c)["status"], "mailing-only")
+        self.assertEqual(self.con.execute("SELECT value FROM facts WHERE entity_id=? AND field='address_use'", (c,)).fetchone()[0], "mailing address only (PO box)")
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM facts WHERE entity_id=? AND field='county'", (c,)).fetchone()[0], 0)      # never geocoded
+        d = self.addr("Main Street, Riverton 45406")
+        self.assertEqual(addrflow.run(self.con, self.case, d)["status"], "no-parcel")
 
     def test_the_county_is_geocoded_when_the_address_has_none(self):
         a = self.addr("100 Sample Ct, Riverton 45406", county="")
@@ -156,6 +160,20 @@ class More(Flow):
         links = self.con.execute("SELECT summary FROM ai_enrichments WHERE kind='link' AND summary LIKE '%registered at%'").fetchall()
         self.assertEqual(len(links), 1); self.assertIn("Acme Club LLC", links[0][0])
         self.assertIn("Stranger Co", self.con.execute("SELECT text_md FROM evidence_files WHERE ev_id=? AND role='text'", (r["ev_id"],)).fetchone()[0])
+
+    def test_a_voter_style_list_names_only_the_people_already_in_the_case(self):
+        from datastore import addrtables
+        (self.case / "lists" / "v.csv").write_text("LAST,FIRST,ADDR,ZIP,STATUS\nROE,CASEY,100 SAMPLE CT,45406,ACTIVE\nSTRANGER,PAT,100 SAMPLE CT,45406,ACTIVE\n")
+        (self.case / "config" / "address-lookups.yaml").write_text("lookups:\n  - id: v\n    label: Registered voter\n    file: lists/v.csv\n    encoding: utf-8\n    list_all: false\n    county: Elsewhere\n    columns: {street: ADDR, zip: ZIP, name: [FIRST, LAST]}\n    show: [STATUS]\n    link_kind: registered to vote at\n")
+        addrtables.build(self.case, addrtables.load(self.case)[0])
+        store.person(self.con, "Casey Roe"); a = self.addr("100 Sample Ct, Riverton 45406")
+        addrflow.run(self.con, self.case, a)
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM ai_enrichments WHERE summary LIKE '%registered to vote at%'").fetchone()[0], 0)      # a list for another county is not searched
+        (self.case / "config" / "address-lookups.yaml").write_text((self.case / "config" / "address-lookups.yaml").read_text().replace("Elsewhere", "Sample"))
+        r = addrflow.run(self.con, self.case, a)
+        text = self.con.execute("SELECT text_md FROM evidence_files WHERE ev_id=? AND role='text'", (r["ev_id"],)).fetchone()[0]
+        self.assertIn("Casey Roe", text.title()); self.assertNotIn("STRANGER", text.upper())
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM ai_enrichments WHERE kind='link' AND summary LIKE '%registered to vote at%'").fetchone()[0], 1)
 
     def test_owned_parcels_are_found_for_a_name_and_the_library_adds_a_source(self):
         self.assertEqual([p["parcel_id"] for p in parcels.owned_by(self.case, "Casey Roe")], ["X00 00001 0002"])

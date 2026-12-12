@@ -117,10 +117,13 @@ def _save_evidence(con, case_dir, address, lines, source_label, location):
     ingest.record_evidence(con, case_dir, ev_id, folder, meta, doc["evidence"]["content_md"], doc["evidence"]["text"], ["lookup.txt"], connector="workflow-address-enrichment", inputs={"address": address})
     return ev_id, text
 
-def _other_hits(con, case_dir, name, entity_id):
+def _other_hits(con, case_dir, name, entity_id, county=""):
     """[{label, link_kind, lines, conns}] from every list in address-lookups.yaml that has an index: the rows at this address and which names are already in the case."""
     out = []
+    cw = parcels._words(re.sub(r"(?i)\bcounty\b", "", county))
     for sp in addrtables.load(case_dir):
+        if sp.get("county") and parcels._words(re.sub(r"(?i)\bcounty\b", "", str(sp["county"]))) != cw:
+            continue                                            # a list that covers one county is not searched for an address in another
         rows = addrtables.hits(case_dir, sp, name)
         if not rows:
             continue
@@ -128,12 +131,15 @@ def _other_hits(con, case_dir, name, entity_id):
         lines, conns = [], []
         for r in rows:
             extra = "; ".join(f"{k} {v}" for k, v in r["shown"].items())
-            lines.append(f"{sp.get('label', sp['id'])}: {r['name']} at {name}" + (f" ({extra})" if extra else "") + ".")
+            line = f"{sp.get('label', sp['id'])}: {r['name']} at {name}" + (f" ({extra})" if extra else "") + "."
+            matched = False
             for nm in (owner_names(r["name"]) if last_first else [r["name"]]):
                 hs = [h for h in entity_match.find(con, nm, types=("Person", "Business"), limit=1, exclude=(entity_id,)) if h["score"] >= 0.8]
                 if hs:
-                    conns.append({"kind": "other", "name": nm, "hits": hs, "line": lines[-1], "link_kind": sp.get("link_kind") or "listed at"})
-        out.append({"label": sp.get("label", sp["id"]), "lines": lines, "conns": conns})
+                    conns.append({"kind": "other", "name": nm, "hits": hs, "line": line, "link_kind": sp.get("link_kind") or "listed at"}); matched = True
+            if matched or sp.get("list_all", True):
+                lines.append(line)                      # a list of private people (a voter file) only names the ones the case already holds
+        out.append({"label": sp.get("label", sp["id"]), "lines": lines, "conns": conns, "count": len(rows)})
     return out
 
 def run(con, case_dir, entity_id, actor="", manual=False, geocode=None, fetch=None):
@@ -156,8 +162,13 @@ def run(con, case_dir, entity_id, actor="", manual=False, geocode=None, fetch=No
                      json.dumps(owners_now), built))
         return rep
     n = addresses.normalize(name)
-    if not n["street"] or n["street"].startswith("PO BOX"):
-        step("street address", False, "a PO box or an address with no house number has no parcel")
+    if n["street"].startswith("PO BOX"):
+        step("street address", True, "a PO box is a mailing address only: it is never looked up (a parcel owner's PO box is still compared with the case's mailing addresses)")
+        if not con.execute("SELECT 1 FROM facts WHERE entity_id=? AND field='address_use'", (entity_id,)).fetchone():
+            store.add_fact(con, entity_id, "address_use", "mailing address only (PO box)", note="set by the address workflow: a PO box is not a place a person lives or a business operates", loaded_from="address-workflow")
+        return finish("mailing-only")
+    if not n["street"]:
+        step("street address", False, "no house number and street: there is nothing to look up")
         return finish("no-parcel")
     county = _county(con, entity_id)
     if not county:
@@ -188,12 +199,12 @@ def run(con, case_dir, entity_id, actor="", manual=False, geocode=None, fetch=No
     built = meta["built"]
     label = f"{spec.get('county', '')} County, {spec.get('state', '')} parcel list {spec['id']} ({Path(meta['source']).name if spec.get('type', 'csv') == 'csv' else meta['source']}; {'index built' if spec.get('type', 'csv') == 'csv' else 'searched live'} {built})"
     step("find county source", True, f"{spec['id']} ({spec.get('type', 'csv')})")
-    others = _other_hits(con, case_dir, name, entity_id)
-    if not found and not any(o["lines"] for o in others):
+    others = _other_hits(con, case_dir, name, entity_id, county)
+    if not found and not others:
         step("search the address", False, "no parcel at this address in the county list")
         return finish("no-match")
     owners_now = _owner_lines(found)
-    step("search the address", True, ("; ".join(f"{p['parcel_id']}: {p['owner'] or 'no owner given'}" for p in found) if found else "no parcel") + "".join(f"; {o['label']}: {len(o['lines'])}" for o in others if o["lines"]))
+    step("search the address", True, ("; ".join(f"{p['parcel_id']}: {p['owner'] or 'no owner given'}" for p in found) if found else "no parcel") + "".join(f"; {o['label']}: {o['count']} found, {len(o['conns'])} in the case" for o in others))
     old = json.loads(prev[1]) if prev and prev[1] else []
     changed = bool(old and owners_now and set(old) != set(owners_now))
     conns = [c for p in found for c in _connections(con, p, entity_id)] + [c for o in others for c in o["conns"]]
