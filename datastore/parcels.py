@@ -12,6 +12,7 @@ from pathlib import Path
 from . import addresses
 
 DB_NAME = "county-parcels.db"
+TAG = "county-tax-roll"        # loaded_from of every fact this module writes, followed by the roll file it came from
 COLUMNS = {"parcel_id": "PARCELID", "location": "PARCELLOCATION", "zip": "PARCEL LOCATION ZIP", "city": "CITY/TOWNSHIP", "owner1": "OWNERNAME1", "owner2": "OWNERNAME2",
            "mail_name": "MAILINGNAME1", "mail1": "PADDR1", "mail2": "PADDR2", "mail3": "PADDR3", "cls": "CLS", "luc": "LUC", "assessed": "ASMTTOTAL", "sale_date": "SALESDTE",
            "sale_price": "PRICE", "year_built": "YRBL", "owner_occ": "OWNOCC", "net_delinquent": "NETDELQ", "tax_year": "TXYR"}
@@ -170,8 +171,53 @@ def compare_case(case_con, pcon, limit=500):
         ps = lookup_address(pcon, name, limit=3)
         if not ps:
             continue
-        rec = [r[0] for r in case_con.execute("SELECT value FROM facts WHERE entity_id=? AND field IN ('parcel_owner','owner')", (eid,))]
+        rec = [r[0] for r in case_con.execute("SELECT value FROM facts WHERE entity_id=? AND field IN ('parcel_owner','owner') AND loaded_from NOT LIKE ?", (eid, TAG + "%"))]
         owners = [p["owner"] for p in ps]
         agrees = None if not rec else any(_words(a) == _words(b) or set(_words(a).split()) <= set(_words(b).split()) or set(_words(b).split()) <= set(_words(a).split()) for a in rec for b in owners)
         out.append({"address": name, "entity_id": eid, "county_owner": owners, "recorded_owner": rec, "agrees": agrees})
     return out
+
+def enrich(con, case_dir):
+    """Check every Address in the case that has not been checked against the current roll, and record what the roll says as facts (parcel_id, parcel_owner,
+    parcel_mailing_address, parcel_last_sale, parcel_assessed), each marked loaded_from "county-tax-roll:<file>" with the parcel id as its record_ref, so they are
+    deterministic, repeatable and distinguishable from hand-entered owners. An address with no match gets one county_roll_check "no match" fact so it is not
+    retried until the roll is rebuilt. Where the roll's owner and an owner already recorded disagree, a tag-able fact county_owner_differs is added.
+    Does nothing (returns {}) when the index has not been built. Returns {"checked", "matched", "unmatched", "differs"}."""
+    from . import store
+    pcon = open_index(case_dir)
+    if pcon is None:
+        return {}
+    try:
+        tag = f"{TAG}:{Path(info(pcon).get('source', '')).name}"
+        rep = {"checked": 0, "matched": 0, "unmatched": 0, "differs": 0}
+        todo = con.execute("SELECT id, name FROM entities WHERE type='Address' AND id NOT IN (SELECT entity_id FROM facts WHERE loaded_from=?)", (tag,)).fetchall()
+        for eid, name in todo:
+            rep["checked"] += 1
+            ps = lookup_address(pcon, name, limit=5)
+            if not ps:
+                store.add_fact(con, eid, "county_roll_check", "no match", note="not found in the county tax roll", tier="T1", loaded_from=tag); rep["unmatched"] += 1
+                continue
+            rep["matched"] += 1
+            prior = [r[0] for r in con.execute("SELECT value FROM facts WHERE entity_id=? AND field IN ('parcel_owner','owner') AND loaded_from NOT LIKE ?", (eid, TAG + "%"))]
+            for p in ps:
+                ref = p["parcel_id"]
+                put = lambda f, v, d=None: store.add_fact(con, eid, f, v, note=f"county tax roll {p.get('tax_year', '')}, parcel {ref}", date=d, tier="T1", record_ref=ref, loaded_from=tag)
+                put("parcel_id", ref)
+                if p["owner"]:
+                    put("parcel_owner", p["owner"])
+                mail = ", ".join(x for x in (p["mail1"], p["mail2"], p["mail3"]) if x)
+                if mail:
+                    put("parcel_mailing_address", mail)
+                if p["sale_date"] or p["sale_price"]:
+                    put("parcel_last_sale", (f"${p['sale_price']:,.0f}" if p["sale_price"] else "price not given"), p["sale_date"] or None)
+                if p["assessed"]:
+                    put("parcel_assessed", f"${p['assessed']:,.0f}")
+                if prior and not any(_same(a, p["owner"]) for a in prior):
+                    put("county_owner_differs", f"roll: {p['owner']}; case: {', '.join(prior)}"); rep["differs"] += 1
+        return rep
+    finally:
+        pcon.close()
+
+def _same(a, b):
+    x, y = set(_words(a).split()), set(_words(b).split())
+    return bool(x and y) and (x <= y or y <= x)
