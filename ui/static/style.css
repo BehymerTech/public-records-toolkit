@@ -294,3 +294,8 @@ details.multi { position:relative; display:inline-block; } details.multi > summa
 .filters details.multi { display:block; } .filters details.multi > summary { display:flex; align-items:center; }
 .filters > label.check { align-self:flex-start; margin-top:24px; height:40px; display:flex; align-items:center; gap:.4rem; }
 .viewlinks { min-height:1.2rem; margin-top:2px; }
+
+.iconbtn { background: transparent; border: 1px solid var(--line); color: var(--muted); border-radius: 6px; padding: 3px 6px; vertical-align: middle; cursor: pointer; line-height: 0; }
+.iconbtn:hover { color: var(--fg); border-color: var(--accent); }
+.iconbtn.spin svg { animation: iconspin 0.8s linear infinite; }
+@keyframes iconspin { to { transform: rotate(360deg); } }

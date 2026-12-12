@@ -1,4 +1,5 @@
 // Actions page: records requests, outreach, drafts and follow-ups. Statuses are guesses until a person confirms them.
+import { icon } from "/icons.js";
 import { h, qs, evLinks, sortHead, commentsPanel, md } from "/app.js";
 
 const STATUSES = ["new", "pending", "on_hold", "complete"];
@@ -72,8 +73,10 @@ export async function render(root, api, arg = "") {
   kind.addEventListener("change", () => { f.kind = kind.value; load(); });
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { f.q = search.value.trim(); load(); }, 250); });
 
+  const refreshBtn = h("button", { type: "button", class: "iconbtn", title: "Refresh the list (keeps your filters)", "aria-label": "Refresh" }, icon("refresh", 16));
+  refreshBtn.addEventListener("click", async () => { refreshBtn.disabled = true; refreshBtn.classList.add("spin"); try { await load(); } finally { refreshBtn.disabled = false; refreshBtn.classList.remove("spin"); } });
   root.append(
-    h("h2", {}, "Triage"), tiles, summary,
+    h("h2", {}, "Triage ", refreshBtn), tiles, summary,
     h("div", { class: "filters" },
       h("div", {}, h("label", { for: "f-asg" }, "Assigned to"), asg),
       h("div", {}, h("label", { for: "f-urg" }, "Urgency"), urg),
