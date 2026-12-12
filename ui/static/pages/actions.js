@@ -110,7 +110,7 @@ export async function render(root, api, arg = "") {
     });
     return h("tr", {},
       h("td", {}, pick(a), a.ref), h("td", {}, KINDS[a.kind] || a.kind),
-      h("td", { class: "cell-title" }, h("a", { href: "#triage/" + a.id }, a.title), ownerLine(a), a.status_text ? h("div", { class: "small" }, a.status_text) : "", a.next_step ? h("div", { class: "small" }, "Next: " + a.next_step) : "", inlineComments(a), aiBlock(a)),
+      h("td", { class: "cell-title" }, h("a", { href: "#triage/" + a.id }, a.title), ownerLine(a), a.status_text ? h("div", { class: "small" }, a.status_text) : "", a.next_step ? h("div", { class: "small" }, "Next: " + a.next_step) : "", inlineComments(a, aiBlock(a))),
       h("td", {}, a.to_name || ""), h("td", {}, a.sent_date || "", a.age_days != null ? h("div", { class: "small" }, a.age_days + " days") : ""),
       h("td", {}, a.due_date || ""),
       h("td", {}, evLinks(a.source_evidence)),
@@ -163,8 +163,10 @@ export async function render(root, api, arg = "") {
       okBtn.addEventListener("click", async () => { try { await api.put(`/api/actions/${a.id}/review`, { accepted: true, comment: note.value, then: thenSel.value }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } });
       const panel = h("div", { hidden: true }, note, h("div", {}, thenSel, " ", okBtn));
       more.addEventListener("click", () => { panel.hidden = !panel.hidden; });
-      box.append(h("details", { open: a.review_state === "needed" }, h("summary", {}, "What the AI wrote (a suggestion; check it against the evidence)"), md(a.ai_result, "aiout"),
-        a.review_state === "needed" ? h("div", {}, yes, " ", closeBtn, " ", more, " ", no, panel) : ""));
+      if (a.review_state !== "accepted") {                                           // an accepted write-up is already in the comments above; do not show it twice
+        box.append(h("details", { open: a.review_state === "needed" }, h("summary", {}, "What the AI wrote (a suggestion; check it against the evidence)"), md(a.ai_result, "aiout"),
+          a.review_state === "needed" ? h("div", {}, yes, " ", closeBtn, " ", more, " ", no, panel) : ""));
+      }
     }
     return box;
   }
@@ -172,11 +174,13 @@ export async function render(root, api, arg = "") {
   // Comments right in the list: the button opens the same comment box the action's own page has, in a row under the action.
   let counts = {};
   // Comments are shown right under each task, always open. They load when the row scrolls into view, so a long list does not make hundreds of requests at once.
-  const seen = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { seen.unobserve(e.target); e.target.replaceChildren(commentsPanel(api, "action", e.target.dataset.id)); } }), { rootMargin: "400px" });
+  const seen = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { seen.unobserve(e.target); e.target.replaceChildren(commentsPanel(api, "action", e.target.dataset.id, tails.get(e.target.dataset.id))); } }), { rootMargin: "400px" });
   let shownRows = 0;
-  function inlineComments(a) {
+  const tails = new Map();                                                         // the AI block of each task: it goes between the last comment and the comment box
+  function inlineComments(a, tail) {
     const box = h("div", { class: "inlinecomments", "data-id": a.id }, h("span", { class: "small" }, "Loading comments…"));
-    if (shownRows++ < 25) box.replaceChildren(commentsPanel(api, "action", a.id)); else seen.observe(box);          // the first screens at once, the rest as they scroll into view
+    tails.set(a.id, tail);
+    if (shownRows++ < 25) box.replaceChildren(commentsPanel(api, "action", a.id, tail)); else seen.observe(box);          // the first screens at once, the rest as they scroll into view
     return box;
   }
   function commentBtn(a) {
