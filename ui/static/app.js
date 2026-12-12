@@ -101,6 +101,9 @@ export function commentsToggle(api, type, id) {
 }
 
 // Sub-page tabs under a page: items are [segment, label]; "" is the page itself.
+// The two kinds of material under Documents: the case's reports, and its CSV tables.
+export const docTabs = (cur) => tabs("#documents", [["", "Documents"], ["tables", "Tables"]], cur, "Documents sections");
+
 export function tabs(base, items, cur, label = "Sections") {
   return h("nav", { class: "tabs", "aria-label": label }, items.map(([k, t]) => h("a", { href: base + (k ? "/" + k : ""), "aria-current": k === cur ? "page" : false }, t)));
 }
@@ -247,6 +250,7 @@ async function main() {
     if (id0 === "actions") { location.replace("#triage" + (arg ? "/" + arg : "")); return; }                           // the page was called Actions; old links still work
     if (id0 === "connectors") { location.replace("#workflows/connectors" + (arg ? "/" + arg : "")); return; }     // Connectors is a sub-page of Workflows
     if (id0 === "activity") { location.replace("#settings/activity"); return; }                                    // Activity is the Activity Log under Settings
+    if (id0 === "tables") { location.replace("#documents/tables" + (arg ? "/" + arg : "")); return; }                  // Tables is a sub-page of Documents
     if (id0 === "board-notes") { location.replace("#boards/notes"); return; }                // Board notes now lives under Boards
     const id = id0 === "people" ? "entities" : id0;                                 // the page was called People; old links still work
     const page = pages.find((p) => p.id === id) || pages[0];

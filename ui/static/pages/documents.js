@@ -1,10 +1,11 @@
 // Documents: the case's own reports, profiles and visualizations. List, search, and open.
-import { h, qs, pager, sortHead, commentsPanel } from "/app.js";
+import { h, qs, pager, sortHead, commentsPanel, docTabs } from "/app.js";
 
 const PAGE = 50;
 const size = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
 
 export async function render(root, api, arg = "") {
+  if (arg === "tables" || arg.startsWith("tables/")) return (await import("/pages/tables.js")).render(root, api, arg.slice(7));
   return arg ? open(root, api, arg) : list(root, api);
 }
 
@@ -17,7 +18,7 @@ async function list(root, api) {
   const go = () => { f.offset = 0; load(); };
   grp.addEventListener("change", () => { f.group = grp.value; go(); }); kind.addEventListener("change", () => { f.kind = kind.value; go(); });
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { f.q = search.value.trim(); go(); }, 250); });
-  root.append(h("h2", {}, "Documents"), summary,
+  root.append(h("h2", {}, "Documents"), docTabs(""), summary,
     h("div", { class: "filters" }, h("div", {}, h("label", { for: "d-grp" }, "Group"), grp), h("div", {}, h("label", { for: "d-kind" }, "Type"), kind), h("div", {}, h("label", { for: "d-q" }, "Search"), search)),
     h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "Title", key: "title" }, { label: "Group", key: "group" }, { label: "Type", key: "kind" }, { label: "Modified", key: "modified" }, { label: "Size", key: "size", cls: "num" }], f, load), body)), pg);
   async function load() {
