@@ -154,7 +154,7 @@ export async function render(root, api, arg = "") {
       const decide = (action, working, flash) => () => run(li, working, () => api.put("/api/enrichments/" + c.id, { action }), c.id);
       // an end that names no record yet: say what it is, and approving creates the record (the normal way) before the change is recorded
       const picks = (c.missing || []).map((m) => {
-        const opts = [...(m.matches || []).map((x) => h("option", { value: "use:" + x.id, selected: m.guess === "use:" + x.id }, `Use ${x.name} (${x.type}): ${x.why}`)),
+        const opts = [...(m.matches || []).map((x) => h("option", { value: "use:" + x.id, selected: m.guess === "use:" + x.id }, `Use ${x.name}${(m.matches || []).filter((y) => y.name === x.name).length > 1 ? " (" + x.type + ")" : ""}: ${x.why}`)),
           ...["Business", "Person", "Address"].map((t) => h("option", { value: "new:" + t, selected: m.guess === t }, `Create a new ${t.toLowerCase()} named ${m.name}`))];
         return { m, sel: h("select", { "aria-label": `What is ${m.name}?` }, opts) };
       });
