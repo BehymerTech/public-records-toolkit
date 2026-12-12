@@ -271,7 +271,7 @@ async function detail(root, api, id, all = false) {
     tagsBlock(api, e, d.tags || [], () => detail(root, api, id, all)),
     photosBlock(api, e, d.photos || [], () => detail(root, api, id, all)),
     editPanel(api, e, () => detail(root, api, id, all)),
-    d.aliases.length ? h("p", { class: "small" }, "Also known as: ", d.aliases.map((a, i) => h("span", { title: (a.source === "merge" ? "from a joined duplicate" : "added by hand") + (a.created ? ", " + a.created : "") }, (i ? "; " : "") + a.alias))) : "",
+    aliasBlock(api, e, d.aliases, () => detail(root, api, id, all)),
     h("dl", { class: "kv" }, h("dt", {}, "Sources"), h("dd", {}, evLinks(e.source_evidence)), h("dt", {}, "Last updated"), h("dd", {}, e.updated || "")));
   const byRecord = h("button", { class: "secondary", type: "button" }, sessionStorage.getItem("prt-fact-view") === "record" ? "Show facts by field" : "Show facts by record");
   byRecord.addEventListener("click", () => { sessionStorage.setItem("prt-fact-view", sessionStorage.getItem("prt-fact-view") === "record" ? "field" : "record"); detail(root, api, id, all); });
@@ -440,6 +440,32 @@ function existingAccountForm(api, e, refresh) {
     }, 250);
   });
   return h("div", {}, q, h("div", {}, "Owner is ", status, " ", basis), hits, msg);
+}
+
+// Other names a person or business is known by (an abbreviation, a former name, how documents write it). They are used when a name is matched to this record.
+function aliasBlock(api, e, aliases, refresh) {
+  const editable = e.type === "Person" || e.type === "Business";
+  if (!aliases.length && !editable) return "";
+  const box = h("p", { class: "small" }, "Also known as: ");
+  aliases.forEach((a, i) => {
+    box.append(h("span", { title: (a.source === "merge" ? "from a joined duplicate" : a.source === "manual" ? "added by hand" : "from " + a.source) + (a.created ? ", " + a.created : "") }, (i ? "; " : "") + a.alias));
+    if (editable && a.id) {
+      const x = h("button", { class: "link", type: "button", "aria-label": "Remove alias " + a.alias, title: "Remove this alias" }, "×");
+      x.addEventListener("click", async () => { await api.del(`/api/entities/${e.id}/aliases/${a.id}`); refresh(); });
+      box.append(" ", x);
+    }
+  });
+  if (!aliases.length) box.append("none recorded. ");
+  if (editable) {
+    const inp = h("input", { size: 26, placeholder: e.type === "Business" ? "e.g. RCS, Riverton City Schools" : "another name", "aria-label": "Add an alias" }), add = h("button", { type: "button" }, "Add alias"), msg = h("span", { class: "msg", role: "status" });
+    add.addEventListener("click", async () => {
+      if (!inp.value.trim()) return;
+      try { await api.post(`/api/entities/${e.id}/aliases`, { alias: inp.value.trim() }); refresh(); } catch (x) { msg.className = "msg err"; msg.textContent = x.message; }
+    });
+    inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter") add.click(); });
+    box.append(" ", inp, " ", add, " ", msg);
+  }
+  return box;
 }
 
 // On an address: run the address enrichment workflow (county, county parcel list, owners, connections to the case) and show how the last run went.

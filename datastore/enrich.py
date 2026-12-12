@@ -45,6 +45,10 @@ def resolve(con, ref):
     if con.execute("SELECT 1 FROM entities WHERE id=?", (ref,)).fetchone():
         return ref, ""
     ids = set(store.persons_named(con, ref)) | {r[0] for r in con.execute("SELECT id FROM entities WHERE name=?", (store.norm(ref),))}
+    if not ids:                                                     # a business written the way one of its recorded aliases is written ("RCS", "Riverton City Schools")
+        from . import entity_match
+        qw = entity_match.words(ref)
+        ids = {r[0] for r in con.execute("SELECT a.entity_id, a.alias FROM entity_aliases a JOIN entities e ON e.id=a.entity_id WHERE e.type='Business'") if qw and entity_match.words(r[1]) == qw}
     if len(ids) == 1:
         return ids.pop(), ""
     return "", f"{'several records are named' if ids else 'no record is named'} {ref!r}"

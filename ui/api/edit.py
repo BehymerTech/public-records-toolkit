@@ -33,6 +33,13 @@ def register(routes, ctx):
         finally:
             con.close()
 
+    def post_alias(ctx, m, body, q=None):
+        b = body or {}
+        return run(lambda con: {"alias": edit.add_alias(con, m.group(1), b.get("alias", ""), str(b.get("note", "")))})
+
+    def del_alias(ctx, m, body, q=None):
+        return run(lambda con: edit.remove_alias(con, m.group(1), m.group(2)) or {"ok": True})
+
     def put_entity(ctx, m, body, q=None):
         b = body or {}
         return run(lambda con: {"changed": edit.edit_entity(con, m.group(1), b.get("name"), b.get("description"), b.get("type"), b.get("keep_alias", True) is not False)})
@@ -79,6 +86,8 @@ def register(routes, ctx):
     routes.add("DELETE", rf"/api/entities/{ID}", del_entity)
     routes.add("GET", rf"/api/entities/{ID}/references", refs)
     routes.add("GET", rf"/api/entities/{ID}/edits", edits)
+    routes.add("POST", rf"/api/entities/{ID}/aliases", post_alias)
+    routes.add("DELETE", rf"/api/entities/{ID}/aliases/{ID}", del_alias)
     routes.add("POST", rf"/api/entities/{ID}/facts", post_fact)
     routes.add("PUT", rf"/api/entities/{ID}/account", put_account)
     routes.add("PUT", rf"/api/facts/{ID}", put_fact)

@@ -35,3 +35,33 @@ class Kinds(unittest.TestCase):
         self.assertEqual(em.score(em.words("Riverton City School District"), em.words("Riverton City SD"))[0] > 0, True)
         self.assertEqual(em.score(em.words("First Baptist Church"), em.words("First Baptist"))[0], 0.0)
         self.assertEqual(em.score(em.words("Novars Creatives"), em.words("Novars Creatives Ltd."))[0], 1.0)
+
+class Aliases(unittest.TestCase):
+    def setUp(self):
+        import tempfile, shutil
+        from pathlib import Path
+        from datastore import store
+        self.tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, self.tmp)
+        self.con = store.connect(self.tmp / "c.db"); self.store = store
+        self.b = store.named(self.con, "Business", "Riverton Public Schools"); self.con.commit()
+
+    def test_a_business_can_carry_aliases_and_they_are_matched_and_resolved(self):
+        from datastore import edit, entity_match as em, enrich
+        for a in ("RPS", "Riverton City Schools", "Riverton CSD"):
+            edit.add_alias(self.con, self.b, a)
+        with self.assertRaises(ValueError):
+            edit.add_alias(self.con, self.b, "rps")                         # same alias again (case aside)... recorded once
+        hit = em.find(self.con, "Riverton City School District")[0]
+        self.assertEqual((hit["id"], hit["score"]), (self.b, 1.0)); self.assertIn("Riverton City Schools", hit["why"])
+        self.assertEqual(em.find(self.con, "RPS")[0]["id"], self.b)
+        self.assertEqual(enrich.resolve(self.con, "Riverton CSD"), (self.b, ""))
+        aid = self.con.execute("SELECT id FROM entity_aliases WHERE alias='RPS'").fetchone()[0]
+        edit.remove_alias(self.con, self.b, aid)
+        self.assertEqual(enrich.resolve(self.con, "RPS")[0], "")
+
+    def test_long_aliases_are_matched_in_documents_but_acronyms_are_not(self):
+        from datastore import edit
+        from runner import run as runner
+        edit.add_alias(self.con, self.b, "RPS"); edit.add_alias(self.con, self.b, "Riverton City Schools")
+        names = {x["n"]: x["id"] for x in runner.entity_index(self.con)}
+        self.assertEqual(names.get("Riverton City Schools"), self.b); self.assertNotIn("RPS", names)

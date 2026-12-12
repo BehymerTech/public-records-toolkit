@@ -91,7 +91,7 @@ def register(routes, ctx):
                 "SELECT id, ref, kind, title, status, status_basis FROM actions WHERE subject_entity_id=? OR to_entity_id=? ORDER BY ref LIMIT 50", (e["id"], e["id"]))]
             notes = [dict(r) for r in con.execute(
                 "SELECT id, kind, meeting_date, title FROM board_notes WHERE entity_id=? ORDER BY meeting_date DESC LIMIT 50", (e["id"],))]
-            aliases = [dict(r) for r in con.execute("SELECT alias, source, note, created FROM entity_aliases WHERE entity_id=? ORDER BY alias", (e["id"],))]
+            aliases = [dict(r) for r in con.execute("SELECT id, alias, source, note, created FROM entity_aliases WHERE entity_id=? ORDER BY alias", (e["id"],))]
             # social accounts: a Social entity lists its owners; a person or business lists its accounts (links of kind "account of")
             owners = [dict(r) for r in con.execute(
                 """SELECT l.id AS link_id, o.id, o.name, o.type, l.status, l.basis FROM links l JOIN entities o ON o.id=l.b_entity_id

@@ -60,14 +60,21 @@ def find(con, name, types=None, limit=6, exclude=()):
     types = tuple(types or ("Business", "Person", "Address"))
     first = qw[0][:3]
     rows = con.execute(f"SELECT id, type, name FROM entities WHERE type IN ({','.join('?' * len(types))})", types)
+    alias = {}
+    for eid, a in con.execute("SELECT entity_id, alias FROM entity_aliases"):
+        alias.setdefault(eid, []).append(a)
     for eid, t, n in rows:
         if eid in exclude:
             continue
-        cw = words(n)
-        if not cw or (cw[0][:3] != first and not (set(qw) & set(cw))):                   # nothing shared and a different start: not worth scoring
-            continue
-        s, why = score(qw, cw)
-        if s:
-            out.append({"id": eid, "type": t, "name": n, "score": s, "why": why})
+        best = (0.0, "")
+        for cand in [n] + alias.get(eid, []):                                            # the record's name, then each name it is also known by
+            cw = words(cand)
+            if not cw or (cw[0][:3] != first and not (set(qw) & set(cw))):               # nothing shared and a different start: not worth scoring
+                continue
+            s, why = score(qw, cw)
+            if s > best[0]:
+                best = (s, why if cand == n else f"{'same as' if s == 1.0 else 'close to'} its other name {cand!r}")
+        if best[0]:
+            out.append({"id": eid, "type": t, "name": n, "score": best[0], "why": best[1]})
     out.sort(key=lambda x: (-x["score"], x["type"] != "Business", x["name"]))
     return out[:limit]

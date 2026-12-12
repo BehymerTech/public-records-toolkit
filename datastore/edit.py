@@ -64,6 +64,29 @@ def edit_entity(con, eid, name=None, description=None, type_=None, keep_alias=Tr
         log(con, eid, {"name": "rename", "description": "describe", "type": "retype"}[k], before=old, after=new)
     return changed
 
+def add_alias(con, eid, alias, note=""):
+    """Another name for a person or business, added by hand (an abbreviation, a former name, how documents write it). Logged. Raises ValueError for an empty or
+    over-long alias, one equal to the record's own name, or one already recorded."""
+    e = _entity(con, eid)
+    if e["type"] not in ("Person", "Business"):
+        raise ValueError("only a person or a business has other names")
+    alias = store.norm(alias)
+    if not alias or len(alias) > MAX_NAME:
+        raise ValueError(f"an alias is required (up to {MAX_NAME} characters)")
+    if con.execute("SELECT 1 FROM entity_aliases WHERE entity_id=? AND lower(alias)=lower(?)", (eid, alias)).fetchone() or alias.lower() == e["name"].lower() \
+            or not store.add_alias(con, eid, alias, "manual", "", store.norm(note)[:500]):
+        raise ValueError("that is already this record's name or one of its aliases")
+    con.execute("UPDATE entities SET updated=? WHERE id=?", (store.today(), eid))
+    log(con, eid, "alias-add", value=alias)
+    return alias
+
+def remove_alias(con, eid, alias_id):
+    r = con.execute("SELECT alias FROM entity_aliases WHERE id=? AND entity_id=?", (alias_id, eid)).fetchone()
+    if r is None:
+        raise LookupError("no such alias")
+    con.execute("DELETE FROM entity_aliases WHERE id=?", (alias_id,))
+    log(con, eid, "alias-remove", value=r[0])
+
 def _fact(con, fid):
     cur = con.execute("SELECT id, entity_id, field, value, note, date, related_entity_id, record_ref, loaded_from FROM facts WHERE id=?", (fid,))
     r = cur.fetchone()

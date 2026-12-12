@@ -96,6 +96,11 @@ def entity_index(con):
         if t == "Business" and con.execute("SELECT COUNT(*) FROM entities WHERE type='Business' AND name=?", (name,)).fetchone()[0] > 1:
             continue
         out.append({"n": name, "t": t, "id": eid})
+    taken = {x["n"].lower() for x in out}
+    for eid, t, name in con.execute("SELECT a.entity_id, e.type, a.alias FROM entity_aliases a JOIN entities e ON e.id=a.entity_id WHERE e.type IN ('Person','Business')"):
+        if len(name) >= 6 and len(name.split()) >= 2 and name.lower() not in taken and con.execute("SELECT COUNT(DISTINCT entity_id) FROM entity_aliases WHERE lower(alias)=?", (name.lower(),)).fetchone()[0] == 1 \
+                and not con.execute("SELECT 1 FROM entities WHERE lower(name)=? AND id!=?", (name.lower(), eid)).fetchone():
+            out.append({"n": name, "t": t, "id": eid})                # an acronym ("RCS") is too ambiguous to find in text; a longer alias is matched like the name
     return out
 
 def expand_inputs(spec, case_dir, inputs, db_path=None):
