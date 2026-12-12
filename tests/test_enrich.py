@@ -50,6 +50,11 @@ class Enrich(unittest.TestCase):
         self.assertIn("word for word", reasons[0]); self.assertIn("does not exist", reasons[1]); self.assertIn("medium confidence", reasons[2])
         self.assertIn("not a field", reasons[3]); self.assertIn("not in the quote", reasons[4])
 
+    def test_the_same_proposal_twice_is_kept_once(self):
+        medium = self.fact(confidence="medium")
+        enrich.process(self.con, self.a, [medium]); out = enrich.process(self.con, self.a, [medium])
+        self.assertEqual((out["skipped"], self.con.execute("SELECT COUNT(*) FROM ai_enrichments").fetchone()[0]), (1, 1))
+
     def test_ambiguous_name_is_never_applied(self):
         self.con.execute("INSERT INTO entities(id,type,name,raw_name,name_key) SELECT 'dup','Person',name,name,name_key FROM entities WHERE id=?", (self.j,))
         out = enrich.process(self.con, self.a, [self.fact()])

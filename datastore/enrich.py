@@ -105,6 +105,8 @@ def process(con, action_id, proposals, cfg=None, actor="ai"):
                         problems.append(f"{_name(con, e)} is not named in the quote")
             payload = {"a": a, "b": b, "kind": kind}
             summary = f"Link {_name(con, a) if a else p.get('from')} and {_name(con, b) if b else p.get('to')}: {kind}"
+        if con.execute("SELECT 1 FROM ai_enrichments WHERE action_id=? AND kind=? AND payload=? AND evidence=? AND quote=? AND status IN ('proposed','applied')", (action_id, p["type"], json.dumps(payload), ev if text is not None else ev[:20], quote[:600])).fetchone():
+            out["skipped"] += 1; continue                                   # the same change is already waiting or recorded for this task (a re-run proposes it again)
         eid_ = store.new_id()
         auto = not problems and conf == "high" and cfg["auto_apply"] == "high"
         reason = "; ".join(problems) if problems else ("" if auto else ("automatic changes are off" if conf == "high" else f"stated {conf} confidence"))
