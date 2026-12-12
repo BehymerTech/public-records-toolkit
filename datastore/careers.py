@@ -51,6 +51,18 @@ def events(con, eid):
             out.append(p)
     return out
 
+def timeline(con, eids, limit=80):
+    """Every pay line of the given records in date order: [{"entity", "date", "action", "place", "rate", "src", "note"}]. Lines with no recognisable action keep their raw text."""
+    out = []
+    for eid in eids:
+        for value, note, date in con.execute("SELECT value, note, date FROM facts WHERE entity_id=? AND field='pay_event'", (eid,)):
+            p = parse(note, value, date)
+            d = p["date"].isoformat() if p and p["date"] else (date or "")
+            out.append({"entity": eid, "date": d, "action": p["action"] if p else "", "cat": p["cat"] if p else "", "place": p["place"] if p else "", "rate": (p["rate"] if p else value) or value or "",
+                        "src": (p["src"] if p else SRC.search(note or "") and SRC.search(note).group(1)) or "", "note": (note or "")[:160]})
+    out.sort(key=lambda r: (r["date"] or "9999", r["entity"]))
+    return out[:limit], max(0, len(out) - limit)
+
 def align(ea, eb):
     """Compare two lists of parsed events. Returns {"verdict", "reasons": [...], "score"}."""
     same, cont, apart = [], [], []

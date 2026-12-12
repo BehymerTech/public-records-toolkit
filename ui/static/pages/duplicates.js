@@ -33,6 +33,7 @@ export async function render(root, api) {
   refresh.addEventListener("click", load);
 
   function card(g) {
+    const names = Object.fromEntries(g.members.map((m) => [m.id, m.name]));
     const keep = g.members[0].id, picked = new Set(g.members.map((m) => m.id));
     const msg = h("p", { class: "small", role: "status" });
     const radios = g.members.map((m) => h("input", { type: "radio", name: "keep-" + g.id, value: m.id, checked: m.id === keep, "aria-label": "Keep " + m.name }));
@@ -60,6 +61,10 @@ export async function render(root, api) {
       h("h3", {}, g.members.map((m) => m.name).filter((n, i, a) => a.indexOf(n) === i).join("  ·  "), " ", h("span", { class: "badge " + (g.confidence === "high" ? "new" : "pending") }, g.confidence === "high" ? "strong" : "possible"), " ", h("span", { class: "badge" }, g.type), g.career !== "no overlap" ? [" ", h("span", { class: "badge " + (g.career === "separate" ? "new" : "ok"), title: "Compared the pay_event lines of the records" }, CAREER[g.career])] : ""),
       h("ul", { class: "small duppairs" }, g.pairs.map((p) => h("li", {}, `${p.a} ↔ ${p.b}: ${WHY[p.reason] || p.reason} (${p.confidence})${p.career !== "no overlap" ? ". Pay history: " + p.career_why : ""}`))),
       h("table", { class: "grid" }, h("thead", {}, h("tr", {}, ["Join", "Keep", "Record", "State ID", "Born", "Facts", ""].map((t) => h("th", {}, t)))), h("tbody", {}, rows)),
+      g.pay.length ? h("details", { class: "paysum" }, h("summary", {}, `Pay summary (${g.pay.length}${g.pay_more ? "+" : ""} lines, oldest first)`),
+        h("table", { class: "grid" }, h("thead", {}, h("tr", {}, ["Date", "Assigned to", "Action", "Job · place", "Pay", "Document"].map((t) => h("th", {}, t)))),
+          h("tbody", {}, g.pay.map((r) => h("tr", {}, h("td", {}, r.date || "—"), h("td", {}, names[r.entity] || ""), h("td", {}, r.action || "—"), h("td", { title: r.note }, [r.cat, r.place].filter(Boolean).join(" · ") || r.note), h("td", { class: "num" }, r.rate || ""), h("td", { class: "small" }, r.src))))),
+        g.pay_more ? h("p", { class: "small" }, `${g.pay_more} more line(s) not shown.`) : "") : h("p", { class: "small" }, "No pay history recorded for these records."),
       g.conflicts.length ? h("p", { class: "msg err" }, "A join would be blocked: " + g.conflicts.join(" ")) : (g.warnings.length ? h("p", { class: "small" }, g.warnings.join(" ")) : ""),
       h("div", {}, join, " ", no), msg);
   }

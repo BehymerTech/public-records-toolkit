@@ -257,10 +257,11 @@ def register(routes, ctx):
                                     "state_ids": fv("state_id"), "birth_years": fv("birth_year"), "tag": tag[0] if tag else ""})
                 names = {x["id"]: x["name"] for x in members}
                 members.sort(key=lambda x: (-bool(x["state_ids"]), -x["facts"], x["name"]))
+                pay = careers.timeline(con, [x["id"] for x in members])
                 chk = merge.check(con, [x["id"] for x in members]) if 2 <= len(members) <= 50 else {"conflicts": ["too many records to join at once"], "warnings": []}
                 out.append({"id": members[0]["id"], "type": members[0]["type"], "members": members, "confidence": min((p[3] for p in ps), key=lambda c: rank.get(c, 2)),
                             "pairs": [{"a": names.get(p[0], ""), "b": names.get(p[1], ""), "reason": p[2], "confidence": p[3], "career": cp[(p[0], p[1])]["verdict"], "career_why": "; ".join(cp[(p[0], p[1])]["reasons"])} for p in ps],
-                            "career": _group_career([cp[(p[0], p[1])] for p in ps]),
+                            "pay": pay[0], "pay_more": pay[1], "career": _group_career([cp[(p[0], p[1])] for p in ps]),
                             "conflicts": chk["conflicts"], "warnings": chk["warnings"]})
             out.sort(key=lambda g: (rank.get(g["confidence"], 2), g["type"], g["members"][0]["name"]))
             return 200, {"groups": out}
