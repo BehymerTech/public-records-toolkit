@@ -43,6 +43,23 @@ class Enrich(unittest.TestCase):
         self.assertEqual([r[0] for r in self.con.execute("SELECT status FROM ai_enrichments ORDER BY rowid")], ["dismissed", "proposed"])
         self.assertEqual(self.con.execute("SELECT COUNT(*) FROM facts WHERE loaded_from='ai-pass'").fetchone()[0], 0)
 
+    def test_approving_a_change_that_is_already_recorded_adds_nothing(self):
+        t2 = aiqueue.add_task(self.con, "Review the disclosure again")
+        self.con.execute("INSERT INTO evidence(ev_id,title,folder,content_md) VALUES ('EV-0325','Other','y','')")
+        self.con.execute("INSERT INTO evidence_files(id,ev_id,path,role,text_md) VALUES ('f2','EV-0325','text/p1.txt','text',?)", (TEXT,))
+        t3, t4 = aiqueue.add_task(self.con, "Third look"), aiqueue.add_task(self.con, "Fourth")
+        for t in (self.a, t2, t3): enrich.process(self.con, t, [self.fact(confidence="medium")])                                              # three tasks propose the same fact
+        enrich.process(self.con, t4, [self.fact(confidence="medium", evidence="EV-0325")])                                                     # a fourth from another evidence item
+        ids = [r[0] for r in self.con.execute("SELECT id FROM ai_enrichments ORDER BY rowid")]
+        self.assertEqual(len(ids), 4)
+        self.assertEqual(enrich.apply(self.con, ids[0], "joe"), (True, ""))
+        self.assertEqual(enrich.apply(self.con, ids[1], "joe"), (True, "already recorded"))
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM facts WHERE field='business_interest' AND loaded_from='ai-pass'").fetchone()[0], 1)
+        out = enrich.bulk(self.con, [ids[2], ids[3]], "apply", "joe")                                                                         # the repeat is reported, the corroboration kept
+        self.assertEqual(out["done"], 1); self.assertEqual(len(out["skipped"]), 1)
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM facts WHERE field='business_interest' AND loaded_from='ai-pass'").fetchone()[0], 2)
+        self.assertEqual([r[0] for r in self.con.execute("SELECT status FROM ai_enrichments ORDER BY rowid")], ["applied", "dismissed", "dismissed", "applied"])
+
     def test_what_is_not_verified_is_only_proposed_and_never_applied(self):
         cases = [self.fact(quote="Business: Some Other Company (owner)"),              # quote not in the evidence
                  self.fact(evidence="EV-9999"),                                        # no such evidence
