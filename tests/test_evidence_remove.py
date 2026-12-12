@@ -1,0 +1,32 @@
+import shutil, sys, tempfile, unittest
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from datastore import evidence_remove, ingest, store
+
+class Remove(unittest.TestCase):
+    def test_a_capture_nobody_relies_on_is_moved_aside_and_one_that_is_cited_is_refused(self):
+        tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp)
+        case = tmp / "case"; shutil.copytree(ROOT / "examples" / "sample-case", case)
+        ingest.build(case, case / "datastore" / "case.db")
+        con = store.connect(case / "datastore" / "case.db")
+        other = con.execute("SELECT ev_id FROM evidence ORDER BY ev_id LIMIT 1").fetchone()[0]                       # one the sample case cites
+        ev, folder = "EV-9000", "investigation/evidence/items/EV-9000-page"
+        (case / folder / "originals").mkdir(parents=True); (case / folder / "originals" / "p.pdf").write_bytes(b"%PDF-1.4")
+        con.execute("INSERT INTO evidence(ev_id,title,folder,content_md) VALUES (?,?,?,?)", (ev, "page", folder, ""))
+        con.execute("INSERT INTO evidence_files(id,ev_id,path,role,text_md) VALUES ('f9','EV-9000','x','text','Log In')")
+        e = store.named(con, "Business", "Example Club")
+        store.add_fact(con, e, "captured_page", "https://example.org", evidence=ev, loaded_from="web-capture")
+        con.execute("INSERT INTO web_captures(id,url,ev_id,status,captured) VALUES ('w','https://example.org',?,'filed','2026-01-01')", (ev,)); con.commit()
+        r = evidence_remove.remove(con, case, ev, "login page", "tester"); con.commit()
+        self.assertEqual(r["facts_removed"], 1)
+        self.assertIsNone(con.execute("SELECT 1 FROM evidence WHERE ev_id=?", (ev,)).fetchone())
+        self.assertFalse((case / folder).exists()); self.assertTrue((Path(r["moved_to"]) / "REMOVED.json").exists())              # moved aside, not destroyed
+        self.assertEqual(con.execute("SELECT status FROM web_captures WHERE id='w'").fetchone()[0], "removed")
+        with self.assertRaises(ValueError):
+            evidence_remove.remove(con, case, other, "no")
+        with self.assertRaises(LookupError):
+            evidence_remove.remove(con, case, "EV-9999", "no")
+
+if __name__ == "__main__":
+    unittest.main()

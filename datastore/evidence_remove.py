@@ -1,0 +1,47 @@
+"""Take a worthless evidence item out of the case without destroying it. Standard library only.
+
+remove(con, case_dir, ev_id, reason) refuses when anything a person relied on cites the item (a finding, a claim, a link, an action, a board note, a comment, or a
+fact that is not just the capture's own record). Otherwise it deletes the item's rows (evidence, its files and text, its custody events, the capture's captured_page
+fact) and MOVES its folder to investigation/evidence/removed/<folder> with a REMOVED.json saying who, when and why, so it can be put back by hand. A web_captures row
+that pointed at it is kept, marked removed. The search index must be rebuilt by the caller (store.rebuild_search)."""
+import datetime, json, shutil
+from pathlib import Path
+from . import layout
+
+def blockers(con, ev_id):
+    """What cites this item and would be left pointing at nothing: [(what, count)]."""
+    like = f"%{ev_id}%"
+    out = []
+    for label, sql in (("findings", "SELECT COUNT(*) FROM findings WHERE source_evidence LIKE ?"), ("claims", "SELECT COUNT(*) FROM claims WHERE source_evidence LIKE ?"),
+                       ("links", "SELECT COUNT(*) FROM links WHERE source_evidence LIKE ?"), ("actions", "SELECT COUNT(*) FROM actions WHERE source_evidence LIKE ? OR title LIKE ?"),
+                       ("board notes", "SELECT COUNT(*) FROM board_notes WHERE source_evidence LIKE ?"),
+                       ("facts", "SELECT COUNT(*) FROM facts WHERE source_evidence LIKE ? AND NOT (field='captured_page' AND loaded_from='web-capture')"),
+                       ("proposed changes", "SELECT COUNT(*) FROM ai_enrichments WHERE evidence=? AND status!='dismissed'")):
+        n = con.execute(sql, (ev_id,) if label == "proposed changes" else (like, like) if label == "actions" else (like,)).fetchone()[0]
+        if n:
+            out.append((label, n))
+    return out
+
+def remove(con, case_dir, ev_id, reason, actor=""):
+    row = con.execute("SELECT folder, title FROM evidence WHERE ev_id=?", (ev_id,)).fetchone()
+    if row is None:
+        raise LookupError(f"no such evidence item {ev_id}")
+    b = blockers(con, ev_id)
+    if b:
+        raise ValueError(f"{ev_id} is cited by " + ", ".join(f"{n} {w}" for w, n in b) + ": deal with those first")
+    case = Path(case_dir)
+    n_facts = con.execute("DELETE FROM facts WHERE source_evidence=? AND field='captured_page' AND loaded_from='web-capture'", (ev_id,)).rowcount
+    con.execute("UPDATE web_captures SET status='removed', note=?, ev_id='' WHERE ev_id=?", (f"{ev_id} removed: {reason}", ev_id))
+    con.execute("DELETE FROM evidence_files WHERE ev_id=?", (ev_id,))
+    con.execute("DELETE FROM evidence_events WHERE ev_id=?", (ev_id,))
+    con.execute("DELETE FROM evidence WHERE ev_id=?", (ev_id,))
+    moved = ""
+    src = case / row[0]
+    if src.is_dir():
+        dest_root = layout.evidence_items_dir(case).parent / "removed"
+        dest_root.mkdir(parents=True, exist_ok=True)
+        dest = dest_root / src.name
+        shutil.move(str(src), str(dest))
+        (dest / "REMOVED.json").write_text(json.dumps({"ev_id": ev_id, "title": row[1], "reason": reason, "by": actor, "at": datetime.datetime.now().isoformat(timespec="seconds")}, indent=1))
+        moved = str(dest)
+    return {"ev_id": ev_id, "facts_removed": n_facts, "moved_to": moved}
