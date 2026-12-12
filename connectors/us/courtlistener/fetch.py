@@ -24,13 +24,18 @@ def summary(r):
              r.get("party") and f"parties: {', '.join(r['party'][:8])}"]
     return " | ".join(str(p) for p in parts if p)
 
-def search(query, mode):
+def search(query, mode, after=""):
     token = os.environ.get("COURTLISTENER_API_TOKEN", "").strip()
     headers = {"User-Agent": UA, "Accept": "application/json"}
     if token:
         headers["Authorization"] = f"Token {token}"
     time.sleep(1.0)
-    url = SEARCH + "?" + urllib.parse.urlencode({"q": query, "type": TYPES[mode]})
+    params = {"q": query, "type": TYPES[mode]}
+    if after and mode != "people":                                   # newest first, so the 50 hits shown are the most recent ones
+        y, m, d = after.split("-")
+        params["oral" == mode and "argued_after" or "filed_after"] = f"{m}/{d}/{y}"
+        params["order_by"] = "dateArgued desc" if mode == "oral" else "dateFiled desc"
+    url = SEARCH + "?" + urllib.parse.urlencode(params)
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as r:
             return json.loads(r.read().decode("utf-8", "replace"))
@@ -90,7 +95,13 @@ def main():
     if len(todo) > MAX_QUERIES:
         raise SystemExit(f"at most {MAX_QUERIES} searches in one run (got {len(todo)})")
     fetched = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
-    docs = [build(json.load(open(a["fixture"])) if a.get("fixture") else search(q, m), q, m, fetched) for m, q in todo]
+    after = (a.get("filed_after") or "").strip()
+    if after and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", after):
+        raise SystemExit("filed_after must be a date (YYYY-MM-DD)")
+    bodies = [json.load(open(a["fixture"])) if a.get("fixture") else search(q, m, after) for m, q in todo]
+    if after and not any(b.get("results") for b in bodies):
+        print(json.dumps({"unchanged": f"no cases on or after {after} matched {len(todo)} search(es)"})); return
+    docs = [build(b, q, m, fetched) for b, (m, q) in zip(bodies, todo)]
     if len(docs) == 1:
         print(json.dumps(docs[0])); return
     ev = docs[0]["evidence"]

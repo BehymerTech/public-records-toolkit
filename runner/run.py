@@ -268,7 +268,8 @@ def run_config(case_dir, name, connectors_root, accept_restricted=False):
     if cfg["connector"] not in specs:
         raise ConnectorError(f"config {name!r} names unknown connector {cfg['connector']!r}")
     from . import schedule
-    inputs = config.validate_inputs(specs[cfg["connector"]], schedule.resolve_inputs(cfg["inputs"]))     # relative dates ({today-30d}) become real dates now
+    spec0 = specs[cfg["connector"]]
+    inputs = config.validate_inputs(spec0, schedule.resolve_inputs(cfg["inputs"], spec=spec0, last=schedule.last_ok_date(case_dir, name)))     # relative dates ({today-30d}, {last_run}) become real dates now
     if specs[cfg["connector"]].get("kind") == "job":
         return run_job(specs[cfg["connector"]]["_dir"], case_dir, inputs)
     if specs[cfg["connector"]].get("kind") == "transform":
@@ -286,7 +287,7 @@ def run_once(case_dir, connector_id, raw_inputs, connectors_root, accept_restric
     why = once_blocked(case_dir, spec)
     if why:
         raise ConnectorError(why)
-    inputs = config.validate_inputs(spec, schedule.resolve_inputs(raw_inputs or {}))
+    inputs = config.validate_inputs(spec, schedule.resolve_inputs(raw_inputs or {}, spec=spec))
     return run(spec["_dir"], case_dir, inputs, accept_restricted)
 
 def once_blocked(case_dir, spec):

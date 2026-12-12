@@ -8,7 +8,7 @@ timeout: 3600
 inputs:
   - {name: site, type: string, required: true, note: "e.g. https://go.boarddocs.com/<state>/<district>/Board.nsf"}
   - {name: committee, type: string, required: true, note: "committee id from the BoardDocs site"}
-  - {name: from, type: date, required: true}
+  - {name: from, type: date, required: true, since_last_run: true, initial: "{today-365d}", note: "first day to read. {last_run} (the default): the first run looks back a year, later runs only since the last successful run"}
   - {name: to, type: date, required: true}
   - {name: limit, type: integer, required: false, note: "max meetings per run, default 40"}
   - {name: board, type: string, required: false, note: "name of the board these votes belong to, e.g. Example School Board"}

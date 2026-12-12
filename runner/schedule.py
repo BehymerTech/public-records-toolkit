@@ -54,8 +54,23 @@ def resolve_date(value, today=None):
     n = int(m.group(2)) * {"d": 1, "w": 7, "m": 30}[m.group(3)]
     return (today + datetime.timedelta(days=n if m.group(1) == "+" else -n)).isoformat()
 
-def resolve_inputs(inputs, today=None):
-    return {k: resolve_date(v, today) for k, v in (inputs or {}).items()}
+def last_ok_date(case_dir, name):
+    """The date (UTC) the config last finished a run that worked, or '' when it never has. A failed run does not count, so a failure is retried over the same window."""
+    if not (case_dir and name):
+        return ""
+    ok = [j for j in history(case_dir) if j.get("config") == name and j.get("status") == "done"]
+    return (ok[-1].get("started") or "")[:10] if ok else ""
+
+def resolve_inputs(inputs, today=None, spec=None, last=""):
+    """Relative dates become real dates. {last_run} becomes the date of the config's last successful run (`last`), or, on the first run (or a one-off run, which has no
+    history), the input's own `initial` look-back from the connector's definition (default 90 days)."""
+    out = {}
+    decl = {i["name"]: i for i in (spec or {}).get("inputs") or []}
+    for k, v in (inputs or {}).items():
+        if str(v).strip() == "{last_run}":
+            v = last or decl.get(k, {}).get("initial") or "{today-90d}"
+        out[k] = resolve_date(v, today)
+    return out
 
 def polling(spec):
     p = spec.get("polling") or {}

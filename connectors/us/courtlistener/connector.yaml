@@ -8,6 +8,7 @@ inputs:
   - {name: query, type: string, required: false, note: 'CourtListener query syntax, e.g. "Jane Roe" (quotes for an exact name), caseName:(acme), docketNumber:"1:21-cv-00123"'}
   - {name: queries, type: text, required: false, note: "several searches in one run, one per line (or separated by semicolons); a line may start with its own mode, for example opinions: \"Roe v. Example\". Saved as one evidence item with a section per search. Up to 20."}
   - {name: mode, type: string, required: false, note: "dockets (default; RECAP federal filings) | opinions | oral | people"}
+  - {name: filed_after, type: date, required: false, since_last_run: true, initial: "{today-3650d}", note: "only cases filed (opinions, oral arguments: decided or argued) on or after this date. Leave as {last_run}: the first run looks back 10 years, every later run only asks for cases since this config's last successful run. Does not apply to people searches."}
   - {name: fixture, type: path, required: false, note: "offline JSON; used by tests"}
 secrets:
   - {name: COURTLISTENER_API_TOKEN, label: CourtListener API token, help_url: "https://www.courtlistener.com/help/api/rest/", required: true}
