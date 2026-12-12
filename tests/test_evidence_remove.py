@@ -15,6 +15,8 @@ class Remove(unittest.TestCase):
         (case / folder / "originals").mkdir(parents=True); (case / folder / "originals" / "p.pdf").write_bytes(b"%PDF-1.4")
         con.execute("INSERT INTO evidence(ev_id,title,folder,content_md) VALUES (?,?,?,?)", (ev, "page", folder, ""))
         con.execute("INSERT INTO evidence_files(id,ev_id,path,role,text_md) VALUES ('f9','EV-9000','x','text','Log In')")
+        from datastore import aiqueue
+        aiqueue.add_task(con, "Review EV-9000 for findings", source_evidence=ev, ref="DOC-EV-9000")
         e = store.named(con, "Business", "Example Club")
         store.add_fact(con, e, "captured_page", "https://example.org", evidence=ev, loaded_from="web-capture")
         con.execute("INSERT INTO web_captures(id,url,ev_id,status,captured) VALUES ('w','https://example.org',?,'filed','2026-01-01')", (ev,)); con.commit()
@@ -23,6 +25,7 @@ class Remove(unittest.TestCase):
         self.assertIsNone(con.execute("SELECT 1 FROM evidence WHERE ev_id=?", (ev,)).fetchone())
         self.assertFalse((case / folder).exists()); self.assertTrue((Path(r["moved_to"]) / "REMOVED.json").exists())              # moved aside, not destroyed
         self.assertEqual(con.execute("SELECT status FROM web_captures WHERE id='w'").fetchone()[0], "removed")
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM actions WHERE ref='DOC-EV-9000'").fetchone()[0], 0)        # the unworked review task went with it
         with self.assertRaises(ValueError):
             evidence_remove.remove(con, case, other, "no")
         with self.assertRaises(LookupError):

@@ -8,16 +8,20 @@ import datetime, json, shutil
 from pathlib import Path
 from . import layout
 
+# the review task the system opens for every new evidence item, when nobody has done anything with it: no log entries, comments or proposed changes
+_UNTOUCHED = ("SELECT a.id FROM actions a WHERE a.loaded_from='ai-queue' AND a.ref LIKE 'DOC-%' AND a.status='new' AND NOT EXISTS (SELECT 1 FROM action_events e WHERE e.action_id=a.id) "
+              "AND NOT EXISTS (SELECT 1 FROM comments c WHERE c.target_id=a.id) AND NOT EXISTS (SELECT 1 FROM ai_enrichments x WHERE x.action_id=a.id)")
+
 def blockers(con, ev_id):
     """What cites this item and would be left pointing at nothing: [(what, count)]."""
     like = f"%{ev_id}%"
     out = []
     for label, sql in (("findings", "SELECT COUNT(*) FROM findings WHERE source_evidence LIKE ?"), ("claims", "SELECT COUNT(*) FROM claims WHERE source_evidence LIKE ?"),
-                       ("links", "SELECT COUNT(*) FROM links WHERE source_evidence LIKE ?"), ("actions", "SELECT COUNT(*) FROM actions WHERE source_evidence LIKE ? OR title LIKE ?"),
+                       ("links", "SELECT COUNT(*) FROM links WHERE source_evidence LIKE ?"), ("actions", "SELECT COUNT(*) FROM actions WHERE (source_evidence LIKE ? OR title LIKE ?) AND id NOT IN (" + _UNTOUCHED + ")"),
                        ("board notes", "SELECT COUNT(*) FROM board_notes WHERE source_evidence LIKE ?"),
-                       ("facts", "SELECT COUNT(*) FROM facts WHERE source_evidence LIKE ? AND NOT (field='captured_page' AND loaded_from='web-capture')"),
+                       ("facts", "SELECT COUNT(*) FROM facts WHERE source_evidence LIKE ? AND NOT (source_evidence=? AND ((field='captured_page' AND loaded_from='web-capture') OR (field='mention' AND loaded_from='connector:tool-file-evidence')))"),
                        ("proposed changes", "SELECT COUNT(*) FROM ai_enrichments WHERE evidence=? AND status!='dismissed'")):
-        n = con.execute(sql, (ev_id,) if label == "proposed changes" else (like, like) if label == "actions" else (like,)).fetchone()[0]
+        n = con.execute(sql, (ev_id,) if label == "proposed changes" else (like, like) if label == "actions" else (like, ev_id) if label == "facts" else (like,)).fetchone()[0]
         if n:
             out.append((label, n))
     return out
@@ -30,7 +34,8 @@ def remove(con, case_dir, ev_id, reason, actor=""):
     if b:
         raise ValueError(f"{ev_id} is cited by " + ", ".join(f"{n} {w}" for w, n in b) + ": deal with those first")
     case = Path(case_dir)
-    n_facts = con.execute("DELETE FROM facts WHERE source_evidence=? AND field='captured_page' AND loaded_from='web-capture'", (ev_id,)).rowcount
+    n_facts = con.execute("DELETE FROM facts WHERE source_evidence=? AND ((field='captured_page' AND loaded_from='web-capture') OR (field='mention' AND loaded_from='connector:tool-file-evidence'))", (ev_id,)).rowcount
+    con.execute("DELETE FROM actions WHERE id IN (" + _UNTOUCHED + ") AND (source_evidence LIKE ? OR title LIKE ?)", (f"%{ev_id}%", f"%{ev_id}%"))
     con.execute("UPDATE web_captures SET status='removed', note=?, ev_id='' WHERE ev_id=?", (f"{ev_id} removed: {reason}", ev_id))
     con.execute("DELETE FROM evidence_files WHERE ev_id=?", (ev_id,))
     con.execute("DELETE FROM evidence_events WHERE ev_id=?", (ev_id,))
