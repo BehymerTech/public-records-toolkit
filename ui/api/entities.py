@@ -1,5 +1,5 @@
 """API for the People page: search entities (people, businesses, addresses) and open one with its facts, grouped by field."""
-from datastore import merge, photos, query, store, tags
+from datastore import duplicates as dups, merge, photos, query, store, tags
 import re
 from . import _db
 
@@ -186,12 +186,64 @@ def register(routes, ctx):
         finally:
             con.close()
 
+    def duplicate_groups(ctx, m, body, q=None):
+        """Possible duplicates grouped by partner: records joined by a candidate pair form one group. Each group lists its members (with what identifies them),
+        the pairs and why, and any conflict that would stop a join."""
+        con = _db.ro(ctx)
+        if con is None:
+            return 200, {"groups": []}
+        try:
+            cleared = {r[0] for r in con.execute("SELECT entity_id FROM entity_tags WHERE tag_id=? AND source='suppressed'", (dups.TAG,))}
+            pairs = [p for p in dups.candidates(con) if not (p[0] in cleared and p[1] in cleared)]          # both marked "not a duplicate": settled
+            rank = {"high": 0, "possible": 1}
+            out = []
+            for comp in dups._components(pairs):
+                ids = set(comp)
+                ps = [p for p in pairs if p[0] in ids]
+                members = []
+                for e in comp:
+                    r = con.execute("SELECT id, type, name, raw_name FROM entities WHERE id=?", (e,)).fetchone()
+                    if r is None:
+                        continue
+                    fv = lambda f: [x[0] for x in con.execute("SELECT DISTINCT value FROM facts WHERE entity_id=? AND field=? LIMIT 3", (e, f))]
+                    tag = con.execute("SELECT source FROM entity_tags WHERE entity_id=? AND tag_id=?", (e, dups.TAG)).fetchone()
+                    members.append({"id": r[0], "type": r[1], "name": r[2], "raw_name": r[3], "facts": con.execute("SELECT COUNT(*) FROM facts WHERE entity_id=?", (e,)).fetchone()[0],
+                                    "state_ids": fv("state_id"), "birth_years": fv("birth_year"), "tag": tag[0] if tag else ""})
+                names = {x["id"]: x["name"] for x in members}
+                members.sort(key=lambda x: (-bool(x["state_ids"]), -x["facts"], x["name"]))
+                chk = merge.check(con, [x["id"] for x in members]) if 2 <= len(members) <= 50 else {"conflicts": ["too many records to join at once"], "warnings": []}
+                out.append({"id": members[0]["id"], "type": members[0]["type"], "members": members, "confidence": min((p[3] for p in ps), key=lambda c: rank.get(c, 2)),
+                            "pairs": [{"a": names.get(p[0], ""), "b": names.get(p[1], ""), "reason": p[2], "confidence": p[3]} for p in ps],
+                            "conflicts": chk["conflicts"], "warnings": chk["warnings"]})
+            out.sort(key=lambda g: (rank.get(g["confidence"], 2), g["type"], g["members"][0]["name"]))
+            return 200, {"groups": out}
+        finally:
+            con.close()
+
+    def duplicates_dismiss(ctx, m, body, q=None):
+        """Say these records are not duplicates: the tag is removed from each and the rule never puts it back."""
+        con = store.connect(_db.path(ctx))
+        try:
+            ids = ids_of(body)
+            n = 0
+            for e in ids:
+                if con.execute("SELECT 1 FROM entity_tags WHERE entity_id=? AND tag_id=?", (e, dups.TAG)).fetchone():
+                    tags.remove(con, e, dups.TAG); n += 1
+            con.commit()
+            return 200, {"cleared": n}
+        except merge.MergeError as e:
+            return 400, {"error": str(e)}
+        finally:
+            con.close()
+
     if _db.path(ctx).exists():                        # bring an older database up to the current schema once, at start
         store.connect(_db.path(ctx)).close()
     routes.add("GET", r"/api/entities", listing)
     routes.add("POST", r"/api/entities/merge-check", merge_check)
     routes.add("POST", r"/api/entities/merge", merge_do)
     routes.add("GET", r"/api/entities/duplicates", duplicates)
+    routes.add("GET", r"/api/entities/duplicate-groups", duplicate_groups)
+    routes.add("POST", r"/api/entities/duplicates/dismiss", duplicates_dismiss)
     routes.add("GET", r"/api/merges", merges_list)
     routes.add("POST", r"/api/merges/([0-9a-f-]{36})/undo", merge_undo)
     routes.add("GET", r"/api/entities/([0-9a-f-]{36})", detail)
