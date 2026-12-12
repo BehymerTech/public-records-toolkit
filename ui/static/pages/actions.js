@@ -25,7 +25,7 @@ export async function render(root, api, arg = "") {
     const names = Object.fromEntries(options), text = () => { const on = boxes.filter(([c]) => c.checked).map(([c]) => names[c.value]); return on.length === 0 || on.length === boxes.length ? "Any" : on.join(", "); };
     Object.defineProperty(d, "value", { get: () => { const on = boxes.filter(([c]) => c.checked).map(([c]) => c.value); return on.length === boxes.length ? "" : on.join(","); },
       set: (v) => { const want = String(v || "").split(",").filter(Boolean); boxes.forEach(([c]) => { c.checked = want.includes(c.value); }); sum.textContent = text(); } });
-    boxes.forEach(([c]) => c.addEventListener("change", () => { sum.textContent = text(); d.dispatchEvent(new Event("change")); }));
+    boxes.forEach(([c]) => c.addEventListener("change", () => { sum.textContent = text(); }));          // the change then bubbles up to the drop-down's own listener
     document.addEventListener("click", (e) => { if (d.open && !d.contains(e.target)) d.open = false; });
     d.value = initial;
     return d;
@@ -151,16 +151,17 @@ export async function render(root, api, arg = "") {
     }
     if (a.ai_result) {
       const dec = (accepted) => async () => { try { await api.put(`/api/actions/${a.id}/review`, { accepted }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } };
-      const yes = h("button", { class: "primary", type: "button" }, "Accept"), no = h("button", { class: "secondary", type: "button" }, "Reject"), more = h("button", { class: "secondary", type: "button" }, "Accept with comment…");
+      const yes = h("button", { class: "primary", type: "button" }, "Accept"), no = h("button", { class: "secondary", type: "button" }, "Reject"), more = h("button", { class: "secondary", type: "button" }, "Accept with comment…"), closeBtn = h("button", { class: "secondary", type: "button", title: "Accept the result and mark the task complete" }, "Accept and close");
+      closeBtn.addEventListener("click", async () => { try { await api.put(`/api/actions/${a.id}/review`, { accepted: true, then: "close" }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } });
       yes.addEventListener("click", dec(true)); no.addEventListener("click", dec(false));
       const note = h("textarea", { rows: 3, "aria-label": "Your comment", placeholder: "What should happen next? (Markdown works)" });
-      const thenSel = h("select", { "aria-label": "Then" }, [["", "Then: I decide the next step"], ["ai", "Then: send it back to the AI pass"]].map(([v, t]) => h("option", { value: v }, t)));
+      const thenSel = h("select", { "aria-label": "Then" }, [["", "Then: I decide the next step"], ["close", "Then: close the task (complete)"], ["ai", "Then: send it back to the AI pass"]].map(([v, t]) => h("option", { value: v }, t)));
       const okBtn = h("button", { class: "primary", type: "button" }, "Accept with this comment");
       okBtn.addEventListener("click", async () => { try { await api.put(`/api/actions/${a.id}/review`, { accepted: true, comment: note.value, then: thenSel.value }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } });
       const panel = h("div", { hidden: true }, note, h("div", {}, thenSel, " ", okBtn));
       more.addEventListener("click", () => { panel.hidden = !panel.hidden; });
       box.append(h("details", { open: a.review_state === "needed" }, h("summary", {}, "What the AI wrote (a suggestion; check it against the evidence)"), md(a.ai_result, "aiout"),
-        a.review_state === "needed" ? h("div", {}, yes, " ", more, " ", no, panel) : ""));
+        a.review_state === "needed" ? h("div", {}, yes, " ", closeBtn, " ", more, " ", no, panel) : ""));
     }
     return box;
   }
@@ -187,8 +188,11 @@ export async function render(root, api, arg = "") {
     return b;
   }
 
+  let loadSeq = 0;
   async function load(redraw = true) {
+    const mine = ++loadSeq;                                                         // answers can arrive out of order: only the newest request may draw
     const d = await api.get("/api/actions" + qs(f));
+    if (mine !== loadSeq) return;
     if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 8, class: "empty" }, "No datastore in this case yet. Build one with: python3 -m datastore.ingest <case folder>"))); summary.textContent = ""; return; }
     const c = d.counts;
     summary.textContent = `${STATUSES.map((s) => `${c[s] || 0} ${SLABEL(s)}`).join(" · ")} (all actions) · ${d.attention_count} need attention · AI pass: ${d.ai.queued} queued, ${d.ai.to_review} to review. Showing ${d.rows.length}.`;

@@ -82,6 +82,16 @@ class Login(unittest.TestCase):
         hist = [(e["summary"], e["actor"]) for e in self.call("GET", f"/api/actions/{aid}")[1]["events"]]
         self.assertIn(("Accepted the AI result with a comment", "joe"), hist); self.assertIn(("Passed to the AI pass for another look", "joe"), hist)
 
+    def test_accept_and_close_completes_the_task(self):
+        users.create(self.case, "joe", "a long enough pass", role="admin"); self.sign_in("joe", "a long enough pass")
+        aid = next(r["id"] for r in self.call("GET", "/api/actions")[1]["rows"] if r["status"] != "complete")
+        self.call("PUT", f"/api/actions/{aid}/ai-class", {"class": "ai"})
+        con = store.connect(self.db); aiqueue.claim(con, 50); aiqueue.submit(con, aid, "Nothing further."); con.commit(); con.close()
+        s, d, _ = self.call("PUT", f"/api/actions/{aid}/review", {"accepted": True, "comment": "Agreed.", "then": "close"})
+        self.assertEqual(s, 200)
+        row = next(r for r in self.call("GET", "/api/actions?status=complete")[1]["rows"] if r["id"] == aid)
+        self.assertEqual((row["status"], row["review_state"]), ("complete", "accepted"))
+
     def test_bulk_and_saved_filters(self):
         users.create(self.case, "joe", "a long enough pass", role="admin"); self.sign_in("joe", "a long enough pass")
         ids = [r["id"] for r in self.call("GET", "/api/actions")[1]["rows"]][:3]
