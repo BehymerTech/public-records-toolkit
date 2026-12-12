@@ -159,6 +159,11 @@ def history(con, url="", entity_id="", limit=30):
         q += " AND entity_id=?"; a.append(entity_id)
     return [dict(zip(("id", "url", "final_url", "entity_id", "ev_id", "status", "warning", "note", "captured"), r)) for r in con.execute(q + " ORDER BY captured DESC, rowid DESC LIMIT ?", a + [limit])]
 
+def social_first(url):
+    """The platform name for a site known to need a login (Facebook, Instagram, LinkedIn, X, TikTok ...), else ''."""
+    from . import socialcap as social
+    return social.platform(url) if social.platform(url) not in ("", "Reddit", "Pinterest") else ""
+
 def run(case_dir, url, entity_id="", title="", connectors_root=None, render="auto", allow_private=None, opener=None, pdf=None, actor=""):
     """Capture one page. Returns {status, ev_id, warning, summary, ...}; raises ValueError for an address that is refused. `render`: auto (browser if there is one),
     html (the page as sent). `opener`/`pdf` replace the network and the browser (tests)."""
@@ -173,9 +178,23 @@ def run(case_dir, url, entity_id="", title="", connectors_root=None, render="aut
                     (store.new_id(), url, kw.get("final_url", url), entity_id, kw.get("ev_id", ""), status, kw.get("warning", ""), kw.get("note", ""), kw.get("sha", ""), now))
         con.commit()
         return {"status": status, **kw}
+    def rejected(final, why, status):
+        """Nothing is filed. A page that is down to a login is handed to the AI pass (Triage task CAP-n, the social-capture skill) for a full capture in a signed-in browser."""
+        from . import socialcap as social
+        hand = {}
+        if social.needs_login(url, why, status):
+            hand = social.queue_capture(con, url, why, entity_id or None)
+        tail = (f". Handed to the AI pass as {hand['ref']} ({'new Triage task' if hand['new'] else 'already open'}) for a full capture in a signed-in browser" if hand
+                else ". Capture it by hand while logged in, or upload a saved copy")
+        r = record("rejected", final_url=final, note=REJECTED, warning=why, summary=f"{url}: {REJECTED} ({why}). Nothing was filed{tail}")
+        if hand:
+            r["task"] = hand["ref"]
+        return r
     try:
         if entity_id and not con.execute("SELECT 1 FROM entities WHERE id=?", (entity_id,)).fetchone():
             raise ValueError("no such record to tie the capture to")
+        if social_first(url):                                          # a site that shows nothing without a login: no plain request is made
+            return rejected(url, "the site shows nothing without a login (" + social_first(url) + ")", 200)
         got = fetch(url, opener)
         if got["status"] == 0 or (not got["body"] and got["status"] not in (200, 204)):
             return record("failed", note=got["error"] or "no answer", summary=f"could not capture {url}: {got['error'] or 'no answer'}")
@@ -185,7 +204,7 @@ def run(case_dir, url, entity_id="", title="", connectors_root=None, render="aut
         warn = ""
         why = wall_reason(text, got["body"].decode("utf-8", "replace") if is_html else "", got["status"]) if (is_html or got["status"] >= 400) else ""
         if why:
-            return record("rejected", final_url=final, note=REJECTED, warning=why, summary=f"{url}: {REJECTED} ({why}). Nothing was filed. Capture it by hand while logged in, or upload a saved copy")
+            return rejected(final, why, got["status"])
         if got["truncated"]:
             warn = (warn + "; the page is larger than 8 MB and was cut off").strip("; ")
         sha = fingerprint(text) if is_html else hashlib.sha256(got["body"]).hexdigest()
@@ -206,7 +225,7 @@ def run(case_dir, url, entity_id="", title="", connectors_root=None, render="aut
                     rendered = pdf_text(data)
                     why = wall_reason(rendered, "", 200, check_length=False) if rendered.strip() else ""
                     if why:                                              # the scripts ran and what the visitor sees is a login form
-                        return record("rejected", final_url=final, note=REJECTED, warning=why, summary=f"{url}: {REJECTED} ({why}). Nothing was filed. Capture it by hand while logged in, or upload a saved copy")
+                        return rejected(final, why, 200)
         if ext == ".bin":
             return record("failed", final_url=final, note=f"content type {got['content_type']!r} is not one that can be filed", summary=f"{url}: a {got['content_type']} file cannot be filed here")
         ref = f"captured {now} by {actor or 'the web-capture workflow'}; HTTP {got['status']}; kept as {how}" + (f"; requested {url}" if final != url else "")

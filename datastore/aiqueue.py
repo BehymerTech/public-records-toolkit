@@ -149,7 +149,13 @@ def context(con, row):
             "SELECT field, substr(value,1,200), date, source_evidence FROM facts WHERE entity_id=? ORDER BY COALESCE(date,'') DESC LIMIT 40", (a["subject_entity_id"],))]
     del a["subject_entity_id"]
     evs = re.findall(r"EV-\d{4}", a["source_evidence"] or "")
-    if evs and a["ref"].startswith(("DOC-", "ID-", "CLM-")):
+    if a["ref"].startswith("CAP-"):
+        from . import socialcap as social
+        m = re.search(r"https?://\S+", a["title"])
+        row = con.execute("PRAGMA database_list").fetchone()
+        if m and row and row[2]:
+            a["social_capture"] = social.plan(con, Path(row[2]).parent.parent, m.group(0))
+    if evs and a["ref"].startswith(("DOC-", "ID-", "CLM-", "CAP-")):
         a["evidence"] = evidence_text(con, evs)
         a["county_parcel_records"] = _county_records(con, [e["ev_id"] for e in a["evidence"]])
         # what the ingest step already attached to records from this document, so the AI pass can confirm or challenge each match instead of repeating it

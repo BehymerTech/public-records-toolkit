@@ -499,16 +499,17 @@ function addressFlowBlock(api, e) {
 
 // On a person, business or social account: capture a web page or profile as evidence (tied to this record), and the history of captures.
 function captureBlock(api, e) {
-  const box = h("div", { class: "fieldblock" }, h("h2", {}, "Web capture")), body = h("div", {}), list = h("div", {});
+  const box = h("div", { class: "fieldblock" }, h("h2", {}, "Web capture")), body = h("div", {}), list = h("div", {}), status = h("p", { class: "small", role: "status" });
   const draw = async () => {
     const d = await api.get(`/api/entities/${e.id}/captures`);
     body.replaceChildren(captureForm(api, { entityId: e.id, url: d.suggest[0] || "", onDone: draw,
       note: (d.suggest.length > 1 ? "Other addresses on record: " + d.suggest.slice(1).join(", ") + ". " : "") + "Saved as evidence and tied to " + e.name + ". Capture it again later and it only files something new if the page's text changed." + (d.browser ? "" : " No Chrome or Chromium is installed here, so the page is saved as the server sent it (scripts not run).") }));
+    status.textContent = (d.last_captured ? `Last captured ${d.last_captured}. ` : "Not captured yet. ") + (d.open_tasks.length ? `A full capture in a signed-in browser is waiting in Triage (${d.open_tasks.join(", ")}).` : "");
     list.replaceChildren(d.captures.length ? h("ul", { class: "runs" }, d.captures.map((c) => h("li", {}, h("span", { class: "badge " + (c.status === "filed" ? "complete" : c.status === "failed" ? "new" : "pending") }, c.status), " ", c.captured.slice(0, 10), " ",
       h("a", { href: c.final_url || c.url, target: "_blank", rel: "noopener noreferrer" }, c.url), c.ev_id ? [" ", h("a", { href: "#evidence/" + c.ev_id }, c.ev_id)] : "", c.warning ? h("span", { class: "small" }, " (" + c.warning + ")") : ""))) : h("p", { class: "small" }, "Nothing captured for this record yet."));
   };
   draw().catch(() => {});
-  box.append(body, list);
+  box.append(status, body, list);
   return box;
 }
 

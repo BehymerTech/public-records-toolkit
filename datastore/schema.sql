@@ -450,3 +450,16 @@ CREATE TABLE IF NOT EXISTS removed_links (
   reason     TEXT NOT NULL DEFAULT '',
   removed    TEXT NOT NULL
 );
+
+-- What each full capture of a login-protected page held (datastore/social.py), so the next capture can tell what is new. kind: follower | following | friend | post.
+CREATE TABLE IF NOT EXISTS social_items (
+  page_key      TEXT NOT NULL,                              -- social.key(url)
+  kind          TEXT NOT NULL,
+  item_key      TEXT NOT NULL,                              -- hash of the handle (or name), or of the post id / address / text
+  label         TEXT NOT NULL DEFAULT '',
+  first_seen    TEXT NOT NULL,
+  last_seen     TEXT NOT NULL,
+  first_capture TEXT NOT NULL DEFAULT '',
+  last_capture  TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (page_key, kind, item_key)
+);

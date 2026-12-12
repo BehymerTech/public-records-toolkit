@@ -11,7 +11,11 @@ def register(routes, ctx):
             if r is None:
                 return 404, {"error": "no such record"}
             suggest = [x[0] for x in con.execute("SELECT value FROM facts WHERE entity_id=? AND field IN ('profile_url','website','url') AND value LIKE 'http%' ORDER BY rowid", (m.group(1),))]
-            return 200, {"captures": capture.history(con, entity_id=m.group(1)), "suggest": suggest[:5], "browser": bool(capture.browser())}
+            caps = capture.history(con, entity_id=m.group(1))
+            filed = [c["captured"] for c in caps if c["status"] in ("filed", "unchanged", "duplicate") and c["ev_id"]]
+            from datastore import socialcap as social
+            tasks = sorted({social.open_task(con, c["url"]) for c in caps if c["status"] == "rejected"} - {""})
+            return 200, {"captures": caps, "suggest": suggest[:5], "browser": bool(capture.browser()), "last_captured": (max(filed)[:10] if filed else ""), "open_tasks": tasks}
         finally:
             con.close()
 

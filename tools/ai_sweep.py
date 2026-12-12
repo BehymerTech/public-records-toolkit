@@ -29,6 +29,10 @@ say plainly if a match looks like a different person or organization (a common n
 A task may carry "county_parcel_records": for each street address written in the evidence, what the county auditor's tax roll says (parcel, owner in LAST FIRST order, mailing address, last sale, value).
 Use it to check owners and addresses the evidence mentions: say plainly whether the roll's owner matches the person named, and cite it as "county tax roll (<date>)". An address match alone does not
 prove who lives there; an owner who differs is worth stating, not assuming. Do not search for the roll yourself: what is given is all there is.
+A task whose ref starts "CAP-" is a page that needs a login (social media and similar) handed over by the web capture. It carries "social_capture": the platform, the last capture and the plan.
+Follow the skill named there (social-capture; skills/social-capture/SKILL.md) exactly: check the browser is signed in BEFORE rendering anything, record the page with the ArchiveWeb.page extension, harvest followers,
+following, friends and every visible post with its date, text and tags, then run its ingest command. Stop and say so (a failed result with the reason) when the browser is not signed in or has no browser tool: never invent a capture.
+After ingest, read the report evidence it names: confirm the proposed links, and add proposals (quoting that report) for family relationships, tagged people and friends you can establish from the posts. Each stays a proposal for the investigator.
 ENRICHMENTS. Besides the write-up you may propose changes to the case's records, as a "proposals" list for that task. Two kinds only:
   {{"type": "fact", "entity": "<exact name or id of an existing record>", "field": "<one of: {fields}>", "value": "<the value>", "confidence": "high|medium|low", "evidence": "EV-NNNN", "quote": "<words copied exactly from that evidence>"}}
   {{"type": "link", "from": "<exact name or id>", "to": "<exact name or id>", "kind": "<short label, e.g. Board member, Owner of>", "confidence": "high|medium|low", "evidence": "EV-NNNN", "quote": "<words copied exactly from that evidence>"}}
