@@ -68,7 +68,8 @@
   "id": "tables",
   "title": "Tables",
   "module": "/pages/tables.js",
-  "description": "CSV files from the case loaded as searchable, sortable tables."
+  "description": "CSV files from the case loaded as searchable, sortable tables. Lives under Documents.",
+  "nav": false
  },
  {
   "id": "share",
