@@ -412,3 +412,16 @@ CREATE TABLE IF NOT EXISTS ai_enrichments (
   decided_by  TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_ai_enrichments_action ON ai_enrichments(action_id);
+
+-- The address enrichment workflow (datastore/addrflow.py): one row per Address, updated each time the workflow runs on it.
+CREATE TABLE IF NOT EXISTS address_workflow (
+  entity_id  TEXT PRIMARY KEY REFERENCES entities(id),
+  status     TEXT NOT NULL DEFAULT '',                      -- no-county | no-source | no-match | no-connection | proposed | error
+  county     TEXT NOT NULL DEFAULT '',
+  source_id  TEXT NOT NULL DEFAULT '',
+  steps      TEXT NOT NULL DEFAULT '[]',                    -- JSON list of {step, ok, detail}
+  ev_id      TEXT NOT NULL DEFAULT '',                      -- the evidence item holding what the county source said
+  action_id  TEXT NOT NULL DEFAULT '',                      -- the Triage task asking for review
+  manual     INTEGER NOT NULL DEFAULT 0,                    -- 1 when a person ran it from the address page
+  ran        TEXT NOT NULL DEFAULT ''
+);

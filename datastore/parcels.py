@@ -12,7 +12,6 @@ from pathlib import Path
 from . import addresses
 
 DB_NAME = "county-parcels.db"
-TAG = "county-tax-roll"        # loaded_from of every fact this module writes, followed by the roll file it came from
 COLUMNS = {"parcel_id": "PARCELID", "location": "PARCELLOCATION", "zip": "PARCEL LOCATION ZIP", "city": "CITY/TOWNSHIP", "owner1": "OWNERNAME1", "owner2": "OWNERNAME2",
            "mail_name": "MAILINGNAME1", "mail1": "PADDR1", "mail2": "PADDR2", "mail3": "PADDR3", "cls": "CLS", "luc": "LUC", "assessed": "ASMTTOTAL", "sale_date": "SALESDTE",
            "sale_price": "PRICE", "year_built": "YRBL", "owner_occ": "OWNOCC", "net_delinquent": "NETDELQ", "tax_year": "TXYR"}
@@ -23,13 +22,39 @@ CREATE INDEX IF NOT EXISTS ix_parcel_loc ON parcel(loc_key);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 """
 
-def find_source(case_dir):
-    """The newest TAXROLL zip under the case's raw collections, or None."""
-    hits = sorted(Path(case_dir).glob("investigation/evidence/raw-collections/*/Taxroll/TAXROLL_*.zip"), key=lambda p: (p.name, str(p)))
+def load_sources(case_dir):
+    """The county sources an investigator has set up in config/county-sources.yaml: [{id, county, state, fips, type, file, encoding, columns}]. [] when there is none.
+    Each source says which county it covers and where its parcel list is (a CSV, or a zip holding one; the newest file matching a glob is used)."""
+    p = Path(case_dir) / "config" / "county-sources.yaml"
+    if not p.exists():
+        return []
+    import yaml
+    out = []
+    for x in (yaml.safe_load(p.read_text()) or {}).get("sources") or []:
+        if isinstance(x, dict) and x.get("id"):
+            out.append({**x, "id": re.sub(r"[^a-z0-9-]+", "-", str(x["id"]).lower()).strip("-"), "fips": str(x.get("fips") or "")})
+    return out
+
+def source_for(case_dir, county="", state="", fips=""):
+    """The configured source covering a county (by FIPS code, else by name and state), or None."""
+    cw = _words(re.sub(r"(?i)\bcounty\b", "", county or ""))
+    for sp in load_sources(case_dir):
+        if fips and sp["fips"] == str(fips):
+            return sp
+        if cw and _words(sp.get("county", "")) == cw and (not state or not sp.get("state") or str(sp["state"]).upper() == state.upper()):
+            return sp
+    return None
+
+def find_source(case_dir, spec=None):
+    """The file to read: the newest match of the source's `file` glob (relative to the case), or, with no spec, the newest TAXROLL zip in the raw collections."""
+    if spec and spec.get("file"):
+        hits = sorted(Path(case_dir).glob(spec["file"]), key=lambda p: (p.name, str(p)))
+    else:
+        hits = sorted(Path(case_dir).glob("investigation/evidence/raw-collections/*/Taxroll/TAXROLL_*.zip"), key=lambda p: (p.name, str(p)))
     return hits[-1] if hits else None
 
-def db_path(case_dir):
-    return Path(case_dir) / "datastore" / DB_NAME
+def db_path(case_dir, sid=""):
+    return Path(case_dir) / "datastore" / (f"county-parcels-{sid}.db" if sid else DB_NAME)
 
 def _num(s):
     try:
@@ -55,23 +80,28 @@ def _sha(p):
             h.update(chunk)
     return h.hexdigest()
 
-def build(case_dir, source=None, out=None, log=lambda m: None):
+def build(case_dir, source=None, out=None, log=lambda m: None, spec=None):
     """Read the tax roll into the index (replacing any earlier one). Returns {"rows", "source", "db"}."""
-    src = Path(source) if source else find_source(case_dir)
+    spec = spec or {}
+    src = Path(source) if source else find_source(case_dir, spec)
     if src is None or not src.exists():
-        raise FileNotFoundError("no TAXROLL_*.zip found under the case's raw collections; pass the file with --source")
-    dest = Path(out) if out else db_path(case_dir)
+        raise FileNotFoundError("no parcel file found" + (f" matching {spec['file']}" if spec.get("file") else " (TAXROLL_*.zip under the raw collections)") + "; pass the file with --source")
+    dest = Path(out) if out else db_path(case_dir, spec.get("id", ""))
+    cols = {**COLUMNS, **(spec.get("columns") or {})}
     tmp = dest.with_suffix(".building")
     tmp.unlink(missing_ok=True)
     con = sqlite3.connect(tmp)
     con.executescript(SCHEMA)
     n = 0
-    with zipfile.ZipFile(src) as z:
-        name = next(x for x in z.namelist() if x.lower().endswith(".csv"))
-        with z.open(name) as raw:
-            r = csv.reader(io.TextIOWrapper(raw, encoding="cp1252", errors="replace", newline=""))
+    enc = spec.get("encoding") or "cp1252"
+    zf = zipfile.ZipFile(src) if src.suffix.lower() == ".zip" else None
+    with (zf.open(next(x for x in zf.namelist() if x.lower().endswith(".csv"))) if zf else open(src, "rb")) as raw:
+        if True:
+            r = csv.reader(io.TextIOWrapper(raw, encoding=enc, errors="replace", newline=""))
             head = [h.strip() for h in next(r)]
-            at = {k: head.index(v) for k, v in COLUMNS.items() if v in head}
+            at = {k: head.index(v) for k, v in cols.items() if v in head}
+            if "location" not in at:
+                raise ValueError("the parcel file has no address column: set columns.location in county-sources.yaml to its heading")
             batch = []
             for row in r:
                 g = lambda k: row[at[k]].strip() if k in at and at[k] < len(row) else ""
@@ -91,9 +121,9 @@ def build(case_dir, source=None, out=None, log=lambda m: None):
     tmp.replace(dest)
     return {"rows": n, "source": str(src), "db": str(dest)}
 
-def open_index(case_dir):
+def open_index(case_dir, sid=""):
     """A read-only connection to the index, or None when it has not been built."""
-    p = db_path(case_dir)
+    p = db_path(case_dir, sid)
     if not p.exists():
         return None
     con = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
@@ -149,20 +179,21 @@ def describe(p):
 def context_for(case_dir, text, max_addresses=8, per_address=3):
     """For the AI pass: the county's record for each street address written in `text`: [{"address", "parcels": [one-line descriptions]}]. [] when there is no index
     or no address matches. Read-only; says only what the tax roll says."""
-    con = open_index(case_dir)
-    if con is None:
-        return []
-    try:
-        out = []
-        for street in addresses_in(text, limit=max_addresses * 2):
-            ps = lookup_address(con, street, limit=per_address)
-            if ps:
-                out.append({"address": street, "parcels": [describe(p) for p in ps]})
-            if len(out) >= max_addresses:
-                break
-        return out
-    finally:
-        con.close()
+    out = []
+    for sid in [x["id"] for x in load_sources(case_dir)] or [""]:
+        con = open_index(case_dir, sid)
+        if con is None:
+            continue
+        try:
+            for street in addresses_in(text, limit=max_addresses * 2):
+                ps = lookup_address(con, street, limit=per_address)
+                if ps:
+                    out.append({"address": street, "parcels": [describe(p) for p in ps]})
+                if len(out) >= max_addresses:
+                    break
+        finally:
+            con.close()
+    return out
 
 def compare_case(case_con, pcon, limit=500):
     """For each Address in the case that is in the county: who the roll says owns it, and what the case already records. [{address, entity_id, county_owner, recorded_owner, agrees}]."""
@@ -171,53 +202,8 @@ def compare_case(case_con, pcon, limit=500):
         ps = lookup_address(pcon, name, limit=3)
         if not ps:
             continue
-        rec = [r[0] for r in case_con.execute("SELECT value FROM facts WHERE entity_id=? AND field IN ('parcel_owner','owner') AND loaded_from NOT LIKE ?", (eid, TAG + "%"))]
+        rec = [r[0] for r in case_con.execute("SELECT value FROM facts WHERE entity_id=? AND field IN ('parcel_owner','owner')", (eid,))]
         owners = [p["owner"] for p in ps]
         agrees = None if not rec else any(_words(a) == _words(b) or set(_words(a).split()) <= set(_words(b).split()) or set(_words(b).split()) <= set(_words(a).split()) for a in rec for b in owners)
         out.append({"address": name, "entity_id": eid, "county_owner": owners, "recorded_owner": rec, "agrees": agrees})
     return out
-
-def enrich(con, case_dir):
-    """Check every Address in the case that has not been checked against the current roll, and record what the roll says as facts (parcel_id, parcel_owner,
-    parcel_mailing_address, parcel_last_sale, parcel_assessed), each marked loaded_from "county-tax-roll:<file>" with the parcel id as its record_ref, so they are
-    deterministic, repeatable and distinguishable from hand-entered owners. An address with no match gets one county_roll_check "no match" fact so it is not
-    retried until the roll is rebuilt. Where the roll's owner and an owner already recorded disagree, a tag-able fact county_owner_differs is added.
-    Does nothing (returns {}) when the index has not been built. Returns {"checked", "matched", "unmatched", "differs"}."""
-    from . import store
-    pcon = open_index(case_dir)
-    if pcon is None:
-        return {}
-    try:
-        tag = f"{TAG}:{Path(info(pcon).get('source', '')).name}"
-        rep = {"checked": 0, "matched": 0, "unmatched": 0, "differs": 0}
-        todo = con.execute("SELECT id, name FROM entities WHERE type='Address' AND id NOT IN (SELECT entity_id FROM facts WHERE loaded_from=?)", (tag,)).fetchall()
-        for eid, name in todo:
-            rep["checked"] += 1
-            ps = lookup_address(pcon, name, limit=5)
-            if not ps:
-                store.add_fact(con, eid, "county_roll_check", "no match", note="not found in the county tax roll", tier="T1", loaded_from=tag); rep["unmatched"] += 1
-                continue
-            rep["matched"] += 1
-            prior = [r[0] for r in con.execute("SELECT value FROM facts WHERE entity_id=? AND field IN ('parcel_owner','owner') AND loaded_from NOT LIKE ?", (eid, TAG + "%"))]
-            for p in ps:
-                ref = p["parcel_id"]
-                put = lambda f, v, d=None: store.add_fact(con, eid, f, v, note=f"county tax roll {p.get('tax_year', '')}, parcel {ref}", date=d, tier="T1", record_ref=ref, loaded_from=tag)
-                put("parcel_id", ref)
-                if p["owner"]:
-                    put("parcel_owner", p["owner"])
-                mail = ", ".join(x for x in (p["mail1"], p["mail2"], p["mail3"]) if x)
-                if mail:
-                    put("parcel_mailing_address", mail)
-                if p["sale_date"] or p["sale_price"]:
-                    put("parcel_last_sale", (f"${p['sale_price']:,.0f}" if p["sale_price"] else "price not given"), p["sale_date"] or None)
-                if p["assessed"]:
-                    put("parcel_assessed", f"${p['assessed']:,.0f}")
-                if prior and not any(_same(a, p["owner"]) for a in prior):
-                    put("county_owner_differs", f"roll: {p['owner']}; case: {', '.join(prior)}"); rep["differs"] += 1
-        return rep
-    finally:
-        pcon.close()
-
-def _same(a, b):
-    x, y = set(_words(a).split()), set(_words(b).split())
-    return bool(x and y) and (x <= y or y <= x)

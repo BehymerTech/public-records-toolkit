@@ -215,8 +215,8 @@ def refresh_and_tag(con, case_dir):
     except Exception as e:                                           # a problem here must not stop the tags
         addr = {"problem": str(e)[:200]}
     try:
-        from . import parcels
-        county = parcels.enrich(con, case_dir)                         # new addresses are checked against the county tax roll
+        from . import addrflow
+        county = addrflow.auto(con, case_dir)                          # a new Address starts the address workflow (never writes facts itself: it proposes in Triage)
     except Exception as e:
         county = {"problem": str(e)[:200]}
     done = tags.apply(con, tags.load_rules(case_dir))
@@ -227,7 +227,7 @@ def refresh_and_tag(con, case_dir):
         done["duplicates"] = {"problem": str(e)[:200]}
     done["employment"] = emp
     done["addresses"] = addr
-    done["county_roll"] = county
+    done["address_workflow"] = county
     if emp.get("problem"):
         done["problems"] = list(done.get("problems", [])) + ["employers.yaml: " + emp["problem"]]
     return done

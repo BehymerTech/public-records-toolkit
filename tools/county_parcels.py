@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """County parcel index (the auditor's tax roll, searchable). Standard library only.
 
-  county_parcels.py CASE build [--source TAXROLL.zip]     read the newest tax roll in the case's raw collections into datastore/county-parcels.db
+  county_parcels.py CASE build [--source-id ID] [--source FILE]   read a county's parcel list (see config/county-sources.yaml; without one, the newest TAXROLL zip in the
+                                                           raw collections) into datastore/county-parcels[-ID].db
   county_parcels.py CASE address "100 Sample Ct"        who the roll says owns the parcel(s) at an address
   county_parcels.py CASE owner "Casey Roe"            parcels whose owner line has every word of the name
   county_parcels.py CASE check                             compare every Address in the case with the roll: owner on the roll vs what the case records
@@ -15,12 +16,16 @@ from datastore import parcels
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("case"); ap.add_argument("cmd", choices=["build", "address", "owner", "check"]); ap.add_argument("text", nargs="?")
-    ap.add_argument("--source"); ap.add_argument("--json", action="store_true")
+    ap.add_argument("--source", help="parcel file to read (default: the source's `file` in config/county-sources.yaml)"); ap.add_argument("--source-id", default="", help="which county source in config/county-sources.yaml"); ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
     if a.cmd == "build":
-        r = parcels.build(a.case, a.source, log=lambda m: print(m, file=sys.stderr) if m.endswith("000 parcels") and int(m.split()[0]) % 50000 == 0 else None)
+        spec = next((s for s in parcels.load_sources(a.case) if s["id"] == a.source_id), None) if a.source_id else (parcels.load_sources(a.case) or [None])[0]
+        if a.source_id and spec is None:
+            print(f"no source {a.source_id!r} in config/county-sources.yaml", file=sys.stderr); return 2
+        r = parcels.build(a.case, a.source, spec=spec, log=lambda m: print(m, file=sys.stderr) if m.endswith("000 parcels") and int(m.split()[0]) % 50000 == 0 else None)
         print(f"{r['rows']} parcels from {Path(r['source']).name} -> {r['db']}"); return 0
-    con = parcels.open_index(a.case)
+    spec = next((s for s in parcels.load_sources(a.case) if s["id"] == a.source_id), None) if a.source_id else (parcels.load_sources(a.case) or [{}])[0]
+    con = parcels.open_index(a.case, (spec or {}).get("id", ""))
     if con is None:
         print("no index yet: run  county_parcels.py CASE build", file=sys.stderr); return 1
     if a.cmd in ("address", "owner"):

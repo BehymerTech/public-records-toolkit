@@ -52,19 +52,3 @@ class Parcels(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-class Enrich(Parcels):
-    def test_new_addresses_are_checked_once_and_recorded_with_the_roll_as_source(self):
-        from datastore import employment
-        con = store.connect(self.case / "datastore" / "case.db")
-        a = store.named(con, "Address", "100 Sample Ct, Riverton 45406"); store.add_fact(con, a, "parcel_owner", "Some Body")
-        b = store.named(con, "Address", "9 Nowhere Rd, Riverton 45401"); con.commit()
-        done = employment.refresh_and_tag(con, self.case)
-        self.assertEqual(done["county_roll"], {"checked": 2, "matched": 1, "unmatched": 1, "differs": 1})
-        f = {(r[0], r[1]) for r in con.execute("SELECT field, value FROM facts WHERE entity_id=?", (a,))}
-        self.assertIn(("parcel_owner", "ROE CASEY A"), f); self.assertIn(("parcel_id", "X00 00001 0002"), f)
-        self.assertEqual(con.execute("SELECT value FROM facts WHERE entity_id=? AND field='county_roll_check'", (b,)).fetchone()[0], "no match")
-        self.assertEqual(employment.refresh_and_tag(con, self.case)["county_roll"]["checked"], 0)          # not repeated
-        c = store.named(con, "Address", "200 Example Ct, Riverton 45406"); con.commit()
-        self.assertEqual(employment.refresh_and_tag(con, self.case)["county_roll"]["checked"], 1)          # only the new one
-        con.close()

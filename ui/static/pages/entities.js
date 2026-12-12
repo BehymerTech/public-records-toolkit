@@ -294,6 +294,7 @@ async function detail(root, api, id, all = false) {
     list("Board notes", d.board_notes, (r) => h("li", {}, `${r.meeting_date} ${r.kind}: ${r.title}`)),
     e.type === "Social" ? ownersBlock(api, id, d.owners || [], () => detail(root, api, id)) : "",
     e.type === "Person" || e.type === "Business" ? accountsBlock(api, e, d.accounts || [], () => detail(root, api, id)) : "",
+    e.type === "Address" ? addressFlowBlock(api, e) : "",
     boardBlock(d.board_activity || []),
     connectionsBlock(d.connections || [], id),
     findingsBlock(d.findings || [], d.claims || []),
@@ -436,6 +437,27 @@ function existingAccountForm(api, e, refresh) {
     }, 250);
   });
   return h("div", {}, q, h("div", {}, "Owner is ", status, " ", basis), hits, msg);
+}
+
+// On an address: run the address enrichment workflow (county, county parcel list, owners, connections to the case) and show how the last run went.
+function addressFlowBlock(api, e) {
+  const box = h("div", { class: "fieldblock" }, h("h2", {}, "Address workflow")), out = h("div", {}), msg = h("p", { class: "msg", role: "status" });
+  const show = (st) => {
+    if (!st) { out.replaceChildren(h("p", { class: "small" }, "Not run yet. It confirms the county, searches the county's parcel list for this address, and compares the owners with the case. Anything it finds is proposed in Triage for your review; nothing is added until you accept.")); return; }
+    out.replaceChildren(h("p", { class: "small" }, `Last run ${st.ran}${st.manual ? " (by a person)" : " (automatic)"}: ${st.status}`),
+      h("ol", { class: "runs" }, st.steps.map((s) => h("li", {}, h("span", { class: s.ok ? "badge complete" : "badge on_hold" }, s.ok ? "ok" : "stopped"), " ", h("strong", {}, s.step + ": "), s.detail))),
+      st.action_id ? h("p", {}, h("a", { href: "#triage" }, "Review the proposed changes in Triage")) : "", st.ev_id ? h("p", { class: "small" }, "County answer saved as ", h("a", { href: "#evidence/" + st.ev_id }, st.ev_id)) : "");
+  };
+  const btn = h("button", { type: "button" }, "Run address workflow");
+  btn.addEventListener("click", async () => {
+    btn.disabled = true; msg.className = "msg"; msg.textContent = "Running…";
+    try { const r = await api.post(`/api/entities/${e.id}/address-workflow`, {}); show(r.state); msg.textContent = r.proposed ? `${r.proposed} change(s) are waiting for your review in Triage.` : "Done: nothing new to propose."; }
+    catch (x) { msg.className = "msg err"; msg.textContent = x.message; }
+    btn.disabled = false;
+  });
+  api.get(`/api/entities/${e.id}/address-workflow`).then((r) => show(r.state)).catch(() => {});
+  box.append(out, h("div", {}, btn), msg);
+  return box;
 }
 
 // On a person or business: their social accounts, and a form to add one already tied to them.
