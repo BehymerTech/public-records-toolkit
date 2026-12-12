@@ -55,7 +55,20 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(res["broken.pdf"]["status"], "failed")
         self.assertTrue((self.case / "dropbox" / "failed" / "broken.pdf").exists())
         self.assertIn("readable PDF", (self.case / "dropbox" / "failed" / "broken.pdf.error.txt").read_text())
-        self.assertEqual(pipeline.counts(self.case)["duplicates"], 1)
+        self.assertEqual(pipeline.counts(self.case)["duplicates"], 0)                                       # duplicates are not stored anywhere
+        self.assertFalse(list((self.case / "dropbox").rglob("a copy*")))
+        dup = next(e for e in pipeline.events(self.case) if e["file"] == "a copy.pdf" and e["status"] == "duplicate")
+        self.assertRegex(dup["ev_id"], r"^EV-\d{4}$"); self.assertIn(dup["ev_id"], dup["message"])        # the log links to the original evidence
+
+    @unittest.skipUnless(shutil.which("pdftotext"), "poppler is not installed")
+    def test_a_file_already_filed_another_way_is_recognised_by_its_hash(self):
+        data = tiny_pdf("Example text that is long enough to count as a text layer")
+        pipeline.accept(self.case, "a.pdf", data); pipeline.run_all(self.case, CONN, log=lambda m: None)
+        pipeline.log_path(self.case).unlink(missing_ok=True)                                                  # forget the dropbox's own history: only the evidence table remains
+        pipeline.accept(self.case, "same again.pdf", data)
+        res = pipeline.run_all(self.case, CONN, log=lambda m: None)
+        self.assertEqual([r["status"] for r in res], ["duplicate"])
+        self.assertRegex(res[0]["ev_id"], r"^EV-\d{4}$")
 
     def test_personnel_lists_load_pay_records_on_the_people_named_and_other_files_load_none(self):
         hr = ("Human Resources Report, December 14, 2021\n"

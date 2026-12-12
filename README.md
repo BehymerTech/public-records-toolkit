@@ -267,7 +267,7 @@ flowchart LR
   E --> EV[("Evidence item EV-NNNN")]
   E --> P["dropbox/processed"]
   O -.->|"cannot read"| F["dropbox/failed<br/>+ reason, try again"]
-  D -.->|"same content"| U["dropbox/duplicates"]
+  D -.->|"same content"| U["not stored: logged as a duplicate of EV-NNNN"]
   EV --> S["Search and Evidence pages"]
 ```
 
