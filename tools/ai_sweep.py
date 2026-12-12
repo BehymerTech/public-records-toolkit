@@ -24,6 +24,8 @@ Add a "Suggested next step" section ONLY when something still has to be done (a 
 A task may carry "investigator_comments": the investigator's own notes, direction or corrections on that task. Read them first and follow them; where a comment disagrees with the records, say so plainly.
 When "previous_ai_result" is given, the investigator has replied to that write-up: answer the comments and revise it. This is a conversation: answer questions directly, and say what you changed.
 
+A task may carry "recorded_from_this_document": facts the automatic ingest step already attached to records (for example "mention" = the document names that exact full name). Check each against the text:
+say plainly if a match looks like a different person or organization (a common name, a different middle name or address), and do not propose it again.
 ENRICHMENTS. Besides the write-up you may propose changes to the case's records, as a "proposals" list for that task. Two kinds only:
   {{"type": "fact", "entity": "<exact name or id of an existing record>", "field": "<one of: {fields}>", "value": "<the value>", "confidence": "high|medium|low", "evidence": "EV-NNNN", "quote": "<words copied exactly from that evidence>"}}
   {{"type": "link", "from": "<exact name or id>", "to": "<exact name or id>", "kind": "<short label, e.g. Board member, Owner of>", "confidence": "high|medium|low", "evidence": "EV-NNNN", "quote": "<words copied exactly from that evidence>"}}

@@ -85,12 +85,31 @@ def run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None, 
     with RUN_LOCK:
         return _run(connector_dir, case_dir, inputs, accept_restricted, db_path, timeout)
 
+def entity_index(con):
+    """Names a document may be matched against: people and businesses whose name belongs to exactly one record (a name shared by two records is never matched,
+    because the document could mean either), at least two words and six characters long. [{"n": name, "t": type, "id": entity id}]."""
+    out = []
+    dup = {r[0] for r in con.execute("SELECT name_key FROM entities WHERE type='Person' AND name_key!='' GROUP BY name_key HAVING COUNT(*)>1")}
+    for eid, t, name, key in con.execute("SELECT id, type, name, name_key FROM entities WHERE type IN ('Person','Business')"):
+        if len(name) < 6 or len(name.split()) < 2 or (t == "Person" and key in dup):
+            continue
+        if t == "Business" and con.execute("SELECT COUNT(*) FROM entities WHERE type='Business' AND name=?", (name,)).fetchone()[0] > 1:
+            continue
+        out.append({"n": name, "t": t, "id": eid})
+    return out
+
 def expand_inputs(spec, case_dir, inputs, db_path=None):
     """Fill in inputs that come from the case itself, for connectors that declare it (the connector never sees the case path):
       tag_people: {state_id_input, name_input}   the `tags` input (tag ids or names, comma separated) becomes the state IDs of the people carrying those tags,
                                                  and, for tagged people with no state ID recorded, their names (the connector looks them up by name);
       incremental: true                          adds `known`, the facts already recorded from this connector for each of those people, so only new records are fetched.
     Returns (inputs for the connector, a short description of who was selected)."""
+    if spec.get("entity_index"):                                   # the connector matches names in a document against what the case already holds
+        con = store.connect(db_path or Path(case_dir) / "datastore" / "case.db")
+        try:
+            inputs = {**inputs, "entities": entity_index(con)}
+        finally:
+            con.close()
     tp = spec.get("tag_people")
     if not tp or not str(inputs.get("tags") or "").strip():
         return inputs, ""

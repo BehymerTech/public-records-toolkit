@@ -139,6 +139,10 @@ def context(con, row):
     evs = re.findall(r"EV-\d{4}", a["source_evidence"] or "")
     if evs and a["ref"].startswith(("DOC-", "ID-", "CLM-")):
         a["evidence"] = evidence_text(con, evs)
+        # what the ingest step already attached to records from this document, so the AI pass can confirm or challenge each match instead of repeating it
+        a["recorded_from_this_document"] = [{"entity": r[0], "field": r[1], "value": r[2][:200], "how": r[3]} for r in con.execute(
+            """SELECT e.name, f.field, f.value, f.match_basis FROM facts f JOIN entities e ON e.id=f.entity_id
+               WHERE f.loaded_from LIKE 'connector:%' AND (f.source_evidence=? OR f.source_evidence LIKE ?) AND f.field!='state_id' ORDER BY e.name LIMIT 40""", (evs[0], evs[0] + ";%"))]
     return a
 
 def comment_added(con, action_id, actor=""):
