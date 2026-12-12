@@ -61,7 +61,8 @@ export function qs(params) {
 }
 
 // Comments on any record: <commentsPanel(api, "action", id)> returns a section to append to a page.
-export function commentsPanel(api, type, id) {
+// `tail` (optional) is shown after the last comment and before the comment box, so a result still waiting for review is the end of the conversation the box replies to.
+export function commentsPanel(api, type, id, tail) {
   const box = h("section", { class: "comments" }), list = h("ul", { class: "runs" });
   const text = h("textarea", { rows: 6, class: "commentbox", "aria-label": "New comment", placeholder: "Add a comment (Markdown works)" });
   const who = h("input", { size: 14, "aria-label": "Your name (optional)", placeholder: "your name (optional)", value: localStorage.getItem("prt-author") || "", hidden: !!window.PRT_USER });
@@ -87,7 +88,7 @@ export function commentsPanel(api, type, id) {
     try { await api.post("/api/comments", { target_type: type, target_id: id, body: text.value, author: who.value }); localStorage.setItem("prt-author", who.value); text.value = ""; msg.textContent = ""; await load(); }
     catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
   });
-  box.append(title, list, text, h("div", {}, who, " ", add), msg);
+  box.append(title, list, tail || "", text, h("div", {}, who, " ", add), msg);
   load();
   return box;
 }
