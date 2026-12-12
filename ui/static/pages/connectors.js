@@ -40,6 +40,10 @@ export async function render(root, api, arg = "") {
       const input = i.type === "text" ? h("textarea", { id: "in-" + i.name, rows: 6, autocomplete: "off", spellcheck: "false" }, state.values[i.name] ?? "")
         : h("input", { id: "in-" + i.name, type, value: state.values[i.name] ?? "", autocomplete: "off", placeholder: i.type === "date" ? "YYYY-MM-DD or {today-30d}" : "" });
       input.addEventListener("input", () => (state.values[i.name] = input.value));
+      if (i.type === "text") {                                          // a long list of queries: fill the width and grow with the text
+        const grow = () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight + 2, 640) + "px"; };
+        input.addEventListener("input", grow); requestAnimationFrame(grow); setTimeout(grow, 150);
+      }
       return [h("label", { for: "in-" + i.name, class: i.required ? "req" : "" }, i.name), input, i.note ? h("div", { class: "small" }, i.note) : ""];
     });
     const pol = c.polling || { recommended: "weekly", minimum: "daily" }, order = ["manual", "monthly", "weekly", "daily"];
