@@ -330,7 +330,9 @@ def register(routes, ctx):
         con = _db.rw(ctx)
         try:
             if act == "apply":
-                ok, why = enrich.apply(con, m.group(1), who.name())
+                create = (body or {}).get("create")
+                create = {k: v for k, v in create.items() if isinstance(k, str) and isinstance(v, str)} if isinstance(create, dict) else None
+                ok, why = enrich.apply(con, m.group(1), who.name(), create=create)
                 if not ok:
                     return 400, {"error": why}
                 if why:

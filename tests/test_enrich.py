@@ -60,6 +60,20 @@ class Enrich(unittest.TestCase):
         self.assertEqual(self.con.execute("SELECT COUNT(*) FROM facts WHERE field='business_interest' AND loaded_from='ai-pass'").fetchone()[0], 2)
         self.assertEqual([r[0] for r in self.con.execute("SELECT status FROM ai_enrichments ORDER BY rowid")], ["applied", "dismissed", "dismissed", "applied"])
 
+    def test_a_change_naming_a_record_that_does_not_exist_can_create_it_when_a_person_approves(self):
+        q = "Business: Jocelyn Rhynard LLC (owner)"
+        enrich.process(self.con, self.a, [{"type": "link", "from": "Jocelyn Rhynard", "to": "Brand New Club", "kind": "Website designer for", "confidence": "medium", "evidence": "EV-0324", "quote": q},
+                                          {"type": "fact", "entity": "Brand New Club", "field": "email", "value": "x@example.org", "confidence": "medium", "evidence": "EV-0324", "quote": q + " x@example.org"}])
+        lk = self.con.execute("SELECT id, payload FROM ai_enrichments WHERE kind='link'").fetchone()
+        miss = enrich.for_actions(self.con, [self.a])[self.a]
+        self.assertEqual([m["name"] for c in miss for m in c["missing"]], ["Brand New Club", "Brand New Club"])
+        ok, why = enrich.apply(self.con, lk[0], "joe")
+        self.assertFalse(ok); self.assertIn("not a record yet", why)                                  # says what to do, not "not complete"
+        self.assertEqual(enrich.apply(self.con, lk[0], "joe", create={"b": "Business"}), (True, ""))
+        n = self.con.execute("SELECT COUNT(*) FROM entities WHERE name='Brand New Club' AND type='Business'").fetchone()[0]
+        self.assertEqual(n, 1)
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM links WHERE kind='Website designer for'").fetchone()[0], 1)
+
     def test_what_is_not_verified_is_only_proposed_and_never_applied(self):
         cases = [self.fact(quote="Business: Some Other Company (owner)"),              # quote not in the evidence
                  self.fact(evidence="EV-9999"),                                        # no such evidence

@@ -87,7 +87,7 @@ def process(con, action_id, proposals, cfg=None, actor="ai"):
                 out["skipped"] += 1; continue
             if eid and value and squash(value) not in squash(quote):
                 problems.append("the value is not in the quote")
-            payload = {"entity": eid, "field": field, "value": value, "date": str(p.get("date") or "")[:10]}
+            payload = {"entity": eid, "field": field, "value": value, "date": str(p.get("date") or "")[:10], "entity_name": str(p.get("entity") or "")[:200]}
             summary = f"Add to {_name(con, eid) if eid else p.get('entity')}: {field} = {value}"
         else:
             a, wa = resolve(con, p.get("from")); b, wb = resolve(con, p.get("to"))
@@ -103,7 +103,7 @@ def process(con, action_id, proposals, cfg=None, actor="ai"):
                     n = squash(_name(con, e))
                     if n and n not in squash(quote) and n.split()[-1] not in squash(quote):
                         problems.append(f"{_name(con, e)} is not named in the quote")
-            payload = {"a": a, "b": b, "kind": kind}
+            payload = {"a": a, "b": b, "kind": kind, "a_name": str(p.get("from") or "")[:200], "b_name": str(p.get("to") or "")[:200]}
             summary = f"Link {_name(con, a) if a else p.get('from')} and {_name(con, b) if b else p.get('to')}: {kind}"
         if con.execute("SELECT 1 FROM ai_enrichments WHERE action_id=? AND kind=? AND payload=? AND evidence=? AND quote=? AND status IN ('proposed','applied')", (action_id, p["type"], json.dumps(payload), ev if text is not None else ev[:20], quote[:600])).fetchone():
             out["skipped"] += 1; continue                                   # the same change is already waiting or recorded for this task (a re-run proposes it again)
@@ -119,13 +119,36 @@ def process(con, action_id, proposals, cfg=None, actor="ai"):
             out["proposed"] += 1
     return out
 
+ORG_WORDS = re.compile(r"\b(llc|inc|ltd|corp|co|club|band|creatives|schools?|board|university|college|church|foundation|association|center|group|company|department|district|office|academy|studios?|llp|lp)\b", re.I)
+
+def missing_slots(kind, payload, summary="", reason=""):
+    """[{slot, name, guess}] for the ends of a change that name no record yet. New proposals carry the names they were given; older ones are read back from the
+    review reason ("no record is named 'X'") and the summary."""
+    p = payload if isinstance(payload, dict) else json.loads(payload or "{}")
+    named = re.findall(r"no record is named '([^']+)'", reason or "")
+    out = []
+    guess = lambda n: "Business" if ORG_WORDS.search(n) else "Person"
+    if kind == "fact":
+        if not p.get("entity"):
+            n = p.get("entity_name") or (named[0] if named else "")
+            m = re.match(r"Add to (.+?): ", summary or "")
+            n = n or (m.group(1) if m else "")
+            if n: out.append({"slot": "entity", "name": n, "guess": guess(n)})
+    else:
+        m = re.match(r"Link (.+?) and (.+?): ", summary or "")
+        for slot, idx in (("a", 1), ("b", 2)):
+            if not p.get(slot):
+                n = p.get(slot + "_name") or next((x for x in named if m and x == m.group(idx)), "") or (m.group(idx) if m and m.group(idx) in named else "")
+                if n: out.append({"slot": slot, "name": n, "guess": guess(n)})
+    return out
+
 def _already(con, enrich_id, action_id, summary, actor):
     """The change is already in the case: close it as dismissed with that reason. Returns (True, 'already recorded') so a caller can tell it from a new record."""
     con.execute("UPDATE ai_enrichments SET status='dismissed', decided_by=?, reason='already recorded: nothing added' WHERE id=?", (actor or "ai", enrich_id))
     triage.log(con, action_id, "Not added, already recorded: " + summary, actor or "ai")
     return True, "already recorded"
 
-def apply(con, enrich_id, actor="", auto=False):
+def apply(con, enrich_id, actor="", auto=False, create=None):
     """Record a proposed change (after checking it again). Returns (True, '') or (False, why)."""
     r = con.execute("SELECT action_id, kind, payload, summary, evidence, quote, status FROM ai_enrichments WHERE id=?", (enrich_id,)).fetchone()
     if r is None:
@@ -141,6 +164,15 @@ def apply(con, enrich_id, actor="", auto=False):
         return _already(con, enrich_id, action_id, summary, actor)
     if kind == "link" and p.get("a") and p.get("b") and _link_exists(con, p["a"], p["b"], p.get("kind", "")):
         return _already(con, enrich_id, action_id, summary, actor)
+    # An end that names no record yet can be created here, by a person who says what it is (never automatically): the record is made the normal way
+    # (a business or address reused by exact name, a person by name) and the change then goes ahead.
+    row_reason = con.execute("SELECT reason FROM ai_enrichments WHERE id=?", (enrich_id,)).fetchone()[0]
+    for m in missing_slots(kind, p, summary, row_reason):
+        t = (create or {}).get(m["slot"])
+        if t not in ("Business", "Person", "Address"):
+            return False, f"{m['name']!r} is not a record yet: choose what it is (business, person or address) to create it"
+        p[{"entity": "entity", "a": "a", "b": "b"}[m["slot"]]] = store.person(con, m["name"], evidence=ev)[0] if t == "Person" else store.named(con, t, m["name"], evidence=ev)
+        triage.log(con, action_id, f"Created {t.lower()} record: {m['name']}", actor)
     ref = (con.execute("SELECT ref FROM actions WHERE id=?", (action_id,)).fetchone() or ["?"])[0]
     note = f"Added by the AI pass on task {ref}: “{quote[:200]}”"
     if kind == "fact":
@@ -188,8 +220,10 @@ def for_actions(con, ids):
         return {}
     out = {}
     q = ",".join("?" * len(ids))
-    for r in con.execute(f"SELECT id,action_id,kind,summary,confidence,evidence,quote,status,reason,decided_by FROM ai_enrichments WHERE action_id IN ({q}) ORDER BY created, rowid", list(ids)):
-        out.setdefault(r[1], []).append(dict(zip(("id", "action_id", "kind", "summary", "confidence", "evidence", "quote", "status", "reason", "decided_by"), r)))
+    for r in con.execute(f"SELECT id,action_id,kind,summary,confidence,evidence,quote,status,reason,decided_by,payload FROM ai_enrichments WHERE action_id IN ({q}) ORDER BY created, rowid", list(ids)):
+        d = dict(zip(("id", "action_id", "kind", "summary", "confidence", "evidence", "quote", "status", "reason", "decided_by"), r))
+        d["missing"] = missing_slots(r[2], r[10], r[3], r[8]) if r[7] == "proposed" else []        # ends that name no record yet: the person can create them when approving
+        out.setdefault(r[1], []).append(d)
     return out
 
 def bulk(con, ids, action, actor=""):
