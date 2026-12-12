@@ -340,6 +340,16 @@ def register(routes, ctx):
         finally:
             con.close()
 
+    def changes_of(ctx, m, body, q=None):
+        """The AI pass's changes on one task (so the page can refresh just that block after a decision)."""
+        con = _db.ro(ctx)
+        if con is None:
+            return 200, []
+        try:
+            return 200, enrich.for_actions(con, [m.group(1)]).get(m.group(1), [])
+        finally:
+            con.close()
+
     def changes_bulk(ctx, m, body, q=None):
         """Approve (or dismiss) many proposed changes at once: by `ids`, or `action_ids` (every verified proposal on those tasks), or `all: true` (every verified proposal)."""
         b = body or {}
@@ -392,6 +402,7 @@ def register(routes, ctx):
     routes.add("PUT", rf"/api/actions/{ID}/hand-off", hand_off)
     routes.add("PUT", rf"/api/actions/{ID}/assign", assign)
     routes.add("PUT", rf"/api/enrichments/{ID}", change)
+    routes.add("GET", rf"/api/actions/{ID}/changes", changes_of)
     routes.add("POST", r"/api/enrichments/bulk", changes_bulk)
     routes.add("PUT", rf"/api/actions/{ID}/priority", priority)
     routes.add("POST", r"/api/actions/bulk", bulk)
