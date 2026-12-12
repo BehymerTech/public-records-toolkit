@@ -77,7 +77,7 @@ export async function render(root, api, arg = "") {
     h("div", { class: "filters" },
       h("div", {}, h("label", { for: "f-asg" }, "Assigned to"), asg),
       h("div", {}, h("label", { for: "f-urg" }, "Urgency"), urg),
-      h("div", {}, h("label", { for: "f-saved" }, "Saved views"), saved, " ", saveBtn, " ", delBtn),
+      h("div", {}, h("label", { for: "f-saved" }, "Saved views"), saved, h("div", { class: "small viewlinks" }, saveBtn, " ", delBtn)),
       h("div", {}, h("label", { for: "f-status" }, "Status"), status),
       h("div", {}, h("label", { for: "f-kind" }, "Kind"), kind),
       h("div", {}, h("label", { for: "f-owner" }, "Next owner"), owner),
