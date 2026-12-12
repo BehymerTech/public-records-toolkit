@@ -133,7 +133,10 @@ def apply(con, enrich_id, actor="", auto=False):
     if kind == "fact":
         if not p.get("entity") or not p.get("field") or not p.get("value"):
             return False, "it is not complete enough to record"
-        store.add_fact(con, p["entity"], p["field"], p["value"], note=note, date=p.get("date") or None, evidence=ev, tier="", match_basis="ai-verified-quote", loaded_from="ai-pass")
+        evrow = con.execute("SELECT tier, source_location FROM evidence WHERE ev_id=?", (ev,)).fetchone() or ("", "")
+        # the normal fact path: the evidence id, its source address and tier travel with the fact, and the record reference ties it to this document
+        store.add_fact(con, p["entity"], p["field"], p["value"], note=note, date=p.get("date") or None, evidence=ev, url=evrow[1] if str(evrow[1]).startswith(("http://", "https://")) else "",
+                       tier=evrow[0] or "", record_ref=f"{ev}:ai", match_basis="ai-verified-quote", loaded_from="ai-pass")
         row = con.execute("SELECT id FROM facts WHERE entity_id=? AND field=? AND value=? AND loaded_from='ai-pass' ORDER BY rowid DESC LIMIT 1", (p["entity"], p["field"], p["value"])).fetchone()
         new_id = row[0] if row else ""
     else:
@@ -175,3 +178,28 @@ def for_actions(con, ids):
     for r in con.execute(f"SELECT id,action_id,kind,summary,confidence,evidence,quote,status,reason,decided_by FROM ai_enrichments WHERE action_id IN ({q}) ORDER BY created, rowid", list(ids)):
         out.setdefault(r[1], []).append(dict(zip(("id", "action_id", "kind", "summary", "confidence", "evidence", "quote", "status", "reason", "decided_by"), r)))
     return out
+
+def bulk(con, ids, action, actor=""):
+    """Apply or dismiss many proposed changes (or undo applied ones). Returns {done, skipped:[summary...]}; a change that no longer checks out is skipped, never forced."""
+    done, skipped = 0, []
+    for i in ids:
+        r = con.execute("SELECT summary FROM ai_enrichments WHERE id=?", (i,)).fetchone()
+        if r is None:
+            continue
+        if action == "apply":
+            ok, why = apply(con, i, actor)
+        elif action == "dismiss":
+            ok, why = dismiss(con, i, actor), "not waiting for a decision"
+        else:
+            ok, why = undo(con, i, actor), "not recorded"
+        if ok: done += 1
+        else: skipped.append(f"{r[0]} ({why})")
+    return {"done": done, "skipped": skipped}
+
+def verified_proposed(con, action_ids=None):
+    """Ids of proposed changes that passed every check and wait only for a person's approval (their only reason is the AI's stated confidence or the automatic setting)."""
+    q = "SELECT id FROM ai_enrichments WHERE status='proposed' AND (reason IN ('stated medium confidence','stated low confidence','automatic changes are off'))"
+    args = []
+    if action_ids:
+        q += f" AND action_id IN ({','.join('?' * len(action_ids))})"; args = list(action_ids)
+    return [r[0] for r in con.execute(q + " ORDER BY created, rowid", args)]

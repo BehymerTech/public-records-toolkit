@@ -55,7 +55,7 @@ export async function render(root, api, arg = "") {
   delBtn.addEventListener("click", async () => { if (saved.value) { await api.del("/api/triage/filters/" + saved.value); await loadSaved(); } });
   // Bulk actions on the ticked rows.
   const bulkMsg = h("span", { class: "small", role: "status" });
-  const bulkSel = h("select", { id: "bulk-op", "aria-label": "Do this to the ticked rows" }, [["", "With the ticked rows…"], ["hand-off-ai", "Send to the AI pass"], ["take-back", "Take back (human task)"], ["assign:me", "Assign to me"], ["assign:", "Unassign"], ["accept", "Accept AI results"], ["reject", "Reject AI results"], ["status:pending", "Mark pending"], ["status:on_hold", "Put on hold"], ["status:complete", "Mark complete"], ["priority:critical", "Priority: critical"], ["priority:high", "Priority: high"], ["priority:low", "Priority: low"], ["priority:", "Priority: automatic"]].map(([v, t]) => h("option", { value: v }, t)));
+  const bulkSel = h("select", { id: "bulk-op", "aria-label": "Do this to the ticked rows" }, [["", "With the ticked rows…"], ["hand-off-ai", "Send to the AI pass"], ["take-back", "Take back (human task)"], ["assign:me", "Assign to me"], ["assign:", "Unassign"], ["approve-changes", "Approve the AI pass's verified changes"], ["dismiss-changes", "Dismiss the AI pass's proposed changes"], ["accept", "Accept AI results"], ["reject", "Reject AI results"], ["status:pending", "Mark pending"], ["status:on_hold", "Put on hold"], ["status:complete", "Mark complete"], ["priority:critical", "Priority: critical"], ["priority:high", "Priority: high"], ["priority:low", "Priority: low"], ["priority:", "Priority: automatic"]].map(([v, t]) => h("option", { value: v }, t)));
   const bulkGo = h("button", { type: "button", class: "primary" }, "Apply");
   bulkGo.addEventListener("click", async () => {
     if (!bulkSel.value || !picked.size) { bulkMsg.textContent = "Tick some rows and choose what to do."; return; }
@@ -141,7 +141,10 @@ export async function render(root, api, arg = "") {
     if (ch.length) {
       const act = (id, action) => async () => { try { await api.put("/api/enrichments/" + id, { action }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } };
       const btn = (t, fn, cls = "secondary") => { const b = h("button", { type: "button", class: cls }, t); b.addEventListener("click", fn); return b; };
-      box.append(h("div", { class: "aichanges" }, h("strong", {}, "Changes by the AI pass"), h("ul", {}, ch.map((c) => h("li", { class: "chg-" + c.status },
+      const waiting = ch.filter((c) => c.status === "proposed" && c.evidence && c.quote && /^stated|^automatic/.test(c.reason));
+      const all = h("button", { type: "button", class: "primary" }, `Approve all ${waiting.length} verified`);
+      all.addEventListener("click", async () => { try { await api.post("/api/enrichments/bulk", { action: "apply", action_ids: [a.id] }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } });
+      box.append(h("div", { class: "aichanges" }, h("strong", {}, "Changes by the AI pass"), waiting.length > 1 ? [" ", all] : "", h("ul", {}, ch.map((c) => h("li", { class: "chg-" + c.status },
         h("span", { class: "badge " + (c.status === "applied" ? "complete" : c.status === "proposed" ? "new" : "") }, c.status === "applied" ? "recorded" : c.status === "proposed" ? "needs approval" : c.status), " ", c.summary,
         h("div", { class: "small" }, `${c.confidence} confidence · `, c.evidence ? h("a", { href: "#evidence/" + c.evidence }, c.evidence) : "", ` · “${c.quote}”`, c.reason && c.status !== "applied" ? " · " + c.reason : "", c.status === "applied" && c.decided_by === "ai" ? " · recorded automatically" : ""),
         c.status === "applied" ? btn("Undo", act(c.id, "undo")) : c.status === "proposed" && c.evidence && c.quote ? h("span", {}, btn("Apply", act(c.id, "apply"), "primary"), " ", btn("Dismiss", act(c.id, "dismiss"))) : "")))));

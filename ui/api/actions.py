@@ -251,7 +251,7 @@ def register(routes, ctx):
         ids, op, val = b.get("ids"), b.get("op"), b.get("value", "")
         if not isinstance(ids, list) or not ids or len(ids) > 200 or not all(isinstance(i, str) for i in ids):
             return 400, {"error": "choose between 1 and 200 tasks"}
-        if op not in ("hand-off-ai", "take-back", "assign", "status", "priority", "accept", "reject"):
+        if op not in ("hand-off-ai", "take-back", "assign", "status", "priority", "accept", "reject", "approve-changes", "dismiss-changes"):
             return 400, {"error": "unknown operation"}
         if op == "status" and val not in STATUSES:
             return 400, {"error": "status must be new, pending, complete or on_hold"}
@@ -277,6 +277,10 @@ def register(routes, ctx):
                 elif op == "priority":
                     try: ok = triage.set_priority(con, i, str(val), me)
                     except ValueError as e: return 400, {"error": str(e)}
+                elif op in ("approve-changes", "dismiss-changes"):
+                    ids2 = enrich.verified_proposed(con, [i])
+                    r2 = enrich.bulk(con, ids2, "apply" if op == "approve-changes" else "dismiss", me)
+                    ok = r2["done"] > 0
                 elif op in ("accept", "reject") and row[3] == "needed":
                     ok = aiqueue.review(con, i, op == "accept", me, str(b.get("comment") or ""), b.get("then") or "") is not None
                 if ok: done += 1
@@ -336,6 +340,28 @@ def register(routes, ctx):
         finally:
             con.close()
 
+    def changes_bulk(ctx, m, body, q=None):
+        """Approve (or dismiss) many proposed changes at once: by `ids`, or `action_ids` (every verified proposal on those tasks), or `all: true` (every verified proposal)."""
+        b = body or {}
+        act = b.get("action")
+        if act not in ("apply", "dismiss"):
+            return 400, {"error": "action must be apply or dismiss"}
+        con = _db.rw(ctx)
+        try:
+            if isinstance(b.get("ids"), list):
+                ids = [str(i) for i in b["ids"]][:500]
+            elif isinstance(b.get("action_ids"), list):
+                ids = enrich.verified_proposed(con, [str(i) for i in b["action_ids"]][:500])
+            elif b.get("all") is True:
+                ids = enrich.verified_proposed(con)
+            else:
+                return 400, {"error": "send ids, action_ids or all"}
+            out = enrich.bulk(con, ids, act, who.name())
+            con.commit()
+            return 200, out
+        finally:
+            con.close()
+
     def review_ai(ctx, m, body, q=None):
         acc = (body or {}).get("accepted")
         if not isinstance(acc, bool):
@@ -366,6 +392,7 @@ def register(routes, ctx):
     routes.add("PUT", rf"/api/actions/{ID}/hand-off", hand_off)
     routes.add("PUT", rf"/api/actions/{ID}/assign", assign)
     routes.add("PUT", rf"/api/enrichments/{ID}", change)
+    routes.add("POST", r"/api/enrichments/bulk", changes_bulk)
     routes.add("PUT", rf"/api/actions/{ID}/priority", priority)
     routes.add("POST", r"/api/actions/bulk", bulk)
     routes.add("GET", r"/api/triage/filters", filters_list)

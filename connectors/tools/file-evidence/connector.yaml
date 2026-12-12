@@ -9,10 +9,13 @@ inputs:
   - {name: work_dir, type: path, required: false, note: "the pipeline's working folder holding the extracted text (text/ and summary.json)"}
   - {name: provided_by, type: string, required: false, note: "who or what supplied the file, for the chain of custody"}
   - {name: source_url, type: string, required: false, note: "the page the file was captured from, when known (a manual capture records it)"}
+entity_index: true                      # the runner hands this step the names the case already holds, so it can note where a document names them
 emits:
   evidence: {type: document}
   facts:
     - {entity_type: Business, field: sos_filing}   # only when the optional Secretary of State step found dated filings and one entity number
+    - {entity_type: Person, field: mention}   # a document that names someone the case already holds (exact, unique name)
+    - {entity_type: Business, field: mention}
     - {entity_type: Person, field: pay_event}   # only when the optional pay-history step found pay records
     - {entity_type: Person, field: employment}   # only when the optional LinkedIn-profile step read a saved profile
     - {entity_type: Person, field: linkedin_headline}

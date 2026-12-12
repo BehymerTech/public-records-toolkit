@@ -2,7 +2,7 @@
 """Register a dropped file as an evidence item. stdin: {"file", "work_dir"?, "provided_by"?}; stdout: connector JSON.
 The original is copied by the runner (copy_from), so a large PDF never passes through this process. The extracted text and a one-line
 summary of how it was read (text layer, OCR, unread pages) come from the previous pipeline step, if there was one."""
-import datetime as dt, hashlib, json, sys
+import datetime as dt, hashlib, json, re, sys
 from pathlib import Path
 
 def sha256(p):
@@ -11,6 +11,46 @@ def sha256(p):
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+MAX_MENTIONS = 40
+SUFFIXES = {"jr", "sr", "ii", "iii", "iv"}
+
+def mention_keys(e):
+    """The word sequences that count as this entity being named: the full name as written, and for a person the 'Last, First Middle' order forms use."""
+    toks = [t for t in re.findall(r"[a-z0-9&']+", e["n"].lower().replace("\u2019", "'")) if t not in SUFFIXES]
+    if len(toks) < 2:
+        return []
+    keys = [" ".join(toks)]
+    if e["t"] == "Person":
+        keys.append(" ".join([toks[-1]] + toks[:-1]))
+    return keys
+
+def find_mentions(texts, entities):
+    """{entity id: (entity, filename, snippet, count)} for entities whose full name appears in the text. Exact word-for-word matching only; a name is never matched on
+    first and last name alone when the record carries more, and the runner has already left out names that belong to two records."""
+    index = {}
+    for e in entities or []:
+        for k in mention_keys(e):
+            index.setdefault(k, e)
+    found = {}
+    for t in texts:
+        low = t["text"].lower().replace("\u2019", "'")
+        toks = [(m.group(0), m.start(), m.end()) for m in re.finditer(r"[a-z0-9&']+", low)]
+        words = [x[0] for x in toks]
+        for i in range(len(words)):
+            for n in range(2, 7):
+                if i + n > len(words):
+                    break
+                e = index.get(" ".join(words[i:i + n]))
+                if not e:
+                    continue
+                if e["id"] in found:
+                    found[e["id"]][3] += 1
+                    continue
+                a, b = toks[i][1], toks[i + n - 1][2]
+                snip = " ".join(t["text"][max(0, a - 90):b + 130].split())
+                found[e["id"]] = [e, t["filename"], snip[:240], 1]
+    return found
 
 def main():
     a = json.load(sys.stdin)
@@ -54,6 +94,17 @@ def main():
                 if prof.get(key) not in (None, ""):
                     facts.append({"entity_type": "Person", "name": prof["name"], "field": field, "value": str(prof[key]),
                                   "note": f"per {where}; as captured {today}", "date": today, "record_ref": f"{sha[:12]}:{n}:profile"})
+    mention_note = ""
+    hits = find_mentions(texts, a.get("entities")) if a.get("entities") else {}
+    if hits and len(hits) <= MAX_MENTIONS:
+        sha0 = sha256(src)
+        for e, fn, snip, cnt in hits.values():
+            facts.append({"entity_type": e["t"], "name": e["n"], "field": "mention", "value": snip,
+                          "note": f"Named in {src.name} ({fn}), {cnt} time(s). Matched on the exact full name, which belongs to one record in the case; not yet confirmed to be the same person or organization. [dropbox: {src.name}]"[:1500],
+                          "date": today, "record_ref": f"{sha0[:12]}:mention"})
+        mention_note = f"{len(hits)} name(s) already in the case appear in the text and were noted on those records as mentions (exact full-name match; the AI pass checks they are the right people)."
+    elif hits:
+        mention_note = f"{len(hits)} names already in the case appear in the text: too many to note one by one (a roster or agenda), so none were attached automatically."
     how = ""
     if summary:
         how = f"{summary.get('pages', 0)} page(s): {summary.get('text_pages', 0)} read from the text layer, {summary.get('ocr_pages', 0)} by OCR, {summary.get('unread_pages', 0)} unread; {summary.get('characters', 0):,} characters."
@@ -71,6 +122,8 @@ def main():
     for prof in profs:
         md += [f"**LinkedIn profile:** {len(prof.get('jobs') or [])} job(s) read for {prof['name']} and added as employment facts (T3, self-reported). Attached to the person with that name; a close but not exact name match is flagged for a person to confirm.", ""]
         md += [f"- Profile warning: {w}" for w in prof.get("warnings") or []]
+    if mention_note:
+        md += ["**Names in the case:** " + mention_note, ""]
     for w in summary.get("warnings") or []:
         md.append(f"- Warning: {w}")
     md += ["", "OCR text can contain errors. Check the original before quoting it."]
