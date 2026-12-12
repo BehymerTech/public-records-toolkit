@@ -134,6 +134,7 @@ function socialForm(api, owner, done) {
 
 export async function render(root, api, arg = "") {
   if (/^[0-9a-f-]{36}$/.test(arg)) return detail(root, api, arg);
+  if (arg === "duplicates") return (await import("/pages/duplicates.js")).render(root, api);
   const f = { q: "", type: "", flag: FLAGS[arg] !== undefined ? arg : "", offset: 0, sort: "", dir: "" };
   const picked = new Map();                                  // id -> name, kept while paging and filtering
   let pickedType = "";                                       // people join people, addresses join addresses
@@ -167,7 +168,7 @@ export async function render(root, api, arg = "") {
   flag.addEventListener("change", () => { f.flag = flag.value; go(); });
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { f.q = search.value.trim(); go(); }, 250); });
   const hist = h("div");
-  root.append(h("h2", {}, "Entities"), summary,
+  root.append(h("h2", {}, "Entities"), h("p", { class: "small" }, h("a", { href: "#entities/duplicates" }, "Manage possible duplicates →")), summary,
     h("details", { class: "gap" }, h("summary", {}, "Add Entity"), h("p", { class: "small" }, "Choose a type and fill in what it needs (* is required). Something already recorded is shown instead of added twice. A social handle is an entity of type Social: tie it to the person or business that runs it and say how well that is known."), addEntityForm(api, () => load())),
     h("details", { class: "gap" }, h("summary", {}, "Manage tags"), h("p", { class: "small" }, "Add, rename or delete the tags you can put on entities. To put a tag on one entity, open it and use its tag box. Tags that come from rules in config/tags.yaml can be renamed and recoloured here; what they match is set in that file."), manageTags(api, () => load())),
     h("div", { class: "filters" }, h("div", {}, h("label", { for: "p-type" }, "Type"), type), h("div", {}, h("label", { for: "p-flag" }, "Show"), flag), h("div", {}, h("label", { for: "p-q" }, "Search or query"), search)), qmsg, tagBar, help,

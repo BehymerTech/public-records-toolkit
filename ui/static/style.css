@@ -299,3 +299,7 @@ details.multi { position:relative; display:inline-block; } details.multi > summa
 .iconbtn:hover { color: var(--fg); border-color: var(--accent); }
 .iconbtn.spin svg { animation: iconspin 0.8s linear infinite; }
 @keyframes iconspin { to { transform: rotate(360deg); } }
+
+.dupcard { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 12px 0; background: var(--surface); }
+.dupcard h3 { margin: 0 0 6px; font-size: 1rem; }
+.duppairs { margin: 4px 0 8px; padding-left: 18px; color: var(--muted); }
