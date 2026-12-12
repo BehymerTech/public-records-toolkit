@@ -306,3 +306,8 @@ details.multi { position:relative; display:inline-block; } details.multi > summa
 .paysum { margin: 8px 0; }
 .paysum summary { cursor: pointer; }
 .form textarea, textarea[id^="in-"] { width: 100%; max-width: 100%; box-sizing: border-box; display: block; min-height: 8em; resize: vertical; align-self: start; font-family: inherit; line-height: 1.4; }
+.aichanges li.chg-busy { opacity: .6; }
+.aichanges li.chg-dismissed .struck { text-decoration: line-through; color: var(--muted); }
+.aichanges li.chg-flash { animation: chgflash 2.4s ease-out; }
+@keyframes chgflash { from { background: var(--warn-bg); } to { background: transparent; } }
+.chgoutcome:empty { display: none; }
