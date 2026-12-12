@@ -12,13 +12,13 @@
           - {id: evidence, connector: tool-file-evidence, inputs: {file: "{file}", work_dir: "{work_dir}", provided_by: "{provided_by}", source_url: "{source_url}"}}
 
 Folders under <case>/dropbox/:  inbox/ (drop files here)  processing/  processed/ (named EV-NNNN--original name)  failed/ (with the reason)
-duplicates/ (a file with the same SHA-256 as one already done)  work/ (each file's extracted text, kept).
+duplicates/ (older runs only: a file with the same SHA-256 is no longer kept; the log records it)  work/ (each file's extracted text, kept).
 A stage is a connector. A `transform` connector writes working files to {work_dir}; a normal connector is run by the runner and records an
 evidence item. Placeholders in a stage's inputs: {file} (the file, inside the dropbox), {name}, {sha}, {work_dir}, {ev_id} (from an earlier stage).
 Every step is appended to <case>/runs/pipeline.jsonl, which the Workflows page reads. run_all() is called by the web server's scheduler
 and right after an upload; processing is one file at a time.
 """
-import datetime, fnmatch, hashlib, json, re, shutil, threading
+import datetime, fnmatch, hashlib, json, re, shutil, sqlite3, threading
 from pathlib import Path
 import yaml
 
@@ -205,17 +205,51 @@ def waiting(case, pipe):
     inbox = box(case) / "inbox"
     return sorted(p for p in inbox.glob("*") if p.is_file() and not p.name.startswith(".") and not p.name.endswith(".source.json") and any(fnmatch.fnmatch(p.name.lower(), m) for m in pipe["match"]))
 
+_INFLIGHT = {}
+_LOCK = threading.Lock()
+
+def filed_as(case, sha):
+    """The evidence item that already holds a file with this SHA-256: any original file in the evidence table (however it was filed: dropbox, connector, manual capture),
+    else a finished dropbox run from the log. '' when nothing matches."""
+    db = Path(case) / "datastore" / "case.db"
+    if db.exists():
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        try:
+            r = con.execute("SELECT ev_id FROM evidence_files WHERE sha256=? AND role='original' ORDER BY ev_id LIMIT 1", (sha,)).fetchone() \
+                or con.execute("SELECT ev_id FROM evidence WHERE original_sha256=? ORDER BY ev_id LIMIT 1", (sha,)).fetchone()
+            if r:
+                return r[0]
+        except sqlite3.Error:
+            pass
+        finally:
+            con.close()
+    return done_shas(case).get(sha, "")
+
 def process_file(case, connectors_root, pipe, path):
-    """Run one file through every stage. Returns {'status': done|failed|duplicate, ...}."""
+    """Run one file through every stage. Returns {'status': done|failed|duplicate, ...}.
+    The file is hashed first. A file whose content is already filed (or is being processed right now) is not stored again and not read: it is deleted from the
+    inbox and the log records that it was a duplicate, with the evidence item it matches."""
     specs = config.discover(connectors_root)
     sha = sha256(path)
     name = path.name
-    if sha in done_shas(case):
-        dest = unique(box(case) / "duplicates", name)
-        shutil.move(str(path), dest)
+    with _LOCK:
+        busy = sha in _INFLIGHT
+        orig = "" if busy else filed_as(case, sha)
+        if not busy and not orig:
+            _INFLIGHT[sha] = name
+    if busy or orig:
+        path.unlink(missing_ok=True)
         path.with_name(path.name + ".source.json").unlink(missing_ok=True)
-        event(case, pipeline=pipe["name"], file=name, sha=sha, stage="*", status="duplicate", ev_id=done_shas(case)[sha], message="same content as a file already processed")
-        return {"status": "duplicate", "file": name}
+        msg = f"same content as {orig}; not stored again" if orig else f"same content as {_INFLIGHT.get(sha, 'a file')} being processed now; not stored again"
+        event(case, pipeline=pipe["name"], file=name, sha=sha, stage="*", status="duplicate", ev_id=orig, message=msg)
+        return {"status": "duplicate", "file": name, "ev_id": orig}
+    try:
+        return _process_stages(case, specs, pipe, path, sha, name)
+    finally:
+        with _LOCK:
+            _INFLIGHT.pop(sha, None)
+
+def _process_stages(case, specs, pipe, path, sha, name):
     work = box(case) / "work" / sha[:12]
     work.mkdir(parents=True, exist_ok=True)
     held = unique(box(case) / "processing", name)

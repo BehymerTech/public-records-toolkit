@@ -12,7 +12,7 @@
 - **Read.** Each page's text layer is used if it has one. A page with almost no text (a scan) is turned into an image and read by OCR on this computer; nothing leaves it.
 - **Kept.** The original is copied byte for byte into a new evidence item with its SHA-256, and the extracted text is saved beside it so Search can find it.
 - **Filed.** The file moves to `dropbox/processed/` named `EV-NNNN--original name`.
-- A file with the same content as one already filed goes to `dropbox/duplicates/`. A file that cannot be read goes to `dropbox/failed/` with the reason; fix or replace it and press *try again*.
+- A file with the same content as one already filed (checked by SHA-256 against every evidence file, however it was filed, and against files being processed right now) is not read and not stored again: it is removed from the inbox and the log notes it as a duplicate, with the evidence item it matches. A file that cannot be read goes to `dropbox/failed/` with the reason; fix or replace it and press *try again*.
 
 ## Check your work
 - OCR can make mistakes. The evidence page says how many pages were read from a text layer and how many by OCR; check the original before quoting a scanned page.
