@@ -279,8 +279,7 @@ async function detail(root, api, id, all = false) {
   else for (const [field, g] of Object.entries(d.facts)) {
     const block = h("div", { class: "fieldblock" }, h("h2", {}, `${field} (${g.count})`),
       h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Value", "Note", "Date", "Evidence", "Tier", "Matched by", ""].map((c) => h("th", {}, c)))),
-        h("tbody", {}, g.rows.map((r) => h("tr", {}, h("td", { class: "cell-title" }, r.related_entity_id ? h("a", { href: "#entities/" + r.related_entity_id }, r.related_name || r.value) : r.value),
-          h("td", { class: "cell-title" }, r.note), h("td", {}, r.date || ""), h("td", {}, evLinks(r.source_evidence)), h("td", {}, r.tier), h("td", {}, r.match_basis), h("td", {}, factButtons(api, e, field, r, () => detail(root, api, id, all)))))))));
+        h("tbody", {}, groupFacts(g.rows).flatMap((grp) => factRows(grp, field, api, e, () => detail(root, api, id, all)))))));
     if (g.shown < g.count) {
       const more = h("button", { class: "secondary" }, `Show all ${g.count}`);
       more.addEventListener("click", async () => { root.replaceChildren(); await detail(root, api, id, true); });
@@ -509,6 +508,31 @@ function evidenceBlock(rows) {
 }
 
 // Facts regrouped by the record they came from (loaded_from + record_ref); facts with no record stay under "Other facts".
+// The same value recorded from several sources is shown once, with every source listed: more than one distinct evidence item is corroboration.
+// Facts group on value (ignoring case), date and related record; an expander shows each underlying fact, still individually editable.
+function groupFacts(rows) {
+  const m = new Map();
+  for (const r of rows) { const k = [String(r.value || "").trim().toLowerCase(), r.date || "", r.related_entity_id || ""].join("|"); if (!m.has(k)) m.set(k, []); m.get(k).push(r); }
+  return [...m.values()];
+}
+function factRows(grp, field, api, e, refresh) {
+  const row = (r, sub) => h("tr", { class: sub ? "subfact" : "" }, h("td", { class: "cell-title" }, r.related_entity_id ? h("a", { href: "#entities/" + r.related_entity_id }, r.related_name || r.value) : r.value),
+    h("td", { class: "cell-title" }, r.note), h("td", {}, r.date || ""), h("td", {}, evLinks(r.source_evidence)), h("td", {}, r.tier), h("td", {}, r.match_basis), h("td", {}, factButtons(api, e, field, r, refresh)));
+  if (grp.length === 1) return [row(grp[0], false)];
+  const evs = [...new Set(grp.flatMap((r) => String(r.source_evidence || "").split(/[;,\s]+/).filter(Boolean)))];
+  const tiers = [...new Set(grp.map((r) => r.tier).filter(Boolean))].sort();
+  const how = [...new Set(grp.map((r) => r.match_basis).filter(Boolean))];
+  const first = grp[0], corroborated = evs.length > 1;
+  const detail = h("tr", { class: "factsources", hidden: true }, h("td", { colspan: 7 }, h("div", { class: "small" }, `${grp.length} records of this fact:`),
+    h("table", {}, h("tbody", {}, grp.map((r) => row(r, true))))));
+  const tog = h("button", { class: "link", type: "button", "aria-expanded": "false" }, `${evs.length || grp.length} source${(evs.length || grp.length) === 1 ? "" : "s"}`);
+  tog.addEventListener("click", () => { detail.hidden = !detail.hidden; tog.setAttribute("aria-expanded", String(!detail.hidden)); });
+  const main = h("tr", {}, h("td", { class: "cell-title" }, first.related_entity_id ? h("a", { href: "#entities/" + first.related_entity_id }, first.related_name || first.value) : first.value,
+      corroborated ? h("span", { class: "badge complete", title: "The same fact appears in more than one evidence item" }, "corroborated") : ""),
+    h("td", { class: "cell-title" }, first.note), h("td", {}, first.date || ""), h("td", {}, evs.length ? evs.flatMap((x, i) => [i ? " " : "", evLinks(x)]) : ""), h("td", {}, tiers.join(", ")), h("td", {}, how.join(", ")), h("td", {}, tog));
+  return [main, detail];
+}
+
 function recordCards(facts, e, api, refresh) {
   const groups = new Map();
   for (const [field, g] of Object.entries(facts)) for (const r of g.rows) {

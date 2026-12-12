@@ -311,3 +311,5 @@ details.multi { position:relative; display:inline-block; } details.multi > summa
 .aichanges li.chg-flash { animation: chgflash 2.4s ease-out; }
 @keyframes chgflash { from { background: var(--warn-bg); } to { background: transparent; } }
 .chgoutcome:empty { display: none; }
+tr.subfact td { background: var(--surface); font-size: .92em; }
+tr.factsources > td { padding: 4px 0 8px 18px; border-left: 3px solid var(--accent); }
