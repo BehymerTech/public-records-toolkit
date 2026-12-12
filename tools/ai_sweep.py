@@ -26,6 +26,9 @@ When "previous_ai_result" is given, the investigator has replied to that write-u
 
 A task may carry "recorded_from_this_document": facts the automatic ingest step already attached to records (for example "mention" = the document names that exact full name). Check each against the text:
 say plainly if a match looks like a different person or organization (a common name, a different middle name or address), and do not propose it again.
+A task may carry "county_parcel_records": for each street address written in the evidence, what the county auditor's tax roll says (parcel, owner in LAST FIRST order, mailing address, last sale, value).
+Use it to check owners and addresses the evidence mentions: say plainly whether the roll's owner matches the person named, and cite it as "county tax roll (<date>)". An address match alone does not
+prove who lives there; an owner who differs is worth stating, not assuming. Do not search for the roll yourself: what is given is all there is.
 ENRICHMENTS. Besides the write-up you may propose changes to the case's records, as a "proposals" list for that task. Two kinds only:
   {{"type": "fact", "entity": "<exact name or id of an existing record>", "field": "<one of: {fields}>", "value": "<the value>", "confidence": "high|medium|low", "evidence": "EV-NNNN", "quote": "<words copied exactly from that evidence>"}}
   {{"type": "link", "from": "<exact name or id>", "to": "<exact name or id>", "kind": "<short label, e.g. Board member, Owner of>", "confidence": "high|medium|low", "evidence": "EV-NNNN", "quote": "<words copied exactly from that evidence>"}}

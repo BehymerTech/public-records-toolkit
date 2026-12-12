@@ -7,6 +7,7 @@ accepts or rejects it on the Actions page; rejecting sends the task back to `hum
 A person's own classification (ai_class_basis = manual) is never overwritten by the rules.
 """
 import datetime, re
+from pathlib import Path
 from . import store
 
 HUMAN = re.compile(r"\b(ask|request|watch|wait|remind|send|email|e-mail|mail|call|phone|file|filing|submit|pay|payment|sue|lawsuit|complaint|attorney|lawyer|meet|meeting|interview|sign|notar\w+|certified|serve|deliver|post|publish|report to|contact)\b", re.I)
@@ -109,6 +110,17 @@ def claim_problems(con, claim_id, source_evidence, claim_updated):
             out.append("a finding it rests on changed after the claim was written")
     return sorted(set(out))
 
+def _county_records(con, ev_ids):
+    """What the county tax roll says about the street addresses written in these evidence items (their whole text, not just the part the AI is shown; empty when no roll has
+    been indexed): the owner, mailing address and last sale of each parcel."""
+    try:
+        from . import parcels
+        text = "\n".join(r[0] for ev in ev_ids for r in con.execute("SELECT text_md FROM evidence_files WHERE ev_id=? AND role='text' AND text_md!='' ORDER BY path", (ev,)))[:400000]
+        row = con.execute("PRAGMA database_list").fetchone()
+        return parcels.context_for(Path(row[2]).parent.parent, text) if row and row[2] else []
+    except Exception:
+        return []
+
 def evidence_text(con, ev_ids, limit=9000):
     """What the AI sees of an evidence item: its summary and the start of its extracted text."""
     out = []
@@ -139,6 +151,7 @@ def context(con, row):
     evs = re.findall(r"EV-\d{4}", a["source_evidence"] or "")
     if evs and a["ref"].startswith(("DOC-", "ID-", "CLM-")):
         a["evidence"] = evidence_text(con, evs)
+        a["county_parcel_records"] = _county_records(con, [e["ev_id"] for e in a["evidence"]])
         # what the ingest step already attached to records from this document, so the AI pass can confirm or challenge each match instead of repeating it
         a["recorded_from_this_document"] = [{"entity": r[0], "field": r[1], "value": r[2][:200], "how": r[3]} for r in con.execute(
             """SELECT e.name, f.field, f.value, f.match_basis FROM facts f JOIN entities e ON e.id=f.entity_id
