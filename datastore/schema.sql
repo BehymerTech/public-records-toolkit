@@ -441,3 +441,12 @@ CREATE TABLE IF NOT EXISTS web_captures (
 );
 CREATE INDEX IF NOT EXISTS idx_web_captures_url ON web_captures(url);
 CREATE INDEX IF NOT EXISTS idx_web_captures_entity ON web_captures(entity_id);
+
+-- Links set aside because an identical one (same two records, same label) was kept (datastore/links_tidy.py). The full row is kept so it can be restored.
+CREATE TABLE IF NOT EXISTS removed_links (
+  id         TEXT PRIMARY KEY,                              -- the link's own id
+  kept_id    TEXT NOT NULL DEFAULT '',                      -- the link that was kept in its place
+  row        TEXT NOT NULL,                                 -- JSON of the whole links row
+  reason     TEXT NOT NULL DEFAULT '',
+  removed    TEXT NOT NULL
+);
