@@ -11,6 +11,7 @@ export async function render(root, api, arg = "") {
   root.append(h("div", { class: "cols" }, left, right));
 
   function pick(connectorId, name = "", values = {}, schedule = "manual", at = "") {
+    if (!name) for (const i of (connectors.find((c) => c.id === connectorId)?.inputs || [])) if (i.since_last_run && !values[i.name]) values[i.name] = "{last_run}";      // new configs only read what is new
     Object.assign(state, { selected: connectorId, name, values, schedule, at });
     draw();
   }
@@ -38,13 +39,16 @@ export async function render(root, api, arg = "") {
     const fields = (c.inputs || []).map((i) => {
       const type = i.type === "integer" ? "number" : "text";             // dates are text so a relative date such as {today-30d} can be typed
       const input = i.type === "text" ? h("textarea", { id: "in-" + i.name, rows: 6, autocomplete: "off", spellcheck: "false" }, state.values[i.name] ?? "")
-        : h("input", { id: "in-" + i.name, type, value: state.values[i.name] ?? "", autocomplete: "off", placeholder: i.type === "date" ? "YYYY-MM-DD or {today-30d}" : "" });
+        : h("input", { id: "in-" + i.name, type, value: state.values[i.name] ?? "", autocomplete: "off", placeholder: i.type === "date" ? (i.since_last_run ? "{last_run}, YYYY-MM-DD or {today-30d}" : "YYYY-MM-DD or {today-30d}") : "" });
       input.addEventListener("input", () => (state.values[i.name] = input.value));
       if (i.type === "text") {                                          // a long list of queries: fill the width and grow with the text
         const grow = () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight + 2, 640) + "px"; };
         input.addEventListener("input", grow); requestAnimationFrame(grow); setTimeout(grow, 150);
       }
-      return [h("label", { for: "in-" + i.name, class: i.required ? "req" : "" }, i.name), input, i.note ? h("div", { class: "small" }, i.note) : ""];
+      const lr = i.since_last_run ? h("div", { class: "small sincenote" }, h("strong", {}, "Only what is new: "),
+        "type ", h("code", {}, "{last_run}"), " to read from the date of this saved config's last successful run. The first run (and any one-off Run, which has no history) looks back as the note says; a failed run does not move the date. Type a date, or something like ",
+        h("code", {}, "{today-30d}"), ", to choose the window yourself. ", state.name && sched[state.name]?.last_ok ? `This config last succeeded ${String(sched[state.name].last_ok).slice(0, 10)}, so ${String(state.values[i.name] || "").trim() === "{last_run}" ? "its next run reads from that date" : "it uses the value above instead"}.` : state.name ? "It has no successful run yet." : "") : "";
+      return [h("label", { for: "in-" + i.name, class: i.required ? "req" : "" }, i.name), input, i.note ? h("div", { class: "small" }, i.note) : "", lr];
     });
     const pol = c.polling || { recommended: "weekly", minimum: "daily" }, order = ["manual", "monthly", "weekly", "daily"];
     const atInput = h("input", { id: "cfg-at", type: "time", value: state.at || "", "aria-label": "Time of day for a daily run" });

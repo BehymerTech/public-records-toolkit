@@ -16,7 +16,7 @@ def register(routes, ctx):
             if why:
                 return 400, {"error": why}
             try:
-                config.validate_inputs(spec, __import__("runner.schedule", fromlist=["x"]).resolve_inputs(body.get("inputs") or {}))
+                config.validate_inputs(spec, __import__("runner.schedule", fromlist=["x"]).resolve_inputs(body.get("inputs") or {}, spec=spec))
             except config.ConfigError as e:
                 return 400, {"error": str(e)}
             return 202, jobs.start_once(body["connector"], body.get("inputs") or {}, bool(body.get("accept_restricted")))

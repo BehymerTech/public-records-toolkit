@@ -14,7 +14,7 @@ from . import connector
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,60}$")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-TOKEN = re.compile(r"^\{today(?:[+-]\d{1,4}[dwm])?\}$")
+TOKEN = re.compile(r"^\{(?:today(?:[+-]\d{1,4}[dwm])?|last_run)\}$")           # {last_run}: since this config's last successful run
 
 class ConfigError(ValueError):
     pass
@@ -57,7 +57,7 @@ def validate_inputs(spec, inputs):
         if d.get("type") == "text" and len(v) > 5000:
             raise ConfigError(f"input {name!r} is too long (5,000 characters at most)")
         if d.get("type") == "date" and not (DATE.match(v) or TOKEN.match(v)):
-            raise ConfigError(f"input {name!r} must be a date (YYYY-MM-DD) or a relative date such as {{today-30d}}")
+            raise ConfigError(f"input {name!r} must be a date (YYYY-MM-DD), a relative date such as {{today-30d}}, or {{last_run}}")
         if d.get("type") == "integer" and not re.fullmatch(r"\d{1,6}", v):
             raise ConfigError(f"input {name!r} must be a whole number")
         clean[name] = v

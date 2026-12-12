@@ -38,6 +38,25 @@ class Schedule(unittest.TestCase):
         self.assertEqual(schedule.resolve_date("2025-01-01", d), "2025-01-01")
         self.assertEqual(schedule.resolve_date("{today-x}", d), "{today-x}")
 
+    def test_last_run_token_reads_from_the_last_successful_run_and_falls_back_on_the_first(self):
+        spec = {"inputs": [{"name": "since", "type": "date", "initial": "{today-30d}"}]}
+        today = datetime.date(2026, 12, 12)
+        self.assertEqual(schedule.resolve_inputs({"since": "{last_run}"}, today, spec, ""), {"since": "2026-11-12"})              # first run: the look-back
+        self.assertEqual(schedule.resolve_inputs({"since": "{last_run}"}, today, spec, "2026-12-05"), {"since": "2026-12-05"})   # later: since the last run
+        self.runs({"id": "a", "config": "c1", "status": "done", "started": "2026-12-01T10:00:00Z"}, {"id": "b", "config": "c1", "status": "error", "started": "2026-12-08T10:00:00Z"},
+                  {"id": "c", "config": "other", "status": "done", "started": "2026-12-09T10:00:00Z"})
+        self.assertEqual(schedule.last_ok_date(self.case, "c1"), "2026-12-01")                  # a failed run, or another config's run, does not move it
+        self.assertEqual(schedule.last_ok_date(self.case, "never"), "")
+
+    def test_courtlistener_default_reads_only_new_cases_and_says_nothing_new_when_none(self):
+        spec = self.specs["us-courtlistener"]
+        d = next(i for i in spec["inputs"] if i["name"] == "filed_after")
+        self.assertTrue(d["since_last_run"]); config.validate_inputs(spec, {"query": "x", "filed_after": "{last_run}"})
+        import subprocess, tempfile as tf
+        empty = Path(tf.mkdtemp()) / "e.json"; empty.write_text('{"results": [], "count": 0}')
+        out = subprocess.run(["python3", str(Path(spec["_dir"]) / "fetch.py")], input=json.dumps({"query": "x", "filed_after": "2026-12-01", "fixture": str(empty)}), capture_output=True, text=True)
+        self.assertIn("unchanged", json.loads(out.stdout))
+
     def test_config_accepts_relative_dates_and_schedule(self):
         saved = config.save(self.case, self.specs, "agenda", "us-boarddocs", {"site": "https://example.org/b/Board.nsf", "committee": "C1", "from": "{today-30d}", "to": "{today+90d}"}, "weekly")
         self.assertEqual(saved["schedule"], "weekly")
