@@ -136,7 +136,7 @@ class Step(unittest.TestCase):
             self.assertEqual(con.execute("SELECT COUNT(*) FROM facts WHERE field='linkedin_headline'").fetchone()[0], 1)
         finally:
             con.close()
-        n = lambda: sqlite3.connect(case / "datastore" / "case.db").execute("SELECT COUNT(*) FROM facts").fetchone()[0]
+        n = lambda: sqlite3.connect(case / "datastore" / "case.db").execute("SELECT COUNT(*) FROM facts WHERE field!='mention'").fetchone()[0]       # a rerun registers the file again, so it may note the now-known name as a mention
         before = n(); runner.run(FE, case, {"file": str(png), "work_dir": str(self.work)})
         self.assertEqual(n(), before)
 
