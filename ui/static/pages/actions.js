@@ -142,12 +142,15 @@ export async function render(root, api, arg = "") {
     box.append(h("span", { class: "badge " + (a.review_state === "needed" ? "new" : "") }, "AI pass"), " " + state + " · ", flip);
     const ch = a.changes || [];
     if (ch.length) {
-      const act = (id, action) => async () => { try { await api.put("/api/enrichments/" + id, { action }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } };
+      // A decision on one change redraws only this task's AI block (fetched fresh), not the list: nothing else on the page moves or reloads.
+      const refresh = async () => { a.changes = await api.get(`/api/actions/${a.id}/changes`); box.replaceWith(aiBlock(a)); };
+      const act = (id, action) => async (ev) => { const b = ev && ev.currentTarget; if (b) b.disabled = true; try { await api.put("/api/enrichments/" + id, { action }); await refresh(); } catch (e) { if (b) b.disabled = false; note.textContent = "could not save: " + e.message; } };
+      const note = h("div", { class: "msg err small", role: "status" });
       const btn = (t, fn, cls = "secondary") => { const b = h("button", { type: "button", class: cls }, t); b.addEventListener("click", fn); return b; };
       const waiting = ch.filter((c) => c.status === "proposed" && c.evidence && c.quote && /^stated|^automatic/.test(c.reason));
       const all = h("button", { type: "button", class: "primary" }, `Approve all ${waiting.length} verified`);
-      all.addEventListener("click", async () => { try { await api.post("/api/enrichments/bulk", { action: "apply", action_ids: [a.id] }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } });
-      box.append(h("div", { class: "aichanges" }, h("strong", {}, "Changes by the AI pass"), waiting.length > 1 ? [" ", all] : "", h("ul", {}, ch.map((c) => h("li", { class: "chg-" + c.status },
+      all.addEventListener("click", async () => { try { await api.post("/api/enrichments/bulk", { action: "apply", action_ids: [a.id] }); await refresh(); } catch (e) { note.textContent = "could not save: " + e.message; } });
+      box.append(note, h("div", { class: "aichanges" }, h("strong", {}, "Changes by the AI pass"), waiting.length > 1 ? [" ", all] : "", h("ul", {}, ch.map((c) => h("li", { class: "chg-" + c.status },
         h("span", { class: "badge " + (c.status === "applied" ? "complete" : c.status === "proposed" ? "new" : "") }, c.status === "applied" ? "recorded" : c.status === "proposed" ? "needs approval" : c.status), " ", c.summary,
         h("div", { class: "small" }, `${c.confidence} confidence · `, c.evidence ? h("a", { href: "#evidence/" + c.evidence }, c.evidence) : "", ` · “${c.quote}”`, c.reason && c.status !== "applied" ? " · " + c.reason : "", c.status === "applied" && c.decided_by === "ai" ? " · recorded automatically" : ""),
         c.status === "applied" ? btn("Undo", act(c.id, "undo")) : c.status === "proposed" && c.evidence && c.quote ? h("span", {}, btn("Apply", act(c.id, "apply"), "primary"), " ", btn("Dismiss", act(c.id, "dismiss"))) : "")))));

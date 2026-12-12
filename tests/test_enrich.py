@@ -35,6 +35,14 @@ class Enrich(unittest.TestCase):
         self.assertTrue(enrich.undo(self.con, eid, "joe")); self.assertIsNone(self.con.execute("SELECT 1 FROM facts WHERE field='business_interest'").fetchone())
         self.assertEqual(self.status(), [("fact", "undone")])
 
+    def test_deciding_one_change_leaves_its_siblings_untouched(self):
+        enrich.process(self.con, self.a, [self.fact(confidence="medium"), self.fact(confidence="medium", field="role", value="Treasurer", quote="Treasurer: Jocelyn Rhynard")])
+        ids = [r[0] for r in self.con.execute("SELECT id FROM ai_enrichments ORDER BY rowid")]
+        self.assertEqual(len(ids), 2)
+        enrich.dismiss(self.con, ids[0], "joe")
+        self.assertEqual([r[0] for r in self.con.execute("SELECT status FROM ai_enrichments ORDER BY rowid")], ["dismissed", "proposed"])
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM facts WHERE loaded_from='ai-pass'").fetchone()[0], 0)
+
     def test_what_is_not_verified_is_only_proposed_and_never_applied(self):
         cases = [self.fact(quote="Business: Some Other Company (owner)"),              # quote not in the evidence
                  self.fact(evidence="EV-9999"),                                        # no such evidence
