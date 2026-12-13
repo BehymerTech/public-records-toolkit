@@ -1,5 +1,6 @@
 // Workflows > Browser capture: set up and run the browser service (Docker + Browsertrix Crawler) that captures pages needing a login. No terminal needed.
 import { h } from "/app.js";
+import { icon } from "/icons.js";
 
 export async function render(root, api) {
   const msg = h("p", { class: "msg", role: "status" }), say = (t, ok) => { msg.className = "msg " + (ok ? "ok" : "err"); msg.textContent = t; };
@@ -58,18 +59,19 @@ export async function render(root, api) {
   function loginSession(s) {
     const set = s.settings, host = location.hostname, local = host === "localhost" || host === "127.0.0.1";
     const card = h("div", { class: "card gap" }, h("h2", {}, "Sign in now"));
-    const save = h("button", { class: "primary", type: "button" }, "Save this login"), stop = h("button", { class: "secondary", type: "button" }, "Close without saving"), full = h("button", { class: "secondary", type: "button" }, "Full screen");
+    const save = h("button", { class: "primary", type: "button" }, "Save this login"), stop = h("button", { class: "secondary", type: "button" }, "Close without saving"), full = h("button", { class: "secondary", type: "button" }, "Full screen"), reload = h("button", { class: "secondary", type: "button", title: "Reload the sign-in window only", "aria-label": "Reload the sign-in window" }, icon("refresh"));
     save.addEventListener("click", () => act(() => api.post("/api/browser/login/save", {}), "Login saved."));
     stop.addEventListener("click", () => act(() => api.post("/api/browser/login/stop", {}), "Closed."));
-    card.append(h("p", {}, "Sign in to the site in the window below (it runs in a container on the server, not in your browser). When you are signed in, click ", h("strong", {}, "Save this login"), ". About ", h("span", { "data-minutes": "" }, String(s.login.minutes_left)), " minutes left."), h("p", {}, save, " ", stop, " ", full));
+    card.append(h("p", {}, "Sign in to the site in the window below (it runs in a container on the server, not in your browser). When you are signed in, click ", h("strong", {}, "Save this login"), ". About ", h("span", { "data-minutes": "" }, String(s.login.minutes_left)), " minutes left."), h("p", {}, save, " ", stop, " ", full, " ", reload));
     if (set.local_only && !local) {
       card.append(h("p", { class: "notice" }, "The sign-in browser is limited to this computer, but you opened the toolkit from another one. Open the toolkit as http://localhost:" + location.port + " on the server, or turn on \u201cAllow the sign-in browser on the local network\u201d under Setup and start again."));
-      full.hidden = true;
+      full.hidden = true; reload.hidden = true;
       return card;
     }
-    if (!s.login.ready) { card.append(h("p", { class: "notice", role: "status" }, "Starting the sign-in browser… this takes a few seconds.")); full.hidden = true; return card; }     // the window is added once the browser answers (an early load stays blank)
+    if (!s.login.ready) { card.append(h("p", { class: "notice", role: "status" }, "Starting the sign-in browser… this takes a few seconds.")); full.hidden = true; reload.hidden = true; return card; }     // the window is added once the browser answers (an early load stays blank)
     const frame = h("iframe", { src: `http://${host}:${set.port}/vnc/?host=${host}&port=${set.vnc_port}&password=vncpassw0rd!&autoconnect=true&resize=scale`, allow: "fullscreen; clipboard-read; clipboard-write", allowfullscreen: "", title: "Sign-in browser", class: "signin-frame" });
     const holder = h("div", { class: "signin-holder" }, frame);
+    reload.addEventListener("click", () => { const u = new URL(frame.src); u.searchParams.set("r", Date.now()); frame.src = u.toString(); });      // only the window: the page, the timer and the login stay as they are
     full.addEventListener("click", () => { const el = holder; (el.requestFullscreen || el.webkitRequestFullscreen).call(el); });
     card.append(holder, h("p", { class: "small" }, "Press Esc to leave full screen."));
     return card;
