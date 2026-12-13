@@ -219,6 +219,11 @@ def refresh_and_tag(con, case_dir):
         county = addrflow.auto(con, case_dir)                          # a new Address starts the address workflow (never writes facts itself: it proposes in Triage)
     except Exception as e:
         county = {"problem": str(e)[:200]}
+    try:
+        from . import bizflow
+        biz = bizflow.auto(con, case_dir)                              # a new Business is checked against the IRS revocation list and CharityAPI (proposes in Triage, quiet when nothing matches)
+    except Exception as e:
+        biz = {"problem": str(e)[:200]}
     done = tags.apply(con, tags.load_rules(case_dir))
     try:
         from . import duplicates
@@ -228,6 +233,7 @@ def refresh_and_tag(con, case_dir):
     done["employment"] = emp
     done["addresses"] = addr
     done["address_workflow"] = county
+    done["business_workflow"] = biz
     if emp.get("problem"):
         done["problems"] = list(done.get("problems", [])) + ["employers.yaml: " + emp["problem"]]
     return done
