@@ -52,7 +52,7 @@ export async function render(root, api, arg = "") {
   urg.addEventListener("change", () => { f.urgency = urg.value; load(); });
   const tiles = h("div", { class: "tiles" });
   let whoami = "";
-  const tile = (label, n, apply, cls = "", why = "") => { const b = h("button", { type: "button", class: "tile " + cls, title: why ? "Show these: " + why : "Show these" }, h("span", { class: "n" }, String(n ?? 0)), h("span", { class: "l" }, label)); b.addEventListener("click", () => { Object.assign(f, { status: "", kind: "", q: "", ai: "", owner: "", assignee: "", urgency: "", attention: "" }, apply); syncControls(); load(); }); return b; };
+  const tile = (label, n, apply, cls = "", why = "") => { const b = h("button", { type: "button", class: "tile " + cls, title: why ? "Show these: " + why : "Show these" }, h("span", { class: "n" }, String(n ?? 0)), h("span", { class: "l" }, label)); b.addEventListener("click", () => { Object.assign(f, { status: DEFAULT_STATUS, kind: "", q: "", ai: "", owner: "", assignee: "", urgency: "", attention: "" }, apply); syncControls(); load(); }); return b; };
   const syncControls = () => { status.value = f.status; kind.value = f.kind; ai.value = f.ai; owner.value = f.owner; asg.value = f.assignee; urg.value = f.urgency; search.value = f.q; attn.checked = f.attention === "1"; };
   // Saved filters: named sets of the choices above, kept per person.
   const saved = h("select", { id: "f-saved", "aria-label": "Saved filters" }), saveBtn = h("button", { type: "button", class: "link" }, "save this view"), delBtn = h("button", { type: "button", class: "link", hidden: true }, "delete");
@@ -114,9 +114,11 @@ export async function render(root, api, arg = "") {
     sel.addEventListener("change", async () => {
       try {
         const why = sel.value === "on_hold" ? (prompt("Why is it on hold? (optional; goes in the history)") || "") : "";
+        const was = a.status;
         await api.put(`/api/actions/${a.id}/status`, { status: sel.value, why });
         note.textContent = "confirmed";
         a.status_basis = "manual";
+        if (sel.value === "complete" && hidesComplete()) { dropRow(sel.closest("tr"), a, was); return; }
         load(false);
       } catch (e) { note.textContent = "could not save: " + e.message; }
     });
@@ -125,6 +127,18 @@ export async function render(root, api, arg = "") {
       h("td", { class: "cell-title" }, h("a", { href: "#triage/" + a.id }, a.title), ownerLine(a), when(a), a.status_text ? h("div", { class: "small" }, a.status_text) : "", a.next_step ? h("div", { class: "small" }, "Next: " + a.next_step) : "", inlineComments(a, aiBlock(a))),
       h("td", {}, evLinks(a.source_evidence)),
       h("td", {}, sel, note, h("div", { class: "small" }, "Phase: " + a.phase), a.attention.length ? h("div", { class: "warnflag small" }, a.attention.join("; ")) : ""));
+  }
+  // A task marked complete leaves the list at once (unless the Status filter shows completed tasks), so the queue gets shorter as you work.
+  // A one-line note takes its place for a few seconds, with Undo, which puts the old status back.
+  const hidesComplete = () => !!f.status && !f.status.split(",").includes("complete");
+  function dropRow(tr, a, was) {
+    const undo = h("button", { class: "link", type: "button" }, "Undo");
+    const gone = h("tr", { class: "rowgone", "data-ref": a.ref }, h("td", { colspan: 5, class: "small" }, h("span", { class: "badge complete" }, "Done"), ` ${a.ref} marked complete and taken off this list. `, undo));
+    let t;
+    undo.addEventListener("click", async () => { clearTimeout(t); undo.disabled = true; try { await api.put(`/api/actions/${a.id}/status`, { status: was, why: "undo" }); } finally { load(); } });
+    tr.classList.add("rowleaving");
+    setTimeout(() => { tr.replaceWith(gone); t = setTimeout(() => { gone.classList.add("rowleaving"); setTimeout(() => gone.remove(), 300); }, 8000); }, 250);
+    load(false);                                                                  // tiles and counts catch up; the rest of the list stays where it is
   }
   // To, sent and due, one quiet line under the title (they were three narrow columns)
   function when(a) {

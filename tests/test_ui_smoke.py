@@ -204,6 +204,23 @@ class Smoke(unittest.TestCase):
         self.assertEqual(a["tiles"]["mine to do"], 0)                                     # nothing is assigned in the sample (no sign-in)
         self.assertGreater(a["tiles"]["triage queue"], 0); self.assertEqual(a["queueRows"], a["tiles"]["triage queue"])
         self.assertGreater(a["queued"], 0)
+        self.assertEqual(a["tiles"]["AI results to review"], self.q("SELECT COUNT(*) FROM actions WHERE review_state='needed'")[0][0])
+
+    def test_a_task_marked_complete_leaves_the_list_and_can_be_undone(self):
+        js = """const rows = () => [...document.querySelectorAll('tbody tr:not(.commentrow):not(.rowgone)')];
+                const n0 = rows().length, tr = rows()[n0 - 1], ref = tr.querySelector('a.refl').textContent, id = tr.querySelector('a.refl').getAttribute('href');
+                const sel = tr.querySelector('select[aria-label^="Status of"]'); sel.value = 'complete'; sel.dispatchEvent(new Event('change'));
+                await new Promise((r) => setTimeout(r, 1200));
+                const gone = !rows().some((x) => x.querySelector('a.refl').getAttribute('href') === id), note = (document.querySelector('tr.rowgone') || {}).textContent || '', n1 = rows().length;
+                [...document.querySelectorAll('tr.rowgone button')].find((b) => b.textContent === 'Undo').click();
+                await new Promise((r) => setTimeout(r, 1200));
+                return {ref, n0, n1, gone, note, back: rows().some((x) => x.querySelector('a.refl').getAttribute('href') === id), id};"""
+        r = self.visit([["#triage", ["table"], js]])["#triage"]
+        self.assertEqual(r["errors"], []); a = r["after"]
+        self.assertTrue(a["gone"]); self.assertEqual(a["n1"], a["n0"] - 1)
+        self.assertIn(a["ref"] + " marked complete", a["note"]); self.assertIn("Undo", a["note"])
+        self.assertTrue(a["back"])                                                        # Undo put the old status back
+        self.assertNotEqual(self.q("SELECT status FROM actions WHERE id=?", a["id"].split("/")[-1])[0][0], "complete")
 
     def test_an_irs_row_naming_a_business_is_placed_by_a_person(self):
         js = """const sel = document.querySelector('.cand-open select'); const opts = [...sel.options].map((o) => o.value);
