@@ -140,10 +140,11 @@ def register(routes, ctx):
         con = _db.rw(ctx)
         try:
             try:
-                r = evidence_remove.remove(con, ctx.case_dir, m.group(1), reason, who.name())
+                r = evidence_remove.remove(con, ctx.case_dir, m.group(1), reason, who.name(), bool((body or {}).get("with_review_task")))
             except LookupError as e:
                 return 404, {"error": str(e)}
             except ValueError as e:
+                con.rollback()
                 return 400, {"error": str(e)}
             con.commit()
             store.rebuild_search(con)

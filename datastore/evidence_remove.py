@@ -8,9 +8,10 @@ import datetime, json, shutil
 from pathlib import Path
 from . import layout
 
-# the review task the system opens for every new evidence item, when nobody has done anything with it: no log entries, comments or proposed changes
-_UNTOUCHED = ("SELECT a.id FROM actions a WHERE a.loaded_from='ai-queue' AND a.ref LIKE 'DOC-%' AND a.status='new' AND NOT EXISTS (SELECT 1 FROM action_events e WHERE e.action_id=a.id) "
-              "AND NOT EXISTS (SELECT 1 FROM comments c WHERE c.target_id=a.id) AND NOT EXISTS (SELECT 1 FROM ai_enrichments x WHERE x.action_id=a.id)")
+# the review task the system opens for every new evidence item, as long as no person added anything of their own to it: no comments and no change applied from it.
+# Opened, worked on, accepted, rejected or closed does not matter: the task only exists because of the item.
+_UNTOUCHED = ("SELECT a.id FROM actions a WHERE a.loaded_from='ai-queue' AND a.ref LIKE 'DOC-%' AND NOT EXISTS (SELECT 1 FROM comments c WHERE c.target_id=a.id) "
+              "AND NOT EXISTS (SELECT 1 FROM ai_enrichments x WHERE x.action_id=a.id AND x.status='applied')")
 
 def blockers(con, ev_id):
     """What cites this item and would be left pointing at nothing: [(what, count)]."""
@@ -26,10 +27,20 @@ def blockers(con, ev_id):
             out.append((label, n))
     return out
 
-def remove(con, case_dir, ev_id, reason, actor=""):
+def drop_review_task(con, ev_id):
+    """Delete the system's review task DOC-<ev_id> with its comments and proposals (only when the person removing the evidence has said so)."""
+    for (aid,) in con.execute("SELECT id FROM actions WHERE ref=? AND loaded_from='ai-queue'", ("DOC-" + ev_id,)).fetchall():
+        con.execute("DELETE FROM comments WHERE target_id=?", (aid,))
+        con.execute("DELETE FROM ai_enrichments WHERE action_id=?", (aid,))
+        con.execute("DELETE FROM action_events WHERE action_id=?", (aid,))
+        con.execute("DELETE FROM actions WHERE id=?", (aid,))
+
+def remove(con, case_dir, ev_id, reason, actor="", with_review_task=False):
     row = con.execute("SELECT folder, title FROM evidence WHERE ev_id=?", (ev_id,)).fetchone()
     if row is None:
         raise LookupError(f"no such evidence item {ev_id}")
+    if with_review_task:
+        drop_review_task(con, ev_id)
     b = blockers(con, ev_id)
     if b:
         raise ValueError(f"{ev_id} is cited by " + ", ".join(f"{n} {w}" for w, n in b) + ": deal with those first")

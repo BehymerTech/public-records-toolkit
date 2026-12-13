@@ -20,6 +20,8 @@ class Remove(unittest.TestCase):
         e = store.named(con, "Business", "Example Club")
         store.add_fact(con, e, "captured_page", "https://example.org", evidence=ev, loaded_from="web-capture")
         con.execute("INSERT INTO web_captures(id,url,ev_id,status,captured) VALUES ('w','https://example.org',?,'filed','2026-01-01')", (ev,)); con.commit()
+        con.execute("UPDATE actions SET status='complete', review_state='rejected' WHERE ref='DOC-EV-9000'")     # worked and rejected: still only the system's own review task
+        aid = con.execute("SELECT id FROM actions WHERE ref='DOC-EV-9000'").fetchone()[0]
         r = evidence_remove.remove(con, case, ev, "login page", "tester"); con.commit()
         self.assertEqual(r["facts_removed"], 1)
         self.assertIsNone(con.execute("SELECT 1 FROM evidence WHERE ev_id=?", (ev,)).fetchone())
@@ -30,6 +32,22 @@ class Remove(unittest.TestCase):
             evidence_remove.remove(con, case, other, "no")
         with self.assertRaises(LookupError):
             evidence_remove.remove(con, case, "EV-9999", "no")
+
+    def test_a_review_task_with_a_person_comment_blocks_unless_removal_says_to_drop_it(self):
+        tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp)
+        case = tmp / "case"; shutil.copytree(ROOT / "examples" / "sample-case", case)
+        ingest.build(case, case / "datastore" / "case.db")
+        con = store.connect(case / "datastore" / "case.db")
+        folder = "investigation/evidence/items/EV-9001-x"; (case / folder).mkdir(parents=True)
+        con.execute("INSERT INTO evidence(ev_id,title,folder,content_md) VALUES ('EV-9001','x',?, '')", (folder,))
+        from datastore import aiqueue
+        t = aiqueue.add_task(con, "Review EV-9001", source_evidence="EV-9001", ref="DOC-EV-9001")
+        con.execute("INSERT INTO comments(id,target_type,target_id,body,author,created) VALUES ('c1','action',?,'failed pull','joe','2026-01-01')", (t,)); con.commit()
+        with self.assertRaises(ValueError):
+            evidence_remove.remove(con, case, "EV-9001", "bad")
+        evidence_remove.remove(con, case, "EV-9001", "bad", with_review_task=True); con.commit()
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM actions WHERE ref='DOC-EV-9001'").fetchone()[0], 0)
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM comments WHERE id='c1'").fetchone()[0], 0)
 
 if __name__ == "__main__":
     unittest.main()
