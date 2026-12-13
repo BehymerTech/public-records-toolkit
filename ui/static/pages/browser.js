@@ -5,13 +5,19 @@ export async function render(root, api) {
   const msg = h("p", { class: "msg", role: "status" }), say = (t, ok) => { msg.className = "msg " + (ok ? "ok" : "err"); msg.textContent = t; };
   const box = h("div");
   root.append(h("p", { class: "small" }, "Pages on Facebook, Instagram, LinkedIn, X and similar sites show nothing without a login. Sign in to a site once here; the toolkit then captures those pages itself (a full web archive with the page text) whenever the plain web capture is refused. The saved login stays on this computer, outside the case folder."), box, msg);
-  let timer = null;
-  const draw = async () => {
+  let timer = null, last = "";
+  // Redraw only when something changed. A redraw rebuilds the sign-in window (it would reload and flash every few seconds), so a poll that finds the same state only updates the minutes left.
+  const draw = async (force = true) => {
     let s;
     try { s = await api.get("/api/browser"); } catch (e) { say(e.message, false); return; }
-    box.replaceChildren(setupCard(s), s.login.running ? loginSession(s) : "", loginsCard(s), settingsCard(s));
+    const sig = JSON.stringify([s.docker, s.build.state, s.profiles, s.login.running, s.settings]);
+    if (!force && sig === last && box.firstChild) { const m = box.querySelector("[data-minutes]"); if (m) m.textContent = s.login.minutes_left; }
+    else { last = sig; paint(s); }
     clearTimeout(timer);
-    if (s.build.state === "building" || s.login.running) timer = setTimeout(() => { if (box.isConnected) draw(); }, 4000);
+    if (s.build.state === "building" || s.login.running) timer = setTimeout(() => { if (box.isConnected) draw(false); }, 4000);
+  };
+  const paint = (s) => {
+    box.replaceChildren(setupCard(s), s.login.running ? loginSession(s) : "", loginsCard(s), settingsCard(s));
   };
   const act = async (fn, ok) => { say("Working…", true); try { const r = await fn(); say(typeof ok === "function" ? ok(r) : ok, true); } catch (e) { say(e.message, false); } await draw(); };
 
@@ -55,7 +61,7 @@ export async function render(root, api) {
     const save = h("button", { class: "primary", type: "button" }, "Save this login"), stop = h("button", { class: "secondary", type: "button" }, "Close without saving"), full = h("button", { class: "secondary", type: "button" }, "Full screen");
     save.addEventListener("click", () => act(() => api.post("/api/browser/login/save", {}), "Login saved."));
     stop.addEventListener("click", () => act(() => api.post("/api/browser/login/stop", {}), "Closed."));
-    card.append(h("p", {}, "Sign in to the site in the window below (it runs in a container on the server, not in your browser). When you are signed in, click ", h("strong", {}, "Save this login"), ". About " + s.login.minutes_left + " minutes left."), h("p", {}, save, " ", stop, " ", full));
+    card.append(h("p", {}, "Sign in to the site in the window below (it runs in a container on the server, not in your browser). When you are signed in, click ", h("strong", {}, "Save this login"), ". About ", h("span", { "data-minutes": "" }, String(s.login.minutes_left)), " minutes left."), h("p", {}, save, " ", stop, " ", full));
     if (set.local_only && !local) {
       card.append(h("p", { class: "notice" }, "The sign-in browser is limited to this computer, but you opened the toolkit from another one. Open the toolkit as http://localhost:" + location.port + " on the server, or turn on \u201cAllow the sign-in browser on the local network\u201d under Setup and start again."));
       full.hidden = true;
