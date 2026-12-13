@@ -133,6 +133,13 @@ class Smoke(unittest.TestCase):
         self.assertEqual(r["errors"], []); self.assertEqual({k: r["after"][k] for k in ("main", "alt", "charity")}, {"main": False, "alt": True, "charity": True})
         self.assertGreaterEqual(r["after"]["purpose"], 3)
 
+    def test_the_web_capture_is_explained_the_same_way_everywhere(self):
+        js = "return document.querySelector('.capture-how').textContent;"
+        r = self.visit([["#workflows", [".capture-how"], js], [f"#entities/{self.person}", [".capture-how"], js]])
+        a, b = r["#workflows"]["after"], r[f"#entities/{self.person}"]["after"]
+        self.assertIn("browser service", a); self.assertNotIn("Chrome or Chromium", a + b)
+        self.assertEqual(a.split(" The same workflow")[0], b.split(" Tied to")[0])
+
     def test_a_broken_page_is_caught(self):                                   # the test itself works: a thrown error is reported
         r = self.visit([["#dashboard", ["#no-such-thing"], "setTimeout(() => { throw new Error('boom'); }, 0); return 1;"]])["#dashboard"]
         self.assertEqual(r["missing"], ["#no-such-thing"]); self.assertTrue(any("boom" in e for e in r["errors"]))

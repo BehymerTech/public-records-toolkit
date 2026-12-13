@@ -150,7 +150,7 @@ async function renderMain(root, api) {
 
   root.append(    h("p", { class: "small" }, "Drop a file and it is read (the text layer first, OCR for scanned pages), kept byte for byte as evidence with its text, and filed. The same steps are connectors, so you can see and change them like any other. Files you add are processed straight away, and the dropbox is also checked every few minutes."),
     h("h3", {}, "Dropbox"), drop, h("div", {}, runBtn), msg,
-    h("h3", {}, "Capture a web page or social media page"), captureForm(api, { note: "Saved as a readable copy (a PDF when Chrome or Chromium is installed), then filed like a dropped file: duplicates caught, text extracted, people and businesses it names noted, a review task opened. A page that cannot be rendered fully (a login form, an empty or error page) is rejected, not filed. The same workflow is under Connectors as tool-web-capture; save it there with a schedule to watch a page for changes.", onDone: () => setTimeout(refresh, 1500) }),
+    h("h3", {}, "Capture a web page or social media page"), captureForm(api, { note: "The same workflow is under Connectors as tool-web-capture; save it there with a schedule to watch a page for changes.", onDone: () => setTimeout(refresh, 1500) }),
     boxArea, history,
     h("details", { class: "gap" }, h("summary", {}, "Create or edit a workflow"), h("p", { class: "small" }, "A workflow decides which dropped files it takes and which connectors read and file them. Changes apply to the next file."), await workflowEditor(api, () => refresh())),
     h("h3", { class: "gap" }, "Workflow pictures"), h("p", { class: "small" }, "Generated from your saved connector configs and pipelines and their run history."), flowsBox);
