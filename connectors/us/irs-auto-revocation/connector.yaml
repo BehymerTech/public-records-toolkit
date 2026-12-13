@@ -10,6 +10,7 @@ inputs:
   - {name: terms, type: string, required: false, note: "comma-separated name fragments to look for in the organization name and sort name, e.g. 'example club'; spaces and punctuation are ignored"}
   - {name: state, type: string, required: false, note: "optional two-letter state code; limits name matches"}
   - {name: fixture, type: path, required: false, note: "offline file in the IRS layout (pipe-delimited text); used by tests"}
+cache_dir: true               # the runner gives a folder in the case for the downloaded list and its ETag, so an unchanged list is not downloaded again
 known_businesses: true        # only a revocation that is new to the case or different from what it holds is filed (and so reaches Triage)
 emits:
   evidence: {type: records-api}
@@ -22,4 +23,4 @@ emits:
     - {entity_type: Business, field: address}
 polling: {recommended: monthly, minimum: weekly}
 rate_limit: 1 download per run
-terms_note: "The IRS publishes this list for the public (https://apps.irs.gov/pub/epostcard/data-download-revocation.zip, pipe-delimited, updated monthly; layout in the IRS 'Data Dictionary: Auto Revocation'). The whole file is read and only the rows that match your EINs or names are saved. The effective revocation date is the date the third annual return or notice was due; the IRS notes that dates between 2020-04-01 and 2020-07-14 are really 2020-07-15. A reinstatement date means exemption was restored. Absence from the current exempt-organizations lists (us/irs-eo-bmf, us/charityapi) does not say why: this list does for automatic revocations."
+terms_note: "The IRS publishes this list for the public (https://apps.irs.gov/pub/epostcard/data-download-revocation.zip, pipe-delimited, no header row, about 48 MB zipped, updated monthly; layout in the IRS 'Data Dictionary: Auto Revocation'; the file uses DD-MON-YYYY dates). It holds every automatic revocation since 2010, reinstated ones included, so one current copy is enough. The IRS publishes no hash, so the connector sends the file's ETag and Last-Modified back to the IRS and downloads again only when they changed. The whole file is read and only the rows that match your EINs or names are saved. The effective revocation date is the date the third annual return or notice was due; the IRS notes that dates between 2020-04-01 and 2020-07-14 are really 2020-07-15. A reinstatement date means exemption was restored. Absence from the current exempt-organizations lists (us/irs-eo-bmf, us/charityapi) does not say why: this list does for automatic revocations."

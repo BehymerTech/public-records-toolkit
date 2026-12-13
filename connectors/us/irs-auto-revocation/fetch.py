@@ -4,7 +4,7 @@ Reads https://apps.irs.gov/pub/epostcard/data-download-revocation.zip (one pipe-
 Sort Name | Address | City | State | Zip Code | Country | Sub Section Code | Revocation Date | Revocation Posting Date | Exemption Reinstatement Date, dates MM/DD/YYYY).
 Keeps the rows for the EINs and name fragments asked for, compares them with `known` (what the case holds for each EIN, from the runner) and files only a revocation that is new
 to the case or different from it; otherwise {"unchanged": ...}. Standard library only."""
-import csv, datetime as dt, hashlib, io, json, re, sys, time, urllib.request, zipfile
+import csv, datetime as dt, hashlib, io, json, pathlib, re, sys, time, urllib.error, urllib.request, zipfile
 
 URL = "https://apps.irs.gov/pub/epostcard/data-download-revocation.zip"
 UA = "public-records-toolkit connector us-irs-auto-revocation"
@@ -18,15 +18,47 @@ def squash(x):
     return re.sub(r"[^A-Z0-9]", "", str(x or "").upper())
 
 def iso(d):
+    """The file uses DD-MON-YYYY (15-MAY-2022); the IRS data dictionary says MM/DD/YYYY. Both are read."""
     d = str(d or "").strip()
-    m = re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{4})", d)
-    return f"{m.group(3)}-{int(m.group(1)):02d}-{int(m.group(2)):02d}" if m else d
+    for fmt in ("%d-%b-%Y", "%m/%d/%Y"):
+        try:
+            return dt.datetime.strptime(d.title() if "-" in d else d, fmt).date().isoformat()
+        except ValueError:
+            pass
+    return d
 
-def download():
+def download(cache_dir=None):
+    """(zip bytes, last-modified, note). With a cache folder the IRS's ETag / Last-Modified are sent back (If-None-Match, If-Modified-Since): 'not modified' reuses the
+    saved copy, whose SHA-256 is checked against the one recorded when it was downloaded; a newer file replaces it. The IRS publishes no hash of its own."""
     time.sleep(1.0)
-    req = urllib.request.Request(URL, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=600) as r:
-        return r.read(), r.headers.get("Last-Modified", "")
+    cache = pathlib.Path(cache_dir) if cache_dir else None
+    zf, mf = (cache / "revocation.zip", cache / "revocation.json") if cache else (None, None)
+    meta = {}
+    if cache and zf.exists() and mf.exists():
+        try:
+            meta = json.loads(mf.read_text())
+            if hashlib.sha256(zf.read_bytes()).hexdigest() != meta.get("sha256"):
+                meta = {}                                          # the saved copy is damaged: fetch again
+        except (ValueError, OSError):
+            meta = {}
+    head = {"User-Agent": UA}
+    if meta.get("etag"):
+        head["If-None-Match"] = meta["etag"]
+    if meta.get("last_modified"):
+        head["If-Modified-Since"] = meta["last_modified"]
+    try:
+        with urllib.request.urlopen(urllib.request.Request(URL, headers=head), timeout=600) as r:
+            raw, etag, mod = r.read(), r.headers.get("ETag", ""), r.headers.get("Last-Modified", "")
+    except urllib.error.HTTPError as e:
+        if e.code == 304 and meta:
+            return zf.read_bytes(), meta.get("last_modified", ""), f"unchanged since {meta.get('downloaded', '')[:10]} (ETag matched); saved copy reused, SHA-256 {meta['sha256']}"
+        raise SystemExit(f"the IRS answered HTTP {e.code} for the revocation list")
+    sha = hashlib.sha256(raw).hexdigest()
+    if cache:
+        cache.mkdir(parents=True, exist_ok=True)
+        zf.write_bytes(raw)
+        mf.write_text(json.dumps({"etag": etag, "last_modified": mod, "sha256": sha, "length": len(raw), "downloaded": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}))
+    return raw, mod, f"downloaded {len(raw):,} bytes, SHA-256 {sha}"
 
 def rows_of(raw):
     """The data rows of the file, as dicts, from the zip (or from plain text when a fixture is not zipped)."""
@@ -51,12 +83,12 @@ def differences(n, known):
         return None
     out = []
     for f, label in LABEL.items():
-        have = rec.get(f) or []
+        have = [iso(v) for v in rec.get(f) or []]                  # (an earlier run kept the file's own DD-MON-YYYY form)
         if n[f] and n[f] not in have:
             out.append((label, "; ".join(have) or "not recorded", n[f]))
     return out
 
-def build(raw, modified, eins, terms, state, known):
+def build(raw, modified, eins, terms, state, known, note=""):
     rows = list(rows_of(raw))
     wantq = [squash(t) for t in terms if len(squash(t)) >= 5]
     hits = {}
@@ -76,8 +108,8 @@ def build(raw, modified, eins, terms, state, known):
         d = differences(n, known)
         (new if d is None else changed if d else []).append((n, d))
     if not (new or changed):
-        return {"unchanged": f"checked {today} (IRS list, {len(rows):,} organizations, updated {modified or 'date not reported'}): looked for {looked}. " + (f"{len(hits)} on the list, all already recorded." if hits else "None of them is on the auto-revocation list.")}
-    md = [f"# IRS automatic revocation list: {len(new)} new, {len(changed)} changed", "", f"Source: {URL} (public IRS file, {len(rows):,} organizations, server last modified {modified or 'not reported'}). Collected {today}. Looked for: {looked}.", ""]
+        return {"unchanged": f"checked {today} (IRS list, {len(rows):,} organizations, updated {modified or 'date not reported'}; {note or 'as supplied'}): looked for {looked}. " + (f"{len(hits)} on the list, all already recorded." if hits else "None of them is on the auto-revocation list.")}
+    md = [f"# IRS automatic revocation list: {len(new)} new, {len(changed)} changed", "", f"Source: {URL} (public IRS file, {len(rows):,} organizations, server last modified {modified or 'not reported'}). Collected {today}. File: {note or 'as supplied'}. Looked for: {looked}.", ""]
     facts = []
     for label, group in (("Revoked, new to the case", new), ("Different from the case", changed)):
         for n, d in group:
@@ -105,9 +137,9 @@ def main():
     if any(len(e) != 9 for e in eins):
         raise SystemExit("each EIN needs 9 digits")
     state = re.sub(r"[^A-Za-z]", "", str(a.get("state") or "")).upper()[:2]
-    raw, modified = (open(a["fixture"], "rb").read(), "") if a.get("fixture") else download()
+    raw, modified, note = (open(a["fixture"], "rb").read(), "", "") if a.get("fixture") else download(a.get("cache_dir"))
     known = {digits(k): v for k, v in (a.get("known") or {}).items()}
-    print(json.dumps(build(raw, modified, eins, terms, state, known)))
+    print(json.dumps(build(raw, modified, eins, terms, state, known, note)))
 
 if __name__ == "__main__":
     main()

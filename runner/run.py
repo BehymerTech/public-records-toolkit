@@ -129,6 +129,10 @@ def expand_inputs(spec, case_dir, inputs, db_path=None):
             inputs = {**inputs, "entities": entity_index(con)}
         finally:
             con.close()
+    if spec.get("cache_dir"):                                      # a folder in the case where the connector may keep what it downloaded (and the validators for the next check)
+        d = Path(case_dir) / "datastore" / "cache" / spec["id"]
+        d.mkdir(parents=True, exist_ok=True)
+        inputs = {**inputs, "cache_dir": str(d)}
     if spec.get("known_businesses"):                               # the connector reports only what differs from what the case already holds about a business
         con = store.connect(db_path or Path(case_dir) / "datastore" / "case.db")
         try:
