@@ -80,7 +80,7 @@ export async function render(root, api, arg = "") {
       h("label", { for: "cfg-name", class: "req" }, "Config name"), nameInput,
       h("div", { class: "small" }, "Saved as config/connectors/<name>.yaml in the case workspace. Secrets are never stored."),
       h("h2", { class: "gap" }, "Inputs"), ...fields.flat(Infinity),
-      onceRun(c),
+      state.name && configs.some((x) => x.name === state.name) ? "" : onceRun(c),                       // a saved config has its own Run below: two run buttons for one search is confusing
       h("h2", { class: "gap" }, "How often"), h("label", { for: "cfg-schedule" }, "Run automatically"), scheduleSel, atRow,
       h("div", { class: "small" }, c.sensitivity === "restricted" ? "Restricted connectors are never run automatically." : `Runs while the server is up; this source should be asked no more often than ${pol.minimum}. Use relative dates (for example from {today-30d}, to {today+90d}) so each run asks for a current window.`),
       st && st.schedule !== "manual" ? h("div", { class: "small" }, st.blocked ? "Not scheduled: " + st.blocked : `Last run: ${st.last_run ? st.last_run.replace("T", " ").replace("Z", " UTC") + " (" + st.last_status + ")" : "never"}. Next: ${st.next_due ? st.next_due.replace("T", " ").replace("Z", " UTC") : "-"}${st.due ? " (due now)" : ""}.`) : "",
@@ -197,7 +197,7 @@ export async function render(root, api, arg = "") {
       catch (e) { run.disabled = false; out.className = "msg err"; out.textContent = e.message; }
     });
     box.append(h("h2", {}, "Run"),
-      h("p", { class: "small" }, `Runs ${name}.yaml now, saves a new evidence item, and updates the database. Real connectors contact the source site.`),
+      h("p", { class: "small" }, `Runs the saved ${name}.yaml now (save any change to the inputs first), saves a new evidence item, and updates the database. Real connectors contact the source site.`),
       c.sensitivity === "restricted" ? h("label", { class: "check", for: "accept-terms" }, accept, "I have read the restricted-connector terms above and accept them.") : "",
       run, out, history);
     refreshHistory();
