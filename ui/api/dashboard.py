@@ -3,6 +3,8 @@ from . import _db
 
 from .evidence import tier_of
 from .actions import COLS, FROM, _decorate
+from .activity import all_rows
+import datetime
 
 def register(routes, ctx):
     def dashboard(ctx, m, body, q=None):
@@ -10,7 +12,8 @@ def register(routes, ctx):
         if con is None:
             return 200, {"datastore": False}
         try:
-            one = lambda sql: con.execute(sql).fetchone()[0]
+            one = lambda sql, *a: con.execute(sql, a).fetchone()[0]
+            acts = _decorate(con, [dict(x) for x in con.execute(f"SELECT {COLS} {FROM}")])
             pairs = lambda sql: {k: v for k, v in con.execute(sql).fetchall()}
             out = {
                 "datastore": True,
@@ -19,7 +22,7 @@ def register(routes, ctx):
                 "ambiguous_buckets": one("SELECT COUNT(*) FROM facts WHERE field='bucket'"),
                 "facts": one("SELECT COUNT(*) FROM facts"),
                 "actions": pairs("SELECT status, COUNT(*) FROM actions GROUP BY status"),
-                "actions_attention": sum(1 for r in _decorate(con, [dict(x) for x in con.execute(f"SELECT {COLS} {FROM}")]) if r["attention"]),
+                "actions_attention": sum(1 for r in acts if r["attention"]),
                 "actions_unconfirmed": one("SELECT COUNT(*) FROM actions WHERE status_basis='heuristic'"),
                 "board_notes": pairs("SELECT kind, COUNT(*) FROM board_notes GROUP BY kind"),
                 "latest_meeting": one("SELECT COALESCE(MAX(meeting_date),'') FROM board_notes"),
@@ -28,6 +31,14 @@ def register(routes, ctx):
                 "evidence_files": one("SELECT COUNT(*) FROM evidence_files"),
                 "last_change": max(one("SELECT COALESCE(MAX(updated),'') FROM entities"), one("SELECT COALESCE(MAX(updated),'') FROM actions"),
                                    one("SELECT COALESCE(MAX(updated),'') FROM board_notes")),
+            }
+            week = (datetime.date.today() - datetime.timedelta(days=7)).isoformat()
+            out["needs"] = {                                                 # what needs the investigator, in one row at the top
+                "triage_you": sum(1 for r in acts if r["owner"] == "you" and r["status"] != "complete"),
+                "ai_review": one("SELECT COUNT(*) FROM actions WHERE review_state='needed'"),
+                "changes_waiting": one("SELECT COUNT(*) FROM ai_enrichments WHERE status='proposed'"),
+                "failed_runs": sum(1 for r in all_rows(ctx) if r["status"] in ("failed", "error") and r["when"][:10] >= week),
+                "new_findings": one("SELECT COUNT(*) FROM findings WHERE COALESCE(updated,'') >= ?", week),
             }
             return 200, out
         finally:

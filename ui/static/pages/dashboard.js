@@ -1,11 +1,11 @@
-// Dashboard: totals across the datastore, plus the list of views (built-in pages and configured dashboards).
+// Dashboard: what needs the investigator (Triage, AI results, failed runs, new findings), totals across the datastore, and any configured views.
 import { h, qs } from "/app.js";
 import { icon } from "/icons.js";
 
 const n = (x) => (x ?? 0).toLocaleString();
 
 export async function render(root, api) {
-  const [d, pages, views] = await Promise.all([api.get("/api/dashboard"), fetch("/pages.json").then((r) => r.json()), api.get("/api/views")]);
+  const [d, views] = await Promise.all([api.get("/api/dashboard"), api.get("/api/views")]);
   // Search box at the top: sends the words to the Search page (full text over the evidence and every configured index).
   const q = h("input", { id: "d-q", type: "search", placeholder: 'Search everything: words, "exact phrase", prefix*', autocomplete: "off", "aria-label": "Search everything" });
   const go = h("button", { class: "primary", type: "submit" }, "Search");
@@ -17,7 +17,15 @@ export async function render(root, api) {
   } else {
     const people = d.entities.Person || 0;
     const chip = (text, href) => h("a", { class: "chip", href }, text);
-    root.append(
+    // What needs you: the things to act on, each a link to the list that holds them
+    const nd = d.needs || {};
+    const need = (count, label, sub, href, urgent) => h("a", { class: "tile need" + (count && urgent ? " urgent" : ""), href }, h("div", { class: "label" }, label), h("div", { class: "stat" }, n(count)), h("div", { class: "sub" }, sub));
+    root.append(h("h3", {}, "What needs you"), h("div", { class: "tiles needs" },
+      need(nd.triage_you, "Triage waiting on you", "tasks whose next move is yours", "#triage/you", true),
+      need(nd.ai_review, "AI results to review", `${n(nd.changes_waiting)} proposed changes waiting`, "#triage/ai-review", true),
+      need(nd.failed_runs, "Failed runs", "connector runs and files that failed in the last 7 days", "#settings/logs", true),
+      need(nd.new_findings, "New findings", "findings added or changed in the last 7 days", "#findings", false)));
+    root.append(h("h3", { class: "gap" }, "The case"),
       h("p", { class: "small" }, `Last change to the data: ${d.last_change || "unknown"}.`),
       h("div", { class: "tiles" },
         h("a", { class: "tile", href: "#entities" }, h("div", { class: "label" }, icon("entities", 16), " Entities"), h("div", { class: "stat" }, n(people + (d.entities.Business || 0) + (d.entities.Address || 0) + (d.entities.Social || 0))),
@@ -39,11 +47,9 @@ export async function render(root, api) {
           h("div", { class: "chips" }, Object.entries(d.evidence_by_tier).map(([t, c]) => chip(`${t}: ${n(c)}`, "#evidence/tier:" + t))))));
   }
 
-  root.append(h("h2", { class: "gap" }, "Views"));
+  if (!views.length) return;                                    // configured dashboards and tools (config/views.yaml); the pages themselves are in the menu
+  root.append(h("h2", { class: "gap" }, "Your views"));
   const cards = h("div", { class: "cards" });
-  for (const p of pages.filter((x) => x.description && x.id !== "dashboard")) {
-    cards.append(h("a", { class: "card view", href: "#" + p.id }, h("h3", {}, p.title), h("div", { class: "small" }, p.description)));
-  }
   for (const v of views) {
     const url = v.url.replace("{host}", location.hostname);
     const dot = h("span", { class: "dot", title: "checking" });
@@ -55,5 +61,4 @@ export async function render(root, api) {
     fetch(url, { mode: "no-cors", cache: "no-store" }).then(() => { dot.className = "dot up"; dot.title = "reachable"; }, () => { dot.className = "dot down"; dot.title = "not reachable"; });
   }
   root.append(cards);
-  if (!views.length) root.append(h("p", { class: "small" }, "Add dashboards or tools in config/views.yaml in the case folder (see the README) and they appear here."));
 }

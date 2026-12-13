@@ -157,6 +157,14 @@ class Smoke(unittest.TestCase):
         self.assertEqual(r["heads"], ["ref", "kind", "title", "evidence", "status"])
         self.assertLessEqual(r["most"], 2); self.assertEqual(r["waiting"], r["rows"]); self.assertGreater(r["when"], 0)
 
+    def test_the_dashboard_leads_with_what_needs_you(self):
+        js = "return [...document.querySelectorAll('.needs .tile')].map((t) => [t.querySelector('.label').textContent, t.querySelector('.stat').textContent, t.getAttribute('href')]);"
+        r = self.visit([["#dashboard", [".needs .tile"], js]])["#dashboard"]
+        self.assertEqual(r["errors"], [])
+        got = {x[0]: (x[1], x[2]) for x in r["after"]}
+        self.assertEqual(set(got), {"Triage waiting on you", "AI results to review", "Failed runs", "New findings"})
+        self.assertEqual(got["AI results to review"][1], "#triage/ai-review"); self.assertNotEqual(got["Triage waiting on you"][0], "")
+
     def test_a_broken_page_is_caught(self):                                   # the test itself works: a thrown error is reported
         r = self.visit([["#dashboard", ["#no-such-thing"], "setTimeout(() => { throw new Error('boom'); }, 0); return 1;"]])["#dashboard"]
         self.assertEqual(r["missing"], ["#no-such-thing"]); self.assertTrue(any("boom" in e for e in r["errors"]))

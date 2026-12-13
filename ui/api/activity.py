@@ -10,45 +10,51 @@ from . import _db
 
 MAX_ROWS = 500
 
+def all_rows(ctx):
+    """Every logged run, newest last: connector runs, dropbox files, and evidence a connector filed directly."""
+    rows, covered = [], set()
+    log = ctx.case_dir / "runs" / "runs.jsonl"
+    if log.exists():
+        for line in log.read_text().splitlines()[-2000:]:
+            try:
+                j = json.loads(line)
+            except ValueError:
+                continue
+            r = j.get("result") or {}
+            ev = r.get("ev_id", "") if isinstance(r, dict) else ""
+            if ev:
+                covered.add(ev)
+            what = ""
+            if isinstance(r, dict):
+                what = r.get("summary") or (f"{r.get('facts', 0)} fact(s)" + (f", {r['board_notes']} board note(s)" if r.get("board_notes") else "") if ev else "")
+            rows.append({"when": j.get("finished") or j.get("started") or "", "kind": "Connector run", "what": j.get("config", ""), "status": j.get("status", ""),
+                         "ev_id": ev, "detail": j.get("error") or what})
+    for e in pipeline.events(ctx.case_dir, 5000):
+        if e.get("stage") == "*" and e.get("status") in ("done", "error", "failed", "duplicate"):
+            if e.get("ev_id"):
+                covered.add(e["ev_id"])
+            rows.append({"when": e.get("ts", ""), "kind": "Dropbox", "what": e.get("file", ""), "status": e.get("status", ""), "ev_id": e.get("ev_id", ""), "detail": e.get("message", "")})
+    con = _db.ro(ctx)
+    if con is not None:
+        try:
+            for ev, title, collected, folder in con.execute("SELECT ev_id, title, collected, folder FROM evidence ORDER BY ev_id DESC LIMIT 600"):
+                if ev in covered:
+                    continue
+                try:
+                    src = json.loads((ctx.case_dir / folder / "source.json").read_text())
+                except (OSError, ValueError):
+                    continue
+                if src.get("connector"):
+                    rows.append({"when": collected or "", "kind": "Connector run (direct)", "what": src["connector"], "status": "done", "ev_id": ev, "detail": title})
+        finally:
+            con.close()
+    return rows
+
+
 def register(routes, ctx):
     def activity(ctx, m, body, q=None):
         q = q or {}
-        rows, covered = [], set()
-        log = ctx.case_dir / "runs" / "runs.jsonl"
-        if log.exists():
-            for line in log.read_text().splitlines()[-2000:]:
-                try:
-                    j = json.loads(line)
-                except ValueError:
-                    continue
-                r = j.get("result") or {}
-                ev = r.get("ev_id", "") if isinstance(r, dict) else ""
-                if ev:
-                    covered.add(ev)
-                what = ""
-                if isinstance(r, dict):
-                    what = r.get("summary") or (f"{r.get('facts', 0)} fact(s)" + (f", {r['board_notes']} board note(s)" if r.get("board_notes") else "") if ev else "")
-                rows.append({"when": j.get("finished") or j.get("started") or "", "kind": "Connector run", "what": j.get("config", ""), "status": j.get("status", ""),
-                             "ev_id": ev, "detail": j.get("error") or what})
-        for e in pipeline.events(ctx.case_dir, 5000):
-            if e.get("stage") == "*" and e.get("status") in ("done", "error", "failed", "duplicate"):
-                if e.get("ev_id"):
-                    covered.add(e["ev_id"])
-                rows.append({"when": e.get("ts", ""), "kind": "Dropbox", "what": e.get("file", ""), "status": e.get("status", ""), "ev_id": e.get("ev_id", ""), "detail": e.get("message", "")})
-        con = _db.ro(ctx)
-        if con is not None:
-            try:
-                for ev, title, collected, folder in con.execute("SELECT ev_id, title, collected, folder FROM evidence ORDER BY ev_id DESC LIMIT 600"):
-                    if ev in covered:
-                        continue
-                    try:
-                        src = json.loads((ctx.case_dir / folder / "source.json").read_text())
-                    except (OSError, ValueError):
-                        continue
-                    if src.get("connector"):
-                        rows.append({"when": collected or "", "kind": "Connector run (direct)", "what": src["connector"], "status": "done", "ev_id": ev, "detail": title})
-            finally:
-                con.close()
+        rows = all_rows(ctx)
         kinds = sorted({r["kind"] for r in rows})
         if q.get("kind"):
             rows = [r for r in rows if r["kind"] == q["kind"]]

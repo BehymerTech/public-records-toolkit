@@ -29,5 +29,28 @@ class Activity(unittest.TestCase):
         s, e = routes[r"/api/activity"](ctx, None, None, {"status": "error"})
         self.assertEqual([r["what"] for r in e["rows"]], ["example-bad"])
 
+    def test_the_dashboard_counts_what_needs_the_investigator(self):
+        import datetime
+        from datastore import store, aiqueue
+        from ui.api import dashboard
+        tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp, True)
+        case = tmp / "case"; shutil.copytree(ROOT / "examples" / "sample-case", case)
+        ingest.build(case, case / "datastore" / "case.db")
+        now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        (case / "runs").mkdir(); (case / "runs" / "runs.jsonl").write_text(
+            json.dumps({"id": "b1", "config": "recent-bad", "status": "error", "finished": now, "error": "boom"}) + "\n" +
+            json.dumps({"id": "b2", "config": "old-bad", "status": "error", "finished": "2020-01-01T00:00:00Z", "error": "boom"}) + "\n")
+        con = store.connect(case / "datastore" / "case.db")
+        t = aiqueue.add_task(con, "Review it", "Read it", ref="DOC-X1")
+        con.execute("UPDATE actions SET review_state='needed', ai_result='done' WHERE id=?", (t,)); con.commit(); con.close()
+        routes = {}
+        class R:
+            def add(self, m, pat, fn): routes[pat] = fn
+        ctx = types.SimpleNamespace(case_dir=case, db_path=case / "datastore" / "case.db")
+        dashboard.register(R(), ctx)
+        s, d = routes[r"/api/dashboard"](ctx, None, None, {})
+        self.assertEqual((d["needs"]["ai_review"], d["needs"]["failed_runs"]), (1, 1))      # only the failure from the last 7 days
+        self.assertIn("triage_you", d["needs"]); self.assertIn("new_findings", d["needs"])
+
 if __name__ == "__main__":
     unittest.main()

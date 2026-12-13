@@ -324,3 +324,6 @@ tr.factsources > td { padding: 4px 0 8px 18px; border-left: 3px solid var(--acce
 
 /* Triage: the AI result decision (comment, then, Accept / Reject) */
 .review-decision textarea { width: 100%; max-width: 40rem; display: block; margin: .4rem 0; }
+
+/* Dashboard: what needs you */
+.tile.need.urgent { border-color:var(--accent); box-shadow:inset 3px 0 0 var(--accent); }
