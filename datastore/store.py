@@ -289,6 +289,9 @@ def named(con, type_, name, description="", evidence=""):
         from . import addresses
         found = addresses.find(con, name)
         r = (found,) if found else None
+    if r is None and type_ == "Business":                           # a name joined into another business (an alias) is that business: do not recreate it after a merge
+        r = con.execute("SELECT a.entity_id FROM entity_aliases a JOIN entities e ON e.id=a.entity_id WHERE e.type='Business' AND (a.alias_key=? OR lower(a.alias)=lower(?)) LIMIT 1",
+                        (normalize_name(name)[1], name)).fetchone()
     if r:
         touch_entity(con, r[0], evidence)
         return r[0]
