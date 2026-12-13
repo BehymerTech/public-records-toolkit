@@ -1,0 +1,22 @@
+id: tool-browser-crawl
+kind: job                      # works on the case itself: the capture is filed through the dropbox pipeline like an upload
+once: true                     # may be run once from the connectors page with the address typed there
+jurisdiction: any
+title: Capture a page that needs a login (browser service with a saved login) as a full web archive
+tier: T3
+sensitivity: normal
+fetch: python3 fetch.py
+timeout: 2100
+inputs:
+  - {name: url, type: string, required: true, note: "the full address of the page (https://...), on a site you have signed in to under Settings > Browser capture"}
+  - {name: profile, type: string, required: false, note: "the saved login to use (default: the one named for the site, such as facebook)"}
+  - {name: entity_id, type: string, required: false, note: "tie the capture to this person, business or social account (the record's id); adds a captured_page fact with the date"}
+emits:
+  evidence: {type: document}
+  facts:
+    - {entity_type: Person, field: captured_page}
+    - {entity_type: Business, field: captured_page}
+    - {entity_type: Social, field: captured_page}
+polling: {recommended: weekly, minimum: daily}
+rate_limit: 1 page per run
+terms_note: "Runs a headless browser (Browsertrix Crawler in Docker, set up under Settings > Browser capture) signed in with a login saved on this computer, scrolls the page and files a .wacz web archive with its text. Only what the signed-in account can see is captured. Automated capture may be restricted by the site's terms and can lock an account: use a dedicated investigative account. The saved login never leaves this computer and is not part of the case folder."

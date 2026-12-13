@@ -5,8 +5,10 @@ const fmtUp = (s) => s < 90 ? `${s} seconds` : s < 5400 ? `${Math.round(s / 60)}
 
 export async function render(root, api, arg = "") {
   const sub = arg === "activity", body = h("div");
-  root.append(h("h2", {}, "Settings"), tabs("#settings", [["", "Server and tokens"], ["users", "Users"], ["activity", "Activity Log"]], arg === "users" ? "users" : sub ? "activity" : "", "Settings sections"), body);
+  root.append(h("h2", {}, "Settings"), tabs("#settings", [["", "Server and tokens"], ["users", "Users"], ["browser", "Browser capture"], ["activity", "Activity Log"], ["logs", "Logs"]], ["users", "browser", "logs"].includes(arg) ? arg : sub ? "activity" : "", "Settings sections"), body);
   if (arg === "users") return usersTab(body, api);
+  if (arg === "browser") { const m = await import("/pages/browser.js"); return m.render(body, api); }
+  if (arg === "logs") { const m = await import("/pages/logs.js"); return m.render(body, api); }
   if (sub) { const m = await import("/pages/activity.js"); return m.render(body, api); }
   return renderMain(body, api);
 }

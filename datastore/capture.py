@@ -189,7 +189,20 @@ def run(case_dir, url, entity_id="", title="", connectors_root=None, render="aut
         r = record("rejected", final_url=final, note=REJECTED, warning=why, summary=f"{url}: {REJECTED} ({why}). Nothing was filed{tail}")
         if hand:
             r["task"] = hand["ref"]
+            r = browser_capture(r, hand["ref"]) or r
         return r
+    def browser_capture(r, task_ref):
+        """When the browser service holds a saved login for this site, capture the page with it now (the full .wacz) instead of waiting for a person."""
+        from . import browsersvc, socialcap
+        try:
+            if not browsersvc.ready(case, url):
+                return None
+            wacz = browsersvc.crawl(case, browsersvc.profile_for(case, url), url)
+            f = socialcap.ingest_wacz(case, url, wacz, entity_id=entity_id, task_ref=task_ref, connectors_root=root)
+            return {"status": "filed", "ev_id": f["ev_id"], "task": task_ref, "warning": "", "summary": f"{url}: the plain capture was refused, so the browser service captured it with the saved login: {f['summary']}. Triage task {task_ref} will propose what the page shows"}
+        except (ValueError, OSError) as e:
+            r["summary"] += f". The browser service could not capture it either: {e}"
+            return None
     try:
         if entity_id and not con.execute("SELECT 1 FROM entities WHERE id=?", (entity_id,)).fetchone():
             raise ValueError("no such record to tie the capture to")

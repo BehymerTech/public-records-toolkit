@@ -1,0 +1,82 @@
+// Settings > Browser capture: set up and run the browser service (Docker + Browsertrix Crawler) that captures pages needing a login. No terminal needed.
+import { h } from "/app.js";
+
+export async function render(root, api) {
+  const msg = h("p", { class: "msg", role: "status" }), say = (t, ok) => { msg.className = "msg " + (ok ? "ok" : "err"); msg.textContent = t; };
+  const box = h("div");
+  root.append(h("p", { class: "small" }, "Pages on Facebook, Instagram, LinkedIn, X and similar sites show nothing without a login. Sign in to a site once here; the toolkit then captures those pages itself (a full web archive with the page text) whenever the plain web capture is refused. The saved login stays on this computer, outside the case folder."), box, msg);
+  let timer = null;
+  const draw = async () => {
+    let s;
+    try { s = await api.get("/api/browser"); } catch (e) { say(e.message, false); return; }
+    box.replaceChildren(setupCard(s), loginsCard(s), settingsCard(s));
+    clearTimeout(timer);
+    if (s.build.state === "building" || s.login.running) timer = setTimeout(() => { if (box.isConnected) draw(); }, 4000);
+  };
+  const act = async (fn, ok) => { say("Working…", true); try { const r = await fn(); say(typeof ok === "function" ? ok(r) : ok, true); } catch (e) { say(e.message, false); } await draw(); };
+
+  function setupCard(s) {
+    const d = s.docker, b = s.build, card = h("div", { class: "card gap" }, h("h2", {}, "Service"));
+    const badge = (t, c) => h("span", { class: "badge " + c }, t);
+    card.append(h("p", {}, "Docker: ", d.installed ? (d.running ? badge("running", "complete") : badge("not reachable", "new")) : badge("not installed", "new"), "  Browser image: ", d.image ? badge("built", "complete") : badge("not built", "pending")));
+    if (d.problem && !(d.installed && d.running && !d.image)) card.append(h("p", { class: "notice" }, d.problem));
+    if (d.installed && d.running && !d.image || b.state === "failed") {
+      const go = h("button", { class: "primary", type: "button", disabled: b.state === "building" }, b.state === "building" ? "Building… (a few minutes, see Logs)" : "Build the browser image");
+      go.addEventListener("click", () => act(() => api.post("/api/browser/build", {}), "Build started. Progress is in Settings > Logs."));
+      card.append(go, b.state === "failed" ? h("p", { class: "msg err" }, "The last build failed: " + b.message) : "");
+    }
+    return card;
+  }
+
+  function loginsCard(s) {
+    const card = h("div", { class: "card gap" }, h("h2", {}, "Saved logins"));
+    if (!s.docker.image) { card.append(h("p", { class: "small" }, "Build the browser image first.")); return card; }
+    card.append(s.profiles.length ? h("table", {}, h("thead", {}, h("tr", {}, ["Site", "Saved", "Last test", ""].map((t) => h("th", {}, t)))), h("tbody", {}, s.profiles.map((p) => {
+      const test = h("button", { class: "secondary", type: "button" }, "Test"), del = h("button", { class: "secondary", type: "button" }, "Delete"), renew = h("button", { class: "secondary", type: "button" }, "Sign in again");
+      test.addEventListener("click", () => act(() => api.post("/api/browser/test", { name: p.name, url: p.url || "https://www." + p.name + ".com/" }), (r) => r.works ? p.name + ": the saved login works." : p.name + ": the login does not work (" + r.reason + "). Sign in again."));
+      del.addEventListener("click", () => { if (confirm("Delete the saved login for " + p.name + "? You will need to sign in again.")) act(() => api.del("/api/browser/profiles/" + p.name), "Deleted."); });
+      renew.addEventListener("click", () => startLogin(p.name, p.url));
+      return h("tr", {}, h("td", {}, p.name), h("td", {}, p.saved), h("td", {}, p.tested ? (p.works ? "works " : "FAILED ") + p.tested : "not tested"), h("td", {}, test, " ", renew, " ", del));
+    }))) : h("p", { class: "small" }, "No saved logins yet."));
+    if (s.login.running) { card.append(loginSession(s)); return card; }
+    const site = h("input", { size: 14, value: "facebook", "aria-label": "Name of the site" }), url = h("input", { size: 36, value: "https://www.facebook.com/", "aria-label": "Sign-in address" });
+    const go = h("button", { class: "primary", type: "button" }, "Sign in…");
+    go.addEventListener("click", () => startLogin(site.value, url.value));
+    card.append(h("h3", {}, "Add a login"), h("p", { class: "small" }, "Name it after the site in lower case (facebook, instagram, linkedin, x, tiktok): the toolkit picks the login by the site's name. A dedicated investigative account is safer than a personal one."), h("label", {}, "Site ", site), " ", h("label", {}, "Address ", url), " ", go);
+    return card;
+  }
+
+  function startLogin(name, url) { return act(() => api.post("/api/browser/login/start", { name, url }), "The sign-in browser is open below."); }
+
+  function loginSession(s) {
+    const set = s.settings, host = location.hostname, local = host === "localhost" || host === "127.0.0.1";
+    const wrap = h("div", { class: "gap" }, h("h3", {}, "Sign in now"));
+    if (set.local_only && !local) {
+      wrap.append(h("p", { class: "notice" }, "The sign-in browser is limited to this computer, but you opened the toolkit from another one. Open the toolkit as http://localhost:" + location.port + " on the server, or turn on “Allow the sign-in browser on the local network” below and start again."));
+    } else {
+      wrap.append(h("p", {}, "Sign in to the site in the window below (it runs in a container on the server, not in your browser). When you are signed in, click ", h("strong", {}, "Save this login"), ". Time left: about " + s.login.minutes_left + " minutes."),
+        h("iframe", { src: `http://${host}:${set.port}/vnc/?host=${host}&port=${set.vnc_port}&password=vncpassw0rd!`, style: "width:100%;height:560px;border:1px solid #888", title: "Sign-in browser" }));
+    }
+    const save = h("button", { class: "primary", type: "button" }, "Save this login"), stop = h("button", { class: "secondary", type: "button" }, "Close without saving");
+    save.addEventListener("click", () => act(() => api.post("/api/browser/login/save", {}), "Login saved."));
+    stop.addEventListener("click", () => act(() => api.post("/api/browser/login/stop", {}), "Closed."));
+    wrap.append(save, " ", stop);
+    return wrap;
+  }
+
+  function settingsCard(s) {
+    const set = s.settings, card = h("div", { class: "card gap" }, h("h2", {}, "Setup"));
+    const lan = h("input", { type: "checkbox", id: "bt-lan" }); lan.checked = !set.local_only;
+    const mins = h("input", { type: "number", min: 1, max: 240, value: set.profile_minutes, style: "width:5em", "aria-label": "Minutes" });
+    const home = h("input", { size: 50, value: set.home, "aria-label": "Folder" }), image = h("input", { size: 20, value: set.image, "aria-label": "Image name" });
+    const bt = h("input", { type: "number", min: 10, value: set.behavior_timeout, style: "width:6em", "aria-label": "Scroll seconds" }), tt = h("input", { type: "number", min: 60, value: set.timeout, style: "width:6em", "aria-label": "Page seconds" });
+    const save = h("button", { class: "primary", type: "button" }, "Save setup");
+    save.addEventListener("click", () => act(() => api.put("/api/browser/settings", { local_only: !lan.checked, profile_minutes: +mins.value, home: home.value, image: image.value, behavior_timeout: +bt.value, timeout: +tt.value }), "Setup saved."));
+    card.append(h("div", {}, lan, h("label", { for: "bt-lan" }, " Allow the sign-in browser on the local network"), h("p", { class: "small" }, "Off (recommended): only this computer can open it. On: anyone on your network who can reach this server can open it while a sign-in is running. It has no password of its own, so it closes by itself after the time below.")),
+      h("p", {}, h("label", {}, "Close an open sign-in after ", mins, " minutes")),
+      h("p", {}, h("label", {}, "Saved logins and captures are kept in ", home)),
+      h("p", {}, h("label", {}, "Docker image ", image), " ", h("label", {}, "Scroll up to ", bt, " s"), " ", h("label", {}, "Whole page up to ", tt, " s")), save);
+    return card;
+  }
+  await draw();
+}

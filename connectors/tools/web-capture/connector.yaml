@@ -6,7 +6,7 @@ title: Capture a web page or social media page as evidence and process it
 tier: T3
 sensitivity: normal
 fetch: python3 fetch.py
-timeout: 600
+timeout: 2100
 inputs:
   - {name: url, type: string, required: true, note: "the full address of the page (https://...). A page on this machine or a private network is refused"}
   - {name: entity_id, type: string, required: false, note: "tie the capture to this person, business or social account (the record's id); adds a captured_page fact"}

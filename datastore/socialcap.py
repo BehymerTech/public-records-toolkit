@@ -291,3 +291,40 @@ def ingest(case_dir, url, harvest, wacz=None, entity_id="", task_ref="", connect
                            + ("" if entity_id and action else ("; no links proposed (give --entity and --task)" if cands else ""))}
     finally:
         con.close()
+
+
+def ingest_wacz(case_dir, url, wacz, entity_id="", task_ref="", connectors_root=None, when=None, how="a Browsertrix Crawler capture with a saved login"):
+    """File a .wacz the browser service captured (datastore/browsersvc.py): evidence with the capture date, the web_captures row, the captured_page fact. The page text is
+    searched and processed like any evidence; the CAP task (if any) is pointed at it and put back in the AI pass's queue, which reads the text for followers, tags, friends
+    and family statements and proposes links. Returns {ev_id, since, summary}."""
+    from runner import pipeline
+    from . import browsersvc
+    problem = _wacz_ok(wacz)
+    if problem:
+        raise ValueError(f"{wacz} {problem}")
+    case = Path(case_dir)
+    root = Path(connectors_root) if connectors_root else Path(__file__).resolve().parents[1] / "connectors"
+    now = when or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    con = store.connect(case / "datastore" / "case.db")
+    try:
+        last = last_capture(con, url)
+        label = con.execute("SELECT name FROM entities WHERE id=?", (entity_id,)).fetchone() if entity_id else None
+        label = label[0] if label else url
+        stored = pipeline.accept(case, f"social-{slug(url)}-{now[:10].replace('-', '')}.wacz", Path(wacz).read_bytes(), source={
+            "connector": "tool-browser-crawl", "url": url, "captured": now, "title": f"{label} full capture (WACZ) {now[:10]}",
+            "ref": f"{how}, {now}; " + ("first capture" if not last else f"previous capture {last['date']} ({last['ev_id']})")})
+        res = next((r for r in pipeline.run_all(case, root, log=lambda m: None) if r.get("file") == stored), None)
+        if res is None or res.get("status") == "failed":
+            raise ValueError(f"filing the capture failed: {(res or {}).get('message', 'the dropbox is busy; the file waits in the inbox')}")
+        ev = res.get("ev_id") or ""
+        con.execute("INSERT INTO web_captures(id,url,final_url,entity_id,ev_id,status,warning,note,text_sha,captured) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    (store.new_id(), url, url, entity_id, ev, "duplicate" if res["status"] == "duplicate" else "filed", "", how + ("; first capture" if not last else f"; since {last['date']}"), "", now))
+        if entity_id and ev:
+            store.add_fact(con, entity_id, "captured_page", url, note=f"captured {now[:10]} signed in ({ev})" + (f", since {last['date']}" if last else ""), date=now[:10], evidence=ev, tier="T3", record_ref=ev, loaded_from="web-capture")
+        if task_ref and ev:
+            con.execute("UPDATE actions SET source_evidence=?, ai_state='queued', next_step=?, updated=? WHERE ref=? AND status!='complete'",
+                        (ev, f"The page was captured ({ev}). Read its text for followers, following, friends, people tagged in posts and family relationships stated in posts, and propose links to records the case holds.", store.today(), task_ref))
+        con.commit()
+        return {"ev_id": ev, "since": last["date"] if last else "", "summary": f"captured {url} as {ev} ({how})" + (f"; changes since {last['date']} are in the new capture" if last else "")}
+    finally:
+        con.close()
