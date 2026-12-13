@@ -332,3 +332,4 @@ tr.factsources > td { padding: 4px 0 8px 18px; border-left: 3px solid var(--acce
 .navgroup { display:flex; align-items:center; gap:2px; padding:0 6px 0 8px; border-left:1px solid var(--line); }
 .navgrouplabel { font-size:10px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin-right:4px; }
 @media (max-width:700px) { .navgroup { border-left:0; padding:0; flex-wrap:wrap; } }
+table.autosized a.refl, a.refl { white-space:nowrap; overflow-wrap:normal; }

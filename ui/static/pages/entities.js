@@ -1,5 +1,5 @@
 // Entities page (route #entities): search people, businesses and addresses; open one for its facts grouped by field, with sources.
-import { h, qs, evLinks, pager, sortHead, commentsPanel } from "/app.js";
+import { h, qs, evLinks, pager, sortHead, commentsPanel, tabs } from "/app.js";
 import { captureForm } from "/capture.js";
 import { icon, typeIcon, platformBadge, platformOf } from "/icons.js";
 
@@ -134,7 +134,8 @@ function socialForm(api, owner, done) {
 }
 
 export async function render(root, api, arg = "") {
-  if (/^[0-9a-f-]{36}$/.test(arg)) return detail(root, api, arg);
+  const one = arg.match(/^([0-9a-f-]{36})(?:\/(connections|lookups|edit))?$/);
+  if (one) return detail(root, api, one[1], false, one[2] || "");
   if (arg === "duplicates") return (await import("/pages/duplicates.js")).render(root, api);
   const f = { q: "", type: "", flag: FLAGS[arg] !== undefined ? arg : "", offset: 0, sort: "", dir: "" };
   const picked = new Map();                                  // id -> name, kept while paging and filtering
@@ -261,51 +262,62 @@ export async function render(root, api, arg = "") {
   await history();
 }
 
-async function detail(root, api, id, all = false) {
+// One record, in tabs: Facts (default); Connections and findings; Lookups (capture, parcels, tax-exempt status, the address workflow); Edit.
+// #entities/<id>/<tab>; the name, links and tags stay above the tabs, the comments below them.
+async function detail(root, api, id, all = false, tab = "") {
   const d = await api.get(`/api/entities/${id}` + (all ? "?limit=5000" : ""));
   const e = d.entity;
+  const again = () => detail(root, api, id, all, tab);
   const main = (d.photos || [])[0];
+  const hasLookups = ["Person", "Business", "Social", "Address"].includes(e.type);
+  const nConn = (d.incoming || []).length + (d.connections || []).length + (d.findings || []).length + (d.claims || []).length + (d.actions || []).length;
+  if (tab === "lookups" && !hasLookups) tab = "";
   root.replaceChildren(h("a", { class: "back", href: "#entities" }, "← Entities"), h("h2", {}, main ? h("img", { class: "avatar", src: "/api/photos/" + main.id, alt: "Photo of " + e.name, loading: "lazy" }) : h("span", { class: "avatar ph", title: e.type }, typeIcon(e.type, 30, e.name)), e.name, " ", h("span", { class: "badge pending" }, e.type)),
     h("p", { class: "small" }, h("a", { href: "#timeline/" + id }, "Plot on timeline"), " · ", h("a", { href: "#connections/@" + id }, "Show connections"), " · ", h("a", { href: "#share/" + id }, "Share")),
     e.description ? h("p", { class: "small" }, e.description) : "",
-    tagsBlock(api, e, d.tags || [], () => detail(root, api, id, all)),
-    photosBlock(api, e, d.photos || [], () => detail(root, api, id, all)),
-    editPanel(api, e, () => detail(root, api, id, all)),
-    aliasBlock(api, e, d.aliases, () => detail(root, api, id, all)),
-    h("dl", { class: "kv" }, h("dt", {}, "Sources"), h("dd", {}, evLinks(e.source_evidence)), h("dt", {}, "Last updated"), h("dd", {}, e.updated || "")));
-  const byRecord = h("button", { class: "secondary", type: "button" }, sessionStorage.getItem("prt-fact-view") === "record" ? "Show facts by field" : "Show facts by record");
-  byRecord.addEventListener("click", () => { sessionStorage.setItem("prt-fact-view", sessionStorage.getItem("prt-fact-view") === "record" ? "field" : "record"); detail(root, api, id, all); });
-  root.append(h("p", {}, byRecord, " ", h("span", { class: "small" }, "By record groups the facts that came from one record (a court case, a finding, a filing) together.")));
-  if (sessionStorage.getItem("prt-fact-view") === "record") { root.append(recordCards(d.facts, e, api, () => detail(root, api, id, all))); }
-  else for (const [field, g] of Object.entries(d.facts)) {
-    const block = h("div", { class: "fieldblock" }, h("h2", {}, `${field} (${g.count})`),
-      h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Value", "Note", "Date", "Evidence", "Tier", "Matched by", ""].map((c) => h("th", {}, c)))),
-        h("tbody", {}, groupFacts(g.rows).flatMap((grp) => factRows(grp, field, api, e, () => detail(root, api, id, all)))))));
-    if (g.shown < g.count) {
-      const more = h("button", { class: "secondary" }, `Show all ${g.count}`);
-      more.addEventListener("click", async () => { root.replaceChildren(); await detail(root, api, id, true); });
-      block.append(more);
+    tagsBlock(api, e, d.tags || [], again),
+    tabs("#entities/" + id, [["", "Facts"], ["connections", `Connections and findings${nConn ? ` (${nConn})` : ""}`], ...(hasLookups ? [["lookups", "Lookups"]] : []), ["edit", "Edit"]], tab, "Record sections"));
+  if (tab === "connections") {
+    const list = (title, rows, link) => rows.length ? h("div", { class: "fieldblock" }, h("h2", {}, title), h("ul", { class: "runs" }, rows.map(link))) : "";
+    root.append(
+      findingsBlock(d.findings || [], d.claims || []),
+      connectionsBlock(d.connections || [], id),
+      list("Referenced by", d.incoming, (r) => h("li", {}, `${r.field}: `, h("a", { href: "#entities/" + r.id }, r.name), ` (${r.type})`)),
+      e.type === "Social" ? ownersBlock(api, id, d.owners || [], again) : "",
+      e.type === "Person" || e.type === "Business" ? accountsBlock(api, e, d.accounts || [], again) : "",
+      list("Actions", d.actions, (r) => h("li", {}, h("a", { href: "#triage/" + r.id }, r.ref), `: ${r.title} `, h("span", { class: "badge " + r.status }, r.status))),
+      list("Board notes", d.board_notes, (r) => h("li", {}, `${r.meeting_date} ${r.kind}: ${r.title}`)),
+      boardBlock(d.board_activity || []),
+      evidenceBlock(d.evidence_cited || []));
+    if (!nConn && !(d.evidence_cited || []).length && !(d.board_activity || []).length) root.append(h("p", { class: "small" }, "Nothing connects to this record yet."));
+  } else if (tab === "lookups") {
+    root.append(
+      e.type === "Address" ? addressFlowBlock(api, e) : "",
+      e.type === "Business" ? exemptBlock(api, e) : "",
+      e.type === "Person" || e.type === "Business" || e.type === "Social" ? captureBlock(api, e) : "",
+      e.type === "Person" || e.type === "Business" ? parcelsBlock(api, e) : "");
+  } else if (tab === "edit") {
+    root.append(editPanel(api, e, again), aliasBlock(api, e, d.aliases, again), photosBlock(api, e, d.photos || [], again), historyBlock(api, id));
+  } else {
+    root.append(h("dl", { class: "kv" }, h("dt", {}, "Sources"), h("dd", {}, evLinks(e.source_evidence)), h("dt", {}, "Last updated"), h("dd", {}, e.updated || "")));
+    const byRecord = h("button", { class: "secondary", type: "button" }, sessionStorage.getItem("prt-fact-view") === "record" ? "Show facts by field" : "Show facts by record");
+    byRecord.addEventListener("click", () => { sessionStorage.setItem("prt-fact-view", sessionStorage.getItem("prt-fact-view") === "record" ? "field" : "record"); again(); });
+    root.append(h("p", {}, byRecord, " ", h("span", { class: "small" }, "By record groups the facts that came from one record (a court case, a finding, a filing) together.")));
+    if (sessionStorage.getItem("prt-fact-view") === "record") { root.append(recordCards(d.facts, e, api, again)); }
+    else for (const [field, g] of Object.entries(d.facts)) {
+      const block = h("div", { class: "fieldblock" }, h("h2", {}, `${field} (${g.count})`),
+        h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Value", "Note", "Date", "Evidence", "Tier", "Matched by", ""].map((c) => h("th", {}, c)))),
+          h("tbody", {}, groupFacts(g.rows).flatMap((grp) => factRows(grp, field, api, e, again))))));
+      if (g.shown < g.count) {
+        const more = h("button", { class: "secondary" }, `Show all ${g.count}`);
+        more.addEventListener("click", async () => { root.replaceChildren(); await detail(root, api, id, true, tab); });
+        block.append(more);
+      }
+      root.append(block);
     }
-    root.append(block);
+    root.append(addFactForm(api, e, again));
   }
-  const list = (title, rows, link) => rows.length ? h("div", { class: "fieldblock" }, h("h2", {}, title), h("ul", { class: "runs" }, rows.map(link))) : "";
-  root.append(
-    list("Referenced by", d.incoming, (r) => h("li", {}, `${r.field}: `, h("a", { href: "#entities/" + r.id }, r.name), ` (${r.type})`)),
-    list("Actions", d.actions, (r) => h("li", {}, h("a", { href: "#triage/" + r.id }, r.ref), `: ${r.title} `, h("span", { class: "badge " + r.status }, r.status))),
-    list("Board notes", d.board_notes, (r) => h("li", {}, `${r.meeting_date} ${r.kind}: ${r.title}`)),
-    e.type === "Social" ? ownersBlock(api, id, d.owners || [], () => detail(root, api, id)) : "",
-    e.type === "Person" || e.type === "Business" ? accountsBlock(api, e, d.accounts || [], () => detail(root, api, id)) : "",
-    e.type === "Address" ? addressFlowBlock(api, e) : "",
-    e.type === "Business" ? exemptBlock(api, e) : "",
-    e.type === "Person" || e.type === "Business" || e.type === "Social" ? captureBlock(api, e) : "",
-    e.type === "Person" || e.type === "Business" ? parcelsBlock(api, e) : "",
-    boardBlock(d.board_activity || []),
-    connectionsBlock(d.connections || [], id),
-    findingsBlock(d.findings || [], d.claims || []),
-    evidenceBlock(d.evidence_cited || []),
-    addFactForm(api, e, () => detail(root, api, id, all)),
-    historyBlock(api, id),
-    commentsPanel(api, "entity", id));
+  root.append(commentsPanel(api, "entity", id));
 }
 
 // Edit this entity: name, description, type; accounts edit platform and handle; delete (blocked while anything depends on it).

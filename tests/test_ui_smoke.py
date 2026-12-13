@@ -137,8 +137,8 @@ class Smoke(unittest.TestCase):
 
     def test_the_web_capture_is_explained_the_same_way_everywhere(self):
         js = "return document.querySelector('.capture-how').textContent;"
-        r = self.visit([["#workflows", [".capture-how"], js], [f"#entities/{self.person}", [".capture-how"], js]])
-        a, b = r["#workflows"]["after"], r[f"#entities/{self.person}"]["after"]
+        r = self.visit([["#workflows", [".capture-how"], js], [f"#entities/{self.person}/lookups", [".capture-how"], js]])
+        a, b = r["#workflows"]["after"], r[f"#entities/{self.person}/lookups"]["after"]
         self.assertIn("browser service", a); self.assertNotIn("Chrome or Chromium", a + b)
         self.assertEqual(a.split(" The same workflow")[0], b.split(" Tied to")[0])
 
@@ -170,6 +170,18 @@ class Smoke(unittest.TestCase):
         r = self.visit([["#dashboard", ["#nav .navgroup"], js]])["#dashboard"]
         self.assertEqual(r["after"], ["dashboard", "Work:triage,search,workflows", "Case:evidence,entities,findings,documents", "Analyze:timeline,connections,boards,share", "help", "settings"])
         self.assertEqual(r["errors"], [])
+
+    def test_a_record_page_is_split_into_tabs(self):
+        js = """return {tabs: [...document.querySelectorAll('nav.tabs a')].map((a) => a.textContent.replace(/ \\(\\d+\\)$/, '')),
+                        facts: !!document.querySelector('.fieldblock table'), capture: !!document.querySelector('.capture-how'),
+                        edit: [...document.querySelectorAll('h2, h3')].some((x) => /^Edit/.test(x.textContent))};"""
+        p, b = self.person, self.biz
+        r = self.visit([[f"#entities/{p}", ["nav.tabs"], js], [f"#entities/{p}/connections", ["nav.tabs"], js], [f"#entities/{b}/lookups", ["nav.tabs"], js], [f"#entities/{p}/edit", ["nav.tabs"], js]])
+        self.assertEqual([x["errors"] for x in r.values()], [[]] * 4)
+        self.assertEqual(r[f"#entities/{p}"]["after"]["tabs"], ["Facts", "Connections and findings", "Lookups", "Edit"])
+        self.assertEqual((r[f"#entities/{p}"]["after"]["facts"], r[f"#entities/{p}"]["after"]["capture"]), (True, False))      # Facts first; lookups wait in their tab
+        self.assertTrue(r[f"#entities/{b}/lookups"]["after"]["capture"]); self.assertFalse(r[f"#entities/{b}/lookups"]["after"]["facts"])
+        self.assertFalse(r[f"#entities/{p}/connections"]["after"]["capture"])
 
     def test_a_broken_page_is_caught(self):                                   # the test itself works: a thrown error is reported
         r = self.visit([["#dashboard", ["#no-such-thing"], "setTimeout(() => { throw new Error('boom'); }, 0); return 1;"]])["#dashboard"]

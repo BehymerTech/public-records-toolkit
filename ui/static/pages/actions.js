@@ -120,14 +120,14 @@ export async function render(root, api, arg = "") {
       } catch (e) { note.textContent = "could not save: " + e.message; }
     });
     return h("tr", {},
-      h("td", {}, pick(a), h("a", { href: "#triage/" + a.id, title: refHelp(a.ref) || "open this task" }, a.ref)), h("td", {}, KINDS[a.kind] || a.kind),
+      h("td", {}, pick(a), h("a", { class: "refl", href: "#triage/" + a.id, title: refHelp(a.ref) || "open this task" }, a.ref)), h("td", {}, KINDS[a.kind] || a.kind),
       h("td", { class: "cell-title" }, h("a", { href: "#triage/" + a.id }, a.title), ownerLine(a), when(a), a.status_text ? h("div", { class: "small" }, a.status_text) : "", a.next_step ? h("div", { class: "small" }, "Next: " + a.next_step) : "", inlineComments(a, aiBlock(a))),
       h("td", {}, evLinks(a.source_evidence)),
       h("td", {}, sel, note, h("div", { class: "small" }, "Phase: " + a.phase), a.attention.length ? h("div", { class: "warnflag small" }, a.attention.join("; ")) : ""));
   }
   // To, sent and due, one quiet line under the title (they were three narrow columns)
   function when(a) {
-    const bits = [a.to_name ? "To " + a.to_name : "", a.sent_date ? `sent ${a.sent_date}${a.age_days != null ? ` (${a.age_days} days ago)` : ""}` : "", a.due_date ? "due " + a.due_date : ""].filter(Boolean);
+    const bits = [a.to_name ? "To " + a.to_name : "", a.sent_date ? `sent ${a.sent_date}${a.age_days != null ? ` (${a.age_days === 0 ? "today" : a.age_days === 1 ? "yesterday" : a.age_days + " days ago"})` : ""}` : "", a.due_date ? "due " + a.due_date : ""].filter(Boolean);
     return bits.length ? h("div", { class: "small rowwhen" }, bits.join(" · ")) : "";
   }
 
