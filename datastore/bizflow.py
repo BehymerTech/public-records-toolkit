@@ -1,4 +1,4 @@
-"""Tax-exempt status workflow for a new Business: is it a listed nonprofit, and has its exemption been revoked? Standard library only.
+"""Tax-exempt status lifecycle for a Business: listed, revoked, reinstated, no longer listed. Standard library only.
 
     business added (or "Check tax-exempt status" on its page)
       1. IRS Automatic Revocation of Exemption list   by the business's EIN when the case holds one, else by its name (corporate endings such as Inc, LLC, Corp and
@@ -8,9 +8,13 @@
       3. propose, for review       a match is saved as an evidence item and ONE Triage task (BIZ-n) holds the findings as changes to accept or dismiss: the EIN and dates as
                                    facts and, for a revocation, a finding in the register. Nothing is added to the case until a person accepts it.
 
-Run automatically it is quiet unless a source matches: no match writes only a row in business_workflow, so it is not repeated. A match by name is a lead (a different
-organization can share a name); the proposals say so. A revocation that is later reinstated is caught by the us-irs-auto-revocation watch (by EIN), not here."""
-import importlib.util, json, os, re, sys, urllib.parse
+Run automatically it is quiet unless a source matches: no match writes only a row in business_workflow (the state each check saw), so it is not repeated. A match by
+name is a lead (a different organization can share a name); the proposals say so.
+
+The whole life is followed, not just the first look. When the IRS list changes (its ETag, asked about at most once a day) every business is checked again in one pass, and a task
+opens only for a CHANGE: none -> listed or revoked, listed -> revoked, revoked -> reinstated, listed -> no longer listed. The dates become dated facts
+(irs_exemption_event: recognized, revoked, posted, reinstated) so they plot on the timeline."""
+import datetime as dt, importlib.util, json, os, re, sys, urllib.parse
 from pathlib import Path
 from . import enrich, store, triage
 
@@ -33,6 +37,10 @@ def _load(connector):
 def _ensure(con):
     con.execute("CREATE TABLE IF NOT EXISTS business_workflow (entity_id TEXT PRIMARY KEY, status TEXT NOT NULL, checked TEXT NOT NULL DEFAULT '', ev_id TEXT NOT NULL DEFAULT '', "
                 "action_id TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '')")
+    have = {r[1] for r in con.execute("PRAGMA table_info(business_workflow)")}
+    for c in ("revoked", "reinstated", "etag"):                       # what the last check saw, so the next one can tell what changed
+        if c not in have:
+            con.execute(f"ALTER TABLE business_workflow ADD COLUMN {c} TEXT NOT NULL DEFAULT ''")
 
 def _info(con, eid):
     """(EIN digits or '', two-letter state or '') the case holds for a business."""
@@ -112,19 +120,31 @@ def _save_evidence(con, case_dir, name, lines):
     ingest.record_evidence(con, case_dir, ev_id, folder, meta, doc["evidence"]["content_md"], doc["evidence"]["text"], ["lookup.txt"], connector="workflow-business-exemption", inputs={"business": name})
     return ev_id
 
-def _task(con, eid, name, ev_id, revoked):
+
+LABELS = {"none": "not on either list", "listed": "listed as currently tax-exempt", "revoked": "exemption revoked", "reinstated": "exemption reinstated", "delisted": "no longer listed as tax-exempt"}
+
+def _task(con, eid, name, ev_id, title, next_step):
     n = con.execute("SELECT COUNT(*) FROM actions WHERE loaded_from='business-workflow'").fetchone()[0] + 1
     aid = store.new_id()
     con.execute("INSERT INTO actions(id,ref,kind,title,subject_entity_id,sent_date,status,status_text,status_basis,next_step,source_evidence,updated,loaded_from,ai_class,ai_class_basis) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (aid, f"BIZ-{n}", "follow_up", (f"Tax exemption revoked: {name}" if revoked else f"Review tax-exempt listing for {name}")[:300], eid, store.today(), "new", "Business workflow", "manual",
-                 "Accept or dismiss the proposed facts" + (" and the finding" if revoked else "") + "; check the match is the same organization", ev_id, store.today(), "business-workflow", "human", "manual"))
+                (aid, f"BIZ-{n}", "follow_up", title[:300], eid, store.today(), "new", "Business workflow", "manual", next_step[:500], ev_id, store.today(), "business-workflow", "human", "manual"))
     return aid
 
+def _state(n, c, prev, asked_ein):
+    if n:
+        return "reinstated" if n["irs_reinstatement_date"] else "revoked"
+    if c:
+        return "listed"
+    return "delisted" if prev == "listed" and asked_ein else ("none" if prev in (None, "none") else prev)
+
+def _event(eid, name, text, day):
+    return ("fact", {"entity": eid, "field": "irs_exemption_event", "value": text, "date": day, "entity_name": name}, f"Add to {name}: {text} ({day})")
+
 def run(con, case_dir, entity_id, actor="", manual=False, download=None, api=None):
-    """Check one Business. Returns {status, ev_id, action_id, proposed}. `download` replaces the IRS download and `api` the CharityAPI client (tests)."""
+    """Check one Business now. Returns {status, ev_id, action_id, proposed, changed}. `download` replaces the IRS download and `api` the CharityAPI client (tests)."""
     return _run_many(con, case_dir, [entity_id], actor, manual, download, api)[entity_id]
 
-def _run_many(con, case_dir, ids, actor="", manual=False, download=None, api=None):
+def _run_many(con, case_dir, ids, actor="", manual=False, download=None, api=None, names=True):
     _ensure(con)
     targets = []
     for eid in ids:
@@ -134,42 +154,73 @@ def _run_many(con, case_dir, ids, actor="", manual=False, download=None, api=Non
         ein, st = _info(con, eid)
         targets.append((eid, r[0], ein, st))
     rev, modified, note = revocations(case_dir, targets, download)
-    ch, ch_note = charity(case_dir, targets, api)
+    etag = _etag(case_dir)
+    asked = [t for t in targets if names or t[2]]                      # a name search for every business would spend the API's hourly allowance
+    ch, ch_note = charity(case_dir, asked, api)
     out = {}
     for eid, name, ein, st in targets:
-        lines, props, revoked = [], [], False
+        prev = con.execute("SELECT status, revoked, reinstated, checked FROM business_workflow WHERE entity_id=?", (eid,)).fetchone()
         n, by_ein = rev.get(eid, (None, False))
-        how = "matched by EIN" if by_ein else "matched by name"
+        c = ch.get(eid)
+        state = _state(n, c, prev[0] if prev else None, bool(ein) and not ch_note)
+        rv, ri = (n["irs_revocation_date"], n["irs_reinstatement_date"]) if n else ("", "")
+        same = prev is not None and prev[0] == state and (prev[1], prev[2]) == (rv, ri)
+        if same or (prev is None and state == "none"):
+            con.execute("INSERT OR REPLACE INTO business_workflow(entity_id,status,checked,ev_id,action_id,note,revoked,reinstated,etag) SELECT ?,?,?,COALESCE((SELECT ev_id FROM business_workflow WHERE entity_id=?),''),"
+                        "COALESCE((SELECT action_id FROM business_workflow WHERE entity_id=?),''),?,?,?,?", (eid, state, store.today(), eid, eid, ch_note[:300], rv, ri, etag))
+            out[eid] = {"status": state, "ev_id": "", "action_id": "", "proposed": 0, "changed": False}
+            continue
+        how = "matched by EIN" if by_ein or ein else "matched by name"
+        lines = []
         if n:
-            revoked = not n["irs_reinstatement_date"]
             lines.append(f"IRS Automatic Revocation of Exemption list ({how}): {n['name']} (EIN {n['ein'][:2]}-{n['ein'][2:]}) exemption revoked effective {n['irs_revocation_date']}, "
                          f"posted {n['irs_revocation_posted'] or 'date not given'}" + (f", reinstated {n['irs_reinstatement_date']}." if n["irs_reinstatement_date"] else ", not reinstated on the list."))
-        c = ch.get(eid)
         if c:
-            lines.append(f"CharityAPI.org ({'matched by EIN' if ein else 'matched by name'}): {c['name']} (EIN {c['ein'][:2]}-{c['ein'][2:]}) is listed as a current tax-exempt organization, "
-                         f"NTEE {c['ntee_code'] or 'none'}, ruling {c['irs_ruling_year'] or 'none'}.")
-        if not lines:
-            con.execute("INSERT OR REPLACE INTO business_workflow(entity_id,status,checked,note) VALUES (?,?,?,?)", (eid, "none", store.today(), ch_note[:300]))
-            out[eid] = {"status": "none", "ev_id": "", "action_id": "", "proposed": 0}
-            continue
+            lines.append(f"CharityAPI.org ({how}): {c['name']} (EIN {c['ein'][:2]}-{c['ein'][2:]}) is listed as a current tax-exempt organization, NTEE {c['ntee_code'] or 'none'}, ruling {c['irs_ruling_year'] or 'none'}.")
+        if state == "delisted":
+            lines.append(f"CharityAPI.org lookup by EIN {ein[:2]}-{ein[2:]} on {store.today()}: no longer listed as a current tax-exempt organization (it was listed when last checked on {prev[3]}). "
+                         "The IRS revocation list does not show an automatic revocation.")
+        before = LABELS.get(prev[0], "") if prev else "first check"
+        lines.append(f"Change since the last check: {before} -> {LABELS[state]}.")
         ev_id = _save_evidence(con, case_dir, name, lines + [f"Revocation list file: {note}."])
-        aid = _task(con, eid, name, ev_id, revoked)
-        src = n or c
-        wanted = [("ein", src["ein"], lines[0]), ("irs_subsection", src.get("subsection") or src.get("irs_subsection") or "", lines[0])]
+        titles = {"revoked": (f"Tax exemption revoked: {name}", "Accept or dismiss the proposed facts and the finding; check the match is the same organization"),
+                  "reinstated": (f"Tax exemption reinstated: {name}", "Accept or dismiss the proposed facts; an earlier revocation finding may now be resolved"),
+                  "listed": (f"Review tax-exempt listing for {name}", "Accept or dismiss the proposed facts; check the match is the same organization"),
+                  "delisted": (f"No longer listed as tax-exempt: {name}", "Find out why (revoked outside the automatic list, merged, terminated) and accept or dismiss the proposed note")}
+        aid = _task(con, eid, name, ev_id, *titles[state])
+        src = n or c or {"ein": ein}
+        props = []
+        wanted = [("ein", src.get("ein", ""), lines[0]), ("irs_subsection", src.get("subsection") or src.get("irs_subsection") or "", lines[0])]
         if n:
-            wanted += [("irs_revocation_date", n["irs_revocation_date"], lines[0]), ("irs_revocation_posted", n["irs_revocation_posted"], lines[0]),
-                       ("irs_reinstatement_date", n["irs_reinstatement_date"], lines[0])]
+            wanted += [("irs_revocation_date", rv, lines[0]), ("irs_revocation_posted", n["irs_revocation_posted"], lines[0]), ("irs_reinstatement_date", ri, lines[0])]
         if c:
-            wanted += [("ntee_code", c["ntee_code"], lines[-1]), ("irs_ruling_year", c["irs_ruling_year"], lines[-1])]
+            wanted += [("ntee_code", c["ntee_code"], lines[0]), ("irs_ruling_year", c["irs_ruling_year"], lines[0])]
         for field, value, q in wanted:
             if value and not con.execute("SELECT 1 FROM facts WHERE entity_id=? AND field=? AND value=?", (eid, field, value)).fetchone():
                 props.append(("fact", {"entity": eid, "field": field, "value": value, "date": "", "entity_name": name}, f"Add to {name}: {field} = {value}", q))
-        if revoked:
-            payload = {"entity": eid, "category": "tax-exempt-status", "entity_name": name,
-                       "issue": f"IRS automatically revoked this organization's tax exemption effective {n['irs_revocation_date']} (no return or notice filed three years in a row); no reinstatement on the list",
+        events = []
+        if c and re.fullmatch(r"\d{6}", c["irs_ruling_year"] or ""):
+            events.append((_event(eid, name, "recognized as tax-exempt (IRS ruling)", f"{c['irs_ruling_year'][:4]}-{c['irs_ruling_year'][4:]}-01"), lines[0]))
+        if n:
+            events.append((_event(eid, name, "exemption automatically revoked (no return or notice for three years)", rv), lines[0]))
+            if n["irs_revocation_posted"]:
+                events.append((_event(eid, name, "revocation posted to the IRS list", n["irs_revocation_posted"]), lines[0]))
+            if ri:
+                events.append((_event(eid, name, "exemption reinstated", ri), lines[0]))
+        if state == "delisted":
+            events.append((_event(eid, name, "no longer listed as a current tax-exempt organization", store.today()), lines[-2]))
+        for (kind, payload, summary), q in events:
+            if not con.execute("SELECT 1 FROM facts WHERE entity_id=? AND field='irs_exemption_event' AND value=? AND date=?", (eid, payload["value"], payload["date"])).fetchone():
+                props.append((kind, payload, summary, q))
+        if state in ("revoked", "reinstated"):
+            if state == "revoked":
+                issue = f"IRS automatically revoked this organization's tax exemption effective {rv} (no return or notice filed three years in a row); no reinstatement on the list"
+            else:
+                issue = f"IRS reinstated this organization's tax exemption effective {ri}, after an automatic revocation effective {rv}"
+            payload = {"entity": eid, "category": "tax-exempt-status", "entity_name": name, "issue": issue,
                        "detail": f"Posted to the IRS revocation list {n['irs_revocation_posted'] or 'date not given'}. The match was {how}; confirm it is the same organization. "
-                                 "Revoked organizations are not eligible to receive tax-deductible contributions unless reinstated."}
-            props.append(("finding", payload, f"Finding (tax-exempt-status) on {name}: exemption revoked {n['irs_revocation_date']}", lines[0]))
+                                 + ("Revoked organizations are not eligible to receive tax-deductible contributions unless reinstated." if state == "revoked" else "An earlier revocation finding on this organization may now be resolved.")}
+            props.append(("finding", payload, f"Finding (tax-exempt-status) on {name}: {'revoked ' + rv if state == 'revoked' else 'reinstated ' + ri}", lines[0]))
         got = 0
         for kind, payload, summary, quote in props:
             if enrich.twin(con, kind, payload) or con.execute("SELECT 1 FROM ai_enrichments WHERE action_id=? AND kind=? AND payload=?", (aid, kind, json.dumps(payload))).fetchone():
@@ -178,23 +229,65 @@ def _run_many(con, case_dir, ids, actor="", manual=False, download=None, api=Non
                         (store.new_id(), aid, kind, json.dumps(payload), summary[:300], "high" if (by_ein or ein) else "medium", ev_id, quote[:600], "proposed",
                          WHY if kind == "fact" else "findings are always approved by a person", store.today()))
             got += 1
-        triage.log(con, aid, f"Tax-exempt workflow {'run by ' + actor if manual and actor else 'ran'}: {got} change(s) proposed from {ev_id}", actor or "workflow")
-        con.execute("INSERT OR REPLACE INTO business_workflow(entity_id,status,checked,ev_id,action_id,note) VALUES (?,?,?,?,?,?)", (eid, "revoked" if revoked else "listed", store.today(), ev_id, aid, ""))
-        out[eid] = {"status": "revoked" if revoked else "listed", "ev_id": ev_id, "action_id": aid, "proposed": got}
+        triage.log(con, aid, f"Tax-exempt workflow {'run by ' + actor if manual and actor else 'ran'}: {LABELS[state]}; {got} change(s) proposed from {ev_id}", actor or "workflow")
+        con.execute("INSERT OR REPLACE INTO business_workflow(entity_id,status,checked,ev_id,action_id,note,revoked,reinstated,etag) VALUES (?,?,?,?,?,?,?,?,?)", (eid, state, store.today(), ev_id, aid, "", rv, ri, etag))
+        out[eid] = {"status": state, "ev_id": ev_id, "action_id": aid, "proposed": got, "changed": True}
     return out
 
+def _etag(case_dir):
+    try:
+        return json.loads((Path(case_dir) / "datastore" / "cache" / "us-irs-auto-revocation" / "revocation.json").read_text()).get("etag", "")
+    except (OSError, ValueError):
+        return ""
+
+def recheck(con, case_dir, download=None, api=None, force=False):
+    """Check every Business already checked again, when the IRS list has changed since they were (its ETag differs) and at most once a day. One pass over the list;
+    CharityAPI is asked only about businesses with an EIN. A task opens only for a change. Returns {"checked", "changed"} or {"skipped": why}."""
+    _ensure(con)
+    marker = Path(case_dir) / "datastore" / "cache" / "us-irs-auto-revocation" / "last-check.txt"
+    today = store.today()
+    if not force and marker.exists() and marker.read_text().strip() == today:
+        return {"skipped": "already looked at the IRS list today"}
+    ids = [r[0] for r in con.execute("SELECT entity_id FROM business_workflow")]
+    if not ids:
+        return {"skipped": "no business has been checked yet"}
+    m = _load("irs-auto-revocation")
+    try:
+        (download or m.download)(str(marker.parent))                  # a conditional request: a quick "not modified" unless the IRS published a newer list
+    except (SystemExit, OSError) as e:
+        return {"skipped": f"the IRS list could not be reached ({str(e)[:80]})"}
+    marker.parent.mkdir(parents=True, exist_ok=True); marker.write_text(today)
+    et = _etag(case_dir)
+    if not force and et and not con.execute("SELECT 1 FROM business_workflow WHERE etag!=? LIMIT 1", (et,)).fetchone():
+        return {"skipped": "the IRS list has not changed since every business was last checked"}
+    res = _run_many(con, case_dir, ids, download=download, api=api, names=False)
+    return {"checked": len(res), "changed": sum(1 for r in res.values() if r["changed"])}
+
+def state(con, entity_id):
+    """What the last check of a Business saw, for its page: {status, label, checked, revoked, reinstated, ev_id, action_id} or None."""
+    _ensure(con)
+    r = con.execute("SELECT status, checked, revoked, reinstated, ev_id, action_id FROM business_workflow WHERE entity_id=?", (entity_id,)).fetchone()
+    return None if r is None else {"status": r[0], "label": LABELS.get(r[0], r[0]), "checked": r[1], "revoked": r[2], "reinstated": r[3], "ev_id": r[4], "action_id": r[5]}
+
 def auto(con, case_dir, limit=AUTO_LIMIT, download=None, api=None):
-    """Check Businesses not yet checked (at most `limit` per call, so a big load never stalls a refresh). Quiet unless a list matches.
-    Returns {"ran", "matched", "waiting"} (plus "problem" when no list could be read: it is tried again at the next refresh)."""
+    """Check Businesses not yet checked (at most `limit` per call, so a big load never stalls a refresh), then look for changes in those already checked (recheck).
+    Quiet unless a list matches or something changed. Returns {"ran", "matched", "waiting", "recheck"} (plus "problem" when no list could be read: tried again at the next refresh)."""
     if download is None and ("unittest" in sys.modules or os.environ.get("PRT_OFFLINE")):
         return {"off": True}                                          # a test run (or an offline install) never reaches the IRS unless a test supplies its own download
     _ensure(con)
     todo = [r[0] for r in con.execute("SELECT id FROM entities WHERE type='Business' AND id NOT IN (SELECT entity_id FROM business_workflow) ORDER BY name")]
-    if not todo:
-        return {"ran": 0, "matched": 0, "waiting": 0}
-    batch = todo[:limit]
-    try:
-        res = _run_many(con, case_dir, batch, download=download, api=api)
-    except Exception as e:
-        return {"ran": 0, "matched": 0, "waiting": len(todo), "problem": str(e)[:200]}
-    return {"ran": len(res), "matched": sum(1 for r in res.values() if r["status"] != "none"), "waiting": len(todo) - len(batch)}
+    out = {"ran": 0, "matched": 0, "waiting": len(todo)}
+    if todo:
+        batch = todo[:limit]
+        try:
+            res = _run_many(con, case_dir, batch, download=download, api=api)
+            out.update(ran=len(res), matched=sum(1 for r in res.values() if r["status"] != "none"), waiting=len(todo) - len(batch))
+        except Exception as e:
+            out["problem"] = str(e)[:200]
+            return out
+    if not todo or len(todo) <= limit:
+        try:
+            out["recheck"] = recheck(con, case_dir, download, api)
+        except Exception as e:
+            out["recheck"] = {"problem": str(e)[:200]}
+    return out

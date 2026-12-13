@@ -296,6 +296,7 @@ async function detail(root, api, id, all = false) {
     e.type === "Social" ? ownersBlock(api, id, d.owners || [], () => detail(root, api, id)) : "",
     e.type === "Person" || e.type === "Business" ? accountsBlock(api, e, d.accounts || [], () => detail(root, api, id)) : "",
     e.type === "Address" ? addressFlowBlock(api, e) : "",
+    e.type === "Business" ? exemptBlock(api, e) : "",
     e.type === "Person" || e.type === "Business" || e.type === "Social" ? captureBlock(api, e) : "",
     e.type === "Person" || e.type === "Business" ? parcelsBlock(api, e) : "",
     boardBlock(d.board_activity || []),
@@ -498,6 +499,24 @@ function addressFlowBlock(api, e) {
 }
 
 // On a person, business or social account: capture a web page or profile as evidence (tied to this record), and the history of captures.
+// On a business: its tax-exempt life (listed, revoked, reinstated, no longer listed) as the last check saw it, and a button to check now. A new or changed state opens a Triage task.
+function exemptBlock(api, e) {
+  const out = h("div", { class: "small", role: "status" }), btn = h("button", { type: "button" }, "Check tax-exempt status now");
+  const draw = (st) => {
+    out.replaceChildren(st ? h("p", {}, h("span", { class: "badge " + (st.status === "revoked" || st.status === "delisted" ? "new" : st.status === "none" ? "" : "complete") }, st.label), ` last checked ${st.checked}`,
+      st.revoked ? `; revoked ${st.revoked}` : "", st.reinstated ? `; reinstated ${st.reinstated}` : "", st.ev_id ? [" ", h("a", { href: "#evidence/" + st.ev_id }, st.ev_id)] : "", st.action_id ? [" ", h("a", { href: "#triage/" + st.action_id }, "Triage task")] : "")
+      : h("p", {}, "Not checked yet. New businesses are checked automatically; the IRS list is looked at again whenever the IRS publishes a new one."));
+  };
+  api.get(`/api/entities/${e.id}/exempt`).then((d) => draw(d.state)).catch(() => {});
+  btn.addEventListener("click", async () => {
+    btn.disabled = true; out.textContent = "checking the IRS revocation list and CharityAPI…";
+    try { const d = await api.post(`/api/entities/${e.id}/exempt`, {}); draw(d.state); out.append(h("p", {}, d.changed ? `Something changed: ${d.proposed} change(s) are waiting in Triage.` : "No change since the last check.")); }
+    catch (err) { out.textContent = err.message || String(err); }
+    btn.disabled = false;
+  });
+  return h("div", { class: "fieldblock" }, h("h2", {}, "Tax-exempt status"), out, h("p", {}, btn), h("p", { class: "small" }, "Looks the business up in the IRS Automatic Revocation of Exemption list (by EIN if recorded, else by name) and CharityAPI.org. A name match is a lead, not proof it is the same organization."));
+}
+
 function captureBlock(api, e) {
   const box = h("div", { class: "fieldblock" }, h("h2", {}, "Web capture")), body = h("div", {}), list = h("div", {}), status = h("p", { class: "small", role: "status" });
   const draw = async () => {
