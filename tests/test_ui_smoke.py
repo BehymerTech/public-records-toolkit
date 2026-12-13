@@ -165,6 +165,12 @@ class Smoke(unittest.TestCase):
         self.assertEqual(set(got), {"Triage waiting on you", "AI results to review", "Failed runs", "New findings"})
         self.assertEqual(got["AI results to review"][1], "#triage/ai-review"); self.assertNotEqual(got["Triage waiting on you"][0], "")
 
+    def test_the_menu_is_grouped_and_labeled(self):
+        js = """return [...document.querySelectorAll('#nav > *')].map((x) => x.classList.contains('navgroup') ? x.dataset.group + ':' + [...x.querySelectorAll('a')].map((a) => a.getAttribute('href').slice(1)).join(',') : x.getAttribute('href').slice(1));"""
+        r = self.visit([["#dashboard", ["#nav .navgroup"], js]])["#dashboard"]
+        self.assertEqual(r["after"], ["dashboard", "Work:triage,search,workflows", "Case:evidence,entities,findings,documents", "Analyze:timeline,connections,boards,share", "help", "settings"])
+        self.assertEqual(r["errors"], [])
+
     def test_a_broken_page_is_caught(self):                                   # the test itself works: a thrown error is reported
         r = self.visit([["#dashboard", ["#no-such-thing"], "setTimeout(() => { throw new Error('boom'); }, 0); return 1;"]])["#dashboard"]
         self.assertEqual(r["missing"], ["#no-such-thing"]); self.assertTrue(any("boom" in e for e in r["errors"]))

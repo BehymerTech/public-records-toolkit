@@ -8,61 +8,78 @@
   "id": "triage",
   "title": "Triage",
   "module": "/pages/actions.js",
-  "description": "The work queue: records requests, outreach, drafts, follow-ups and AI suggestions to review; confirm statuses."
+  "description": "The work queue: records requests, outreach, drafts, follow-ups and AI suggestions to review; confirm statuses.",
+  "group": "Work"
  },
  {
   "id": "search",
   "title": "Search",
   "module": "/pages/search.js",
-  "description": "Full-text search across the evidence, with highlighted passages."
+  "description": "Full-text search across the evidence, with highlighted passages.",
+  "group": "Work"
  },
  {
   "id": "workflows",
   "title": "Workflows",
   "module": "/pages/workflows.js",
-  "description": "Collect: the dropbox, the workflows that file what you drop, and the connectors that fetch records (a sub-page)."
+  "description": "Collect: the dropbox, the workflows that file what you drop, and the connectors that fetch records (a sub-page).",
+  "group": "Work"
  },
  {
   "id": "evidence",
   "title": "Evidence",
   "module": "/pages/evidence.js",
-  "description": "Evidence items: search, read the text, open the originals, see what cites them."
- },
- {
-  "id": "documents",
-  "title": "Documents",
-  "module": "/pages/documents.js",
-  "description": "The case's own reports, profiles and visualizations."
+  "description": "Evidence items: search, read the text, open the originals, see what cites them.",
+  "group": "Case"
  },
  {
   "id": "entities",
   "title": "Entities",
   "module": "/pages/entities.js",
-  "description": "People, businesses and addresses (entities) with every fact and its source."
+  "description": "People, businesses and addresses (entities) with every fact and its source.",
+  "group": "Case"
  },
  {
   "id": "findings",
   "title": "Findings",
   "module": "/pages/findings.js",
-  "description": "Findings about people and organizations, and the claims the work rests on."
+  "description": "Findings about people and organizations, and the claims the work rests on.",
+  "group": "Case"
+ },
+ {
+  "id": "documents",
+  "title": "Documents",
+  "module": "/pages/documents.js",
+  "description": "The case's own reports, profiles and visualizations.",
+  "group": "Case"
  },
  {
   "id": "timeline",
   "title": "Timeline",
   "module": "/pages/timeline.js",
-  "description": "Pick people and dated facts and plot them on a timeline."
+  "description": "Pick people and dated facts and plot them on a timeline.",
+  "group": "Analyze"
  },
  {
   "id": "connections",
   "title": "Connections",
   "module": "/pages/connections.js",
-  "description": "A graph of how people, organizations and records connect."
+  "description": "A graph of how people, organizations and records connect.",
+  "group": "Analyze"
  },
  {
   "id": "boards",
   "title": "Boards",
   "module": "/pages/boards.js",
-  "description": "Governing bodies: who votes with whom (heat map, trends, member profiles, motions) and the board notes behind them."
+  "description": "Governing bodies: who votes with whom (heat map, trends, member profiles, motions) and the board notes behind them.",
+  "group": "Analyze"
+ },
+ {
+  "id": "share",
+  "title": "Share",
+  "module": "/pages/share.js",
+  "description": "Build a bundle of chosen people, facts and original documents to send yourself.",
+  "group": "Analyze"
  },
  {
   "id": "tables",
@@ -70,12 +87,6 @@
   "module": "/pages/tables.js",
   "description": "CSV files from the case loaded as searchable, sortable tables. Lives under Documents.",
   "nav": false
- },
- {
-  "id": "share",
-  "title": "Share",
-  "module": "/pages/share.js",
-  "description": "Build a bundle of chosen people, facts and original documents to send yourself."
  },
  {
   "id": "help",

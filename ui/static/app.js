@@ -277,7 +277,15 @@ async function main() {
     if (id0 === "board-notes") { location.replace("#boards/notes"); return; }                // Board notes now lives under Boards
     const id = id0 === "people" ? "entities" : id0;                                 // the page was called People; old links still work
     const page = pages.find((p) => p.id === id) || pages[0];
-    nav.replaceChildren(...pages.filter((p) => p.nav !== false).map((p) => h("a", { href: "#" + p.id, "aria-current": p.id === page.id ? "page" : false, title: p.title }, icon(p.icon || p.id, 16), h("span", { class: "navlabel" }, p.title))));
+    // the menu in labeled groups (pages.json "group"): Work, Case, Analyze; pages without a group stand on their own
+    const link = (p) => h("a", { href: "#" + p.id, "aria-current": p.id === page.id ? "page" : false, title: p.title }, icon(p.icon || p.id, 16), h("span", { class: "navlabel" }, p.title));
+    const items = [];
+    for (const p of pages.filter((x) => x.nav !== false)) {
+      const last = items[items.length - 1];
+      if (p.group && last && last.dataset?.group === p.group) last.append(link(p));
+      else items.push(p.group ? h("div", { class: "navgroup", role: "group", "aria-label": p.group, "data-group": p.group }, h("span", { class: "navgrouplabel", "aria-hidden": "true" }, p.group), link(p)) : link(p));
+    }
+    nav.replaceChildren(...items);
     root.replaceChildren(h("p", { class: "small" }, "Loading…"));
     try {
       const mod = await import(page.module);
