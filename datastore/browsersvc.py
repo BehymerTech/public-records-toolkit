@@ -153,6 +153,15 @@ def _meta(case, name, **kw):
         d = {}
     d.update(kw); p.write_text(json.dumps(d))
 
+def _listening(port):
+    """True when something accepts connections on this port on this machine (the sign-in browser takes a few seconds to start)."""
+    import socket
+    try:
+        with socket.create_connection(("127.0.0.1", int(port)), timeout=1):
+            return True
+    except OSError:
+        return False
+
 def login_container(case):
     """{running, started, minutes_left} for the sign-in session."""
     code, out = run_cmd(["docker", "inspect", "-f", "{{.State.Running}}|{{.State.StartedAt}}", CONTAINER], 10)
@@ -163,7 +172,7 @@ def login_container(case):
         age = (dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) - dt.datetime.strptime(started, "%Y-%m-%dT%H:%M:%S")).total_seconds() / 60
     except ValueError:
         age = 0
-    return {"running": True, "started": started, "minutes_left": max(0, int(settings(case)["profile_minutes"] - age))}
+    return {"running": True, "started": started, "minutes_left": max(0, int(settings(case)["profile_minutes"] - age)), "ready": _listening(settings(case)["port"]) and _listening(settings(case)["vnc_port"])}
 
 def login_start(case, name, url, uid=None, gid=None):
     """Open the sign-in browser for `name` at `url`. Returns the ports the page should show."""

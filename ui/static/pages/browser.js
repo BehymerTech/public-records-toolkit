@@ -10,11 +10,11 @@ export async function render(root, api) {
   const draw = async (force = true) => {
     let s;
     try { s = await api.get("/api/browser"); } catch (e) { say(e.message, false); return; }
-    const sig = JSON.stringify([s.docker, s.build.state, s.profiles, s.login.running, s.settings]);
+    const sig = JSON.stringify([s.docker, s.build.state, s.profiles, s.login.running, s.login.ready, s.settings]);
     if (!force && sig === last && box.firstChild) { const m = box.querySelector("[data-minutes]"); if (m) m.textContent = s.login.minutes_left; }
     else { last = sig; paint(s); }
     clearTimeout(timer);
-    if (s.build.state === "building" || s.login.running) timer = setTimeout(() => { if (box.isConnected) draw(false); }, 4000);
+    if (s.build.state === "building" || s.login.running) timer = setTimeout(() => { if (box.isConnected) draw(false); }, s.login.running && !s.login.ready ? 1500 : 4000);
   };
   const paint = (s) => {
     box.replaceChildren(setupCard(s), s.login.running ? loginSession(s) : "", loginsCard(s), settingsCard(s));
@@ -67,6 +67,7 @@ export async function render(root, api) {
       full.hidden = true;
       return card;
     }
+    if (!s.login.ready) { card.append(h("p", { class: "notice", role: "status" }, "Starting the sign-in browser… this takes a few seconds.")); full.hidden = true; return card; }     // the window is added once the browser answers (an early load stays blank)
     const frame = h("iframe", { src: `http://${host}:${set.port}/vnc/?host=${host}&port=${set.vnc_port}&password=vncpassw0rd!&autoconnect=true&resize=scale`, allow: "fullscreen; clipboard-read; clipboard-write", allowfullscreen: "", title: "Sign-in browser", class: "signin-frame" });
     const holder = h("div", { class: "signin-holder" }, frame);
     full.addEventListener("click", () => { const el = holder; (el.requestFullscreen || el.webkitRequestFullscreen).call(el); });
