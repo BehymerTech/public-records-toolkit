@@ -88,8 +88,9 @@ def queue_capture(con, url, why, entity_id=None):
     while con.execute("SELECT 1 FROM actions WHERE ref=?", (f"CAP-{n}",)).fetchone():
         n += 1
     last = last_capture(con, url)
-    step = (f"Run the social-capture skill for {url}: check that the browser is signed in, record the page with ArchiveWeb.page (.wacz), harvest followers, friends, "
-            f"posts and tags" + (f" back to {last['date']}, the last capture" if last else " (a first capture: everything visible)") + f", then file it with tools/social_capture.py ingest. Why: {why}")
+    step = (f"Read the browser service's capture of {url} (the evidence this task names) for followers, friends, tagged people and family statements"
+            + (f", what changed since {last['date']}, the last capture" if last else " (a first capture: everything visible)")
+            + f", and propose links (social-capture skill). No capture yet: sign in to the site on Workflows > Browser capture, then capture the page again. Why: {why}")
     aid = aiqueue.add_task(con, f"Capture a page that needs a login ({platform(url) or host(url)}): {url}", step, subject_entity_id=entity_id or None, ref=f"CAP-{n}")
     con.commit()
     return {"ref": f"CAP-{n}", "new": bool(aid), "action_id": aid}
