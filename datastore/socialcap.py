@@ -89,9 +89,11 @@ def queue_capture(con, url, why, entity_id=None):
 def plan(con, case_dir, url):
     """What the capture step needs to know: the platform, the last capture and where to stop scrolling, the staging folder and the login signs to look for."""
     last = last_capture(con, url)
+    seen = con.execute("SELECT 1 FROM social_items WHERE page_key=? AND kind='post' LIMIT 1", (key(url),)).fetchone()
     stage = Path(case_dir) / "investigation" / "evidence" / "social-staging" / slug(url)
     return {"url": url, "platform": platform(url) or host(url), "last_capture": last, "mode": "incremental" if last else "full",
-            "stop_when_posts_older_than": last["date"] if last else "", "followers": "list every visible follower, following and friend, always (they are compared with the previous capture)",
+            "stop_when_posts_older_than": last["date"] if (last and seen) else "",       # no posts harvested yet: the first harvest takes them all
+            "capture_is_done_by": "the toolkit's browser service (Workflows > Browser capture), not the AI pass: do not look for a browser tool or the skill; read the evidence named on the task", "followers": "list every visible follower, following and friend, always (they are compared with the previous capture)",
             "staging_folder": str(stage), "harvest_file": str(stage / "harvest.json"), "skill": "social-capture",
             "ingest": f"python3 tools/social_capture.py ingest <case> --url '{url}' --harvest {stage / 'harvest.json'} --wacz <the .wacz the extension saved> [--entity <id>] [--task <CAP ref>]"}
 
