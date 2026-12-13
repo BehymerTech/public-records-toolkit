@@ -85,6 +85,22 @@ class Smoke(unittest.TestCase):
         self.assertEqual(self.q("SELECT status, review_state FROM actions WHERE id=?", self.task)[0], ("complete", "accepted"))
         self.assertTrue(self.q("SELECT 1 FROM comments WHERE target_id=? AND body='checked by smoke test'", self.task))
 
+    def test_refs_link_to_their_item_and_the_prefixes_are_explained(self):
+        js = """const a = [...document.querySelectorAll('tbody td a')].find((x) => /^DOC-/.test(x.textContent));
+                return {href: a && a.getAttribute('href'), title: a && a.title, legend: document.querySelector('.reflegend').textContent};"""
+        r = self.visit([["#triage/all", [".reflegend"], js]])["#triage/all"]
+        self.assertEqual(r["errors"], []); self.assertEqual(r["after"]["href"], f"#triage/{self.task}")
+        self.assertIn("evidence item", r["after"]["title"]); self.assertIn("BIZ-", r["after"]["legend"])
+
+    def test_a_link_to_one_finding_or_claim_shows_just_that_one(self):
+        con = store.connect(self.case / "datastore" / "case.db")
+        fid, = con.execute("SELECT id FROM findings ORDER BY rowid LIMIT 1").fetchone()
+        n = con.execute("SELECT COUNT(*) FROM findings").fetchone()[0]; con.close()
+        rows = "return document.querySelectorAll('tbody tr').length;"
+        r = self.visit([[f"#findings/{fid}", [".notice a"], rows], ["#findings", ["table"], rows]])
+        self.assertEqual(r[f"#findings/{fid}"]["after"], 1); self.assertGreater(n, 1)
+        self.assertEqual(r[f"#findings/{fid}"]["errors"], [])
+
     def test_a_broken_page_is_caught(self):                                   # the test itself works: a thrown error is reported
         r = self.visit([["#dashboard", ["#no-such-thing"], "setTimeout(() => { throw new Error('boom'); }, 0); return 1;"]])["#dashboard"]
         self.assertEqual(r["missing"], ["#no-such-thing"]); self.assertTrue(any("boom" in e for e in r["errors"]))

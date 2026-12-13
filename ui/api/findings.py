@@ -24,6 +24,8 @@ def register(routes, ctx):
             asked_cleared = q.get("category") in ("cleared", "not-needed") or q.get("status") == "cleared"
             if q.get("hide_cleared") == "1" and not asked_cleared:         # asking for the cleared category itself always shows it
                 where.append(f"NOT {CLEARED}")
+            if q.get("id"):                                              # one finding, for a link to it from another page
+                where.append("f.id=?"); args.append(q["id"])
             if q.get("q"):
                 where.append("(e.name LIKE ? ESCAPE '\\' OR f.issue LIKE ? ESCAPE '\\' OR f.detail LIKE ? ESCAPE '\\' OR f.role LIKE ? ESCAPE '\\')")
                 args += [_db.like(q["q"])] * 4
@@ -91,6 +93,8 @@ def register(routes, ctx):
             for k, col, ok in (("status", "c.status", CLAIM_STATUS), ("confidence", "c.confidence", CONFIDENCE)):
                 if q.get(k) in ok:
                     where.append(f"{col}=?"); args.append(q[k])
+            if q.get("ref"):                                             # one claim, for a link to it from another page
+                where.append("c.ref=?"); args.append(q["ref"])
             if q.get("q"):
                 where.append("(c.claim LIKE ? ESCAPE '\\' OR c.basis LIKE ? ESCAPE '\\' OR c.ref LIKE ? ESCAPE '\\')")
                 args += [_db.like(q["q"])] * 3

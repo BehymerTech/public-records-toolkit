@@ -11,6 +11,14 @@ const OWNERS = { "": "Anyone", you: "Investigator (you)", ai: "AI pass", agency:
 const AI_FILTERS = { "": "Any", review: "AI result needs my review", queued: "Queued for the AI pass", ai: "AI tasks", human: "Human tasks", reviewed: "Reviewed AI results" };
 const KINDS = { records_request: "Records request", outreach: "Outreach", draft: "Draft", follow_up: "Follow-up" };
 
+// What the reference prefixes the toolkit makes mean (other refs come from your own tracker files, such as a records-request list).
+export const REF_HELP = {
+  DOC: "review a newly filed evidence item (AI pass)", CAP: "capture a page that needs a login (browser service, then AI pass)",
+  ADDR: "address workflow: county owner records to accept", BIZ: "tax-exempt status change for a business (IRS lists)",
+  ID: "confirm whether two records are the same person (AI pass)", CLM: "re-check a claim whose evidence changed (AI pass)",
+};
+export const refHelp = (ref) => REF_HELP[String(ref || "").split("-")[0]] || "";
+
 export async function render(root, api, arg = "") {
   if (/^[0-9a-f-]{36}$/.test(arg)) return detail(root, api, arg);
   const byRef = arg.startsWith("ref:") ? decodeURIComponent(arg.slice(4)) : "";      // #triage/ref:DOC-EV-0001: that task in the list, with its AI result and proposed changes
@@ -88,6 +96,8 @@ export async function render(root, api, arg = "") {
       h("div", {}, h("label", { for: "f-ai" }, "AI pass"), ai),
       h("div", {}, h("label", { for: "f-q" }, "Search"), search),
       h("label", { class: "check", for: "f-attn" }, attn, "only what needs attention")),
+    h("details", { class: "small reflegend" }, h("summary", {}, "What the reference prefixes mean"),
+      h("ul", {}, Object.entries(REF_HELP).map(([k, v]) => h("li", {}, h("code", {}, k + "-"), " " + v)), h("li", {}, "Anything else: a reference from your own tracker files (records requests, follow-up lists)."))),
     h("div", { class: "bulkbar" }, h("label", { class: "check" }, pickAll, "all"), bulkSel, bulkGo, bulkMsg),
     h("div", { class: "tablewrap" }, h("table", {},
       sortHead([{ label: "Ref", key: "ref" }, { label: "Kind", key: "kind" }, { label: "Title", key: "title" }, { label: "To", key: "to" }, { label: "Sent", key: "sent" }, { label: "Due", key: "due" }, { label: "Evidence", key: "evidence" }, { label: "Status", key: "status" }], f, () => load()), body)));
@@ -110,7 +120,7 @@ export async function render(root, api, arg = "") {
       } catch (e) { note.textContent = "could not save: " + e.message; }
     });
     return h("tr", {},
-      h("td", {}, pick(a), a.ref), h("td", {}, KINDS[a.kind] || a.kind),
+      h("td", {}, pick(a), h("a", { href: "#triage/" + a.id, title: refHelp(a.ref) || "open this task" }, a.ref)), h("td", {}, KINDS[a.kind] || a.kind),
       h("td", { class: "cell-title" }, h("a", { href: "#triage/" + a.id }, a.title), ownerLine(a), a.status_text ? h("div", { class: "small" }, a.status_text) : "", a.next_step ? h("div", { class: "small" }, "Next: " + a.next_step) : "", inlineComments(a, aiBlock(a))),
       h("td", {}, a.to_name || ""), h("td", {}, a.sent_date || "", a.age_days != null ? h("div", { class: "small" }, a.age_days + " days") : ""),
       h("td", {}, a.due_date || ""),

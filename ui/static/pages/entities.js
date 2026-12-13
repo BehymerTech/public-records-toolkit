@@ -640,9 +640,9 @@ function connectionsBlock(rows, id) {
 function findingsBlock(findings, claims) {
   if (!findings.length && !claims.length) return "";
   const box = h("div", { class: "fieldblock" }, h("h2", {}, `Findings and claims (${findings.length + claims.length})`));
-  if (findings.length) box.append(h("ul", { class: "runs" }, findings.map((f) => h("li", {}, h("span", { class: "badge pending" }, f.category || "finding"), " ", f.status ? h("span", { class: "badge new" }, f.status) : "", " ", h("strong", {}, f.issue), f.role ? ` (${f.role})` : "",
+  if (findings.length) box.append(h("ul", { class: "runs" }, findings.map((f) => h("li", {}, h("span", { class: "badge pending" }, f.category || "finding"), " ", f.status ? h("span", { class: "badge new" }, f.status) : "", " ", f.id ? h("a", { href: "#findings/" + f.id }, h("strong", {}, f.issue)) : h("strong", {}, f.issue), f.role ? ` (${f.role})` : "",
     f.detail ? h("div", { class: "small" }, f.detail) : "", f.notified ? h("div", { class: "small" }, "Told: " + f.notified) : "", h("div", { class: "small" }, evLinks(f.source_evidence))))));
-  if (claims.length) box.append(h("ul", { class: "runs" }, claims.map((c) => h("li", {}, h("a", { href: "#findings" }, c.ref), ` ${c.claim} `, h("span", { class: "badge " + (c.status === "supported" ? "complete" : "new") }, `${c.status}, ${c.confidence}`), h("div", { class: "small" }, evLinks(c.source_evidence))))));
+  if (claims.length) box.append(h("ul", { class: "runs" }, claims.map((c) => h("li", {}, h("a", { href: "#findings/claims/" + encodeURIComponent(c.ref) }, c.ref), ` ${c.claim} `, h("span", { class: "badge " + (c.status === "supported" ? "complete" : "new") }, `${c.status}, ${c.confidence}`), h("div", { class: "small" }, evLinks(c.source_evidence))))));
   return box;
 }
 

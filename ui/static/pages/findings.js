@@ -32,14 +32,16 @@ function findingPicker(api, initial = [], onChange = () => {}) {
 }
 
 export async function render(root, api, arg = "") {
-  const tab = arg === "claims" ? "claims" : "findings";
+  const tab = arg.startsWith("claims") ? "claims" : "findings";
+  const one = arg.startsWith("claims/") ? decodeURIComponent(arg.slice(7)) : /^[0-9a-f-]{36}$/.test(arg) ? arg : "";   // #findings/<id> or #findings/claims/<ref>: just that one
   root.append(h("h2", {}, "Findings and claims"),
     h("p", { class: "small" }, h("a", { href: "#findings", "aria-current": tab === "findings" ? "page" : false }, "Findings"), " · ", h("a", { href: "#findings/claims", "aria-current": tab === "claims" ? "page" : false }, "Claims")));
-  return tab === "claims" ? claims(root, api) : findings(root, api);
+  if (one) root.append(h("p", { class: "notice" }, `Showing one ${tab === "claims" ? "claim" : "finding"}. `, h("a", { href: tab === "claims" ? "#findings/claims" : "#findings" }, "Show all")));
+  return tab === "claims" ? claims(root, api, one) : findings(root, api, one);
 }
 
-async function findings(root, api) {
-  const f = { q: "", category: "", status: "", hide_cleared: localStorage.getItem("prt-hide-cleared") === "0" ? "" : "1", offset: 0, sort: "", dir: "" };
+async function findings(root, api, one = "") {
+  const f = { q: "", category: "", status: "", hide_cleared: one ? "" : (localStorage.getItem("prt-hide-cleared") === "0" ? "" : "1"), offset: 0, sort: "", dir: "", id: one };
   const summary = h("p", { class: "small", role: "status" }), body = h("tbody"), pg = h("div", { class: "pager" });
   const picked = new Set();                                     // finding ids ticked for a group change; kept while you page and filter
   let statuses = [], shown = [];
@@ -96,7 +98,7 @@ async function findings(root, api) {
       const hist = h("details", {}, h("summary", {}, "status history"), h("ul", { class: "runs" }));
       hist.addEventListener("toggle", async () => { if (!hist.open) return; const d2 = await api.get(`/api/findings/${r.id}/history`); hist.lastChild.replaceChildren(...(d2.rows.length ? d2.rows.map((x) => h("li", {}, `${x.changed_at.replace("T", " ")}: ${x.old_status || "(none)"} \u2192 ${x.new_status}`)) : [h("li", { class: "small" }, "No changes made here yet.")])); });
       return h("tr", {}, h("td", {}, box), h("td", {}, r.entity_id ? h("a", { href: "#entities/" + r.entity_id }, r.name) : ""), h("td", {}, h("span", { class: "badge pending" }, r.category || "")), h("td", {}, st1, note, hist),
-        h("td", { class: "cell-title" }, r.role), h("td", { class: "cell-title" }, r.issue, r.claims.length ? h("div", { class: "small" }, h("a", { href: "#findings/claims" }, "Claims resting on this: " + r.claims.join(", "))) : "", more), h("td", {}, evLinks(r.source_evidence)), h("td", { class: "small" }, r.updated || ""));
+        h("td", { class: "cell-title" }, r.role), h("td", { class: "cell-title" }, r.issue, r.claims.length ? h("div", { class: "small" }, "Claims resting on this: ", r.claims.map((c, i) => [i ? ", " : "", h("a", { href: "#findings/claims/" + encodeURIComponent(c) }, c)])) : "", more), h("td", {}, evLinks(r.source_evidence)), h("td", { class: "small" }, r.updated || ""));
     }) : [h("tr", {}, h("td", { colspan: 8, class: "empty" }, "No findings match."))]));
     paintBulk();
     pager(pg, f, d.total, PAGE, load);
@@ -104,8 +106,8 @@ async function findings(root, api) {
   await load();
 }
 
-async function claims(root, api) {
-  const f = { q: "", status: "", confidence: "", offset: 0, sort: "", dir: "" };
+async function claims(root, api, one = "") {
+  const f = { q: "", status: "", confidence: "", offset: 0, sort: "", dir: "", ref: one };
   const summary = h("p", { class: "small", role: "status" }), body = h("tbody"), pg = h("div", { class: "pager" });
   const opt = (list, any = true) => [any ? h("option", { value: "" }, "Any") : "", ...list.map((v) => h("option", { value: v }, v))];
   const st = h("select", { id: "c-st" }, opt(STATUS)), cf = h("select", { id: "c-cf" }, opt(CONF));
