@@ -113,6 +113,11 @@ class Smoke(unittest.TestCase):
             with self.subTest(page=page):
                 self.assertEqual(x["after"], [], "one-word headings broken over lines")
 
+    def test_the_full_screen_button_does_not_look_switched_off(self):
+        js = "const b = document.getElementById('c-full'); const cs = getComputedStyle(b); return [cs.textDecorationLine, cs.opacity, b.disabled];"
+        r = self.visit([["#connections", ["#c-full"], js]])["#connections"]
+        self.assertEqual(r["errors"], []); self.assertEqual(r["after"], ["none", "1", False])
+
     def test_a_broken_page_is_caught(self):                                   # the test itself works: a thrown error is reported
         r = self.visit([["#dashboard", ["#no-such-thing"], "setTimeout(() => { throw new Error('boom'); }, 0); return 1;"]])["#dashboard"]
         self.assertEqual(r["missing"], ["#no-such-thing"]); self.assertTrue(any("boom" in e for e in r["errors"]))

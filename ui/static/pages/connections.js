@@ -80,9 +80,9 @@ export async function render(root, api, arg = "") {
   const minConnRange = h("input", { id: "c-minconn", type: "range", min: 0, max: 20, step: 1, value: 2 });
   const minConnLabel = h("span", { class: "small" }, "2");
   const cwrap = h("div", { class: "cwrap" }, stage, side);
-  const fsBtn = h("button", { type: "button", class: "chip", id: "c-full", "aria-pressed": "false" }, "Full screen");
+  const fsBtn = h("button", { type: "button", class: "chip action", id: "c-full" }, "Full screen");   // an action, not an on/off filter chip (those are struck through when off)
   fsBtn.addEventListener("click", () => { if (document.fullscreenElement) document.exitFullscreen(); else cwrap.requestFullscreen?.().catch(() => {}); });
-  const onFs = () => { const on = document.fullscreenElement === cwrap; fsBtn.textContent = on ? "Exit full screen" : "Full screen"; fsBtn.setAttribute("aria-pressed", String(on)); fitView(); };
+  const onFs = () => { const on = document.fullscreenElement === cwrap; fsBtn.textContent = on ? "Exit full screen" : "Full screen";  fitView(); };
   document.addEventListener("fullscreenchange", onFs);
   const hiddenNote = h("span", { class: "small", role: "status" });
   let timer;
