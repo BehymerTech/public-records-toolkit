@@ -29,7 +29,12 @@ def build(raw, modified, url, state, terms):
     text = raw.decode("utf-8", "replace")
     rows = list(csv.DictReader(io.StringIO(text)))
     want = [t.strip().upper() for t in terms if t.strip()]
-    hits = [r for r in rows if any(t in " ".join((r.get("NAME", ""), r.get("ICO", ""), r.get("SORT_NAME", ""))).upper() for t in want)]
+    squash = lambda x: re.sub(r"[^A-Z0-9]", "", x.upper())          # "Harbor Note Club" also finds HARBORNOTE CLUB and HARBOR-NOTE CLUB
+    wantq = [squash(t) for t in want if len(squash(t)) >= 6]
+    def hit(r):
+        text = " ".join((r.get("NAME", ""), r.get("ICO", ""), r.get("SORT_NAME", "")))
+        return any(t in text.upper() for t in want) or any(t in squash(text) for t in wantq)
+    hits = [r for r in rows if hit(r)]
     out = io.StringIO()
     w = csv.DictWriter(out, fieldnames=list(rows[0].keys()) if rows else [])
     w.writeheader(); w.writerows(hits)
