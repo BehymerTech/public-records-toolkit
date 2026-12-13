@@ -148,6 +148,15 @@ class Smoke(unittest.TestCase):
         r = self.visit([["#timeline", [".quickpicks button"], js]])["#timeline"]
         self.assertEqual((r["errors"], r["missing"]), ([], [])); self.assertRegex(r["after"]["n"], r"\(\d+\)$"); self.assertRegex(r["after"]["hash"], r"^#timeline/[0-9a-f-]{36}$")
 
+    def test_triage_rows_are_compact_one_waiting_badge_and_dates_under_the_title(self):
+        js = """const heads = [...document.querySelectorAll('table thead th')].map((t) => t.textContent.trim().toLowerCase());
+                const rows = [...document.querySelectorAll('tbody tr:not(.commentrow)')].filter((r) => r.cells.length > 1);
+                const most = Math.max(...rows.map((r) => [...r.querySelectorAll('.badge')].filter((b) => !b.closest('.aiblock, .inlinecomments, details')).length));
+                return {heads, most, waiting: rows.filter((r) => r.querySelector('.badge.waiting')).length, rows: rows.length, when: document.querySelectorAll('.rowwhen').length};"""
+        r = self.visit([["#triage/all", ["table"], js]])["#triage/all"]["after"]
+        self.assertEqual(r["heads"], ["ref", "kind", "title", "evidence", "status"])
+        self.assertLessEqual(r["most"], 2); self.assertEqual(r["waiting"], r["rows"]); self.assertGreater(r["when"], 0)
+
     def test_a_broken_page_is_caught(self):                                   # the test itself works: a thrown error is reported
         r = self.visit([["#dashboard", ["#no-such-thing"], "setTimeout(() => { throw new Error('boom'); }, 0); return 1;"]])["#dashboard"]
         self.assertEqual(r["missing"], ["#no-such-thing"]); self.assertTrue(any("boom" in e for e in r["errors"]))

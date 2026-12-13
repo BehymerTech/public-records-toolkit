@@ -100,7 +100,7 @@ export async function render(root, api, arg = "") {
       h("ul", {}, Object.entries(REF_HELP).map(([k, v]) => h("li", {}, h("code", {}, k + "-"), " " + v)), h("li", {}, "Anything else: a reference from your own tracker files (records requests, follow-up lists)."))),
     h("div", { class: "bulkbar" }, h("label", { class: "check" }, pickAll, "all"), bulkSel, bulkGo, bulkMsg),
     h("div", { class: "tablewrap" }, h("table", {},
-      sortHead([{ label: "Ref", key: "ref" }, { label: "Kind", key: "kind" }, { label: "Title", key: "title" }, { label: "To", key: "to" }, { label: "Sent", key: "sent" }, { label: "Due", key: "due" }, { label: "Evidence", key: "evidence" }, { label: "Status", key: "status" }], f, () => load()), body)));
+      sortHead([{ label: "Ref", key: "ref" }, { label: "Kind", key: "kind" }, { label: "Title", key: "title" }, { label: "Evidence", key: "evidence" }, { label: "Status", key: "status" }], f, () => load()), body)));
 
   function pick(a) {
     const c = h("input", { type: "checkbox", class: "pick", "aria-label": "Tick " + a.ref, checked: picked.has(a.id) });
@@ -121,18 +121,22 @@ export async function render(root, api, arg = "") {
     });
     return h("tr", {},
       h("td", {}, pick(a), h("a", { href: "#triage/" + a.id, title: refHelp(a.ref) || "open this task" }, a.ref)), h("td", {}, KINDS[a.kind] || a.kind),
-      h("td", { class: "cell-title" }, h("a", { href: "#triage/" + a.id }, a.title), ownerLine(a), a.status_text ? h("div", { class: "small" }, a.status_text) : "", a.next_step ? h("div", { class: "small" }, "Next: " + a.next_step) : "", inlineComments(a, aiBlock(a))),
-      h("td", {}, a.to_name || ""), h("td", {}, a.sent_date || "", a.age_days != null ? h("div", { class: "small" }, a.age_days + " days") : ""),
-      h("td", {}, a.due_date || ""),
+      h("td", { class: "cell-title" }, h("a", { href: "#triage/" + a.id }, a.title), ownerLine(a), when(a), a.status_text ? h("div", { class: "small" }, a.status_text) : "", a.next_step ? h("div", { class: "small" }, "Next: " + a.next_step) : "", inlineComments(a, aiBlock(a))),
       h("td", {}, evLinks(a.source_evidence)),
-      h("td", {}, h("span", { class: "badge " + a.status }, SLABEL(a.status)), " ", sel, note,
-        h("div", { class: "small" }, "Phase: " + a.phase), a.attention.map((r) => h("div", { class: "warnflag small" }, r))));
+      h("td", {}, sel, note, h("div", { class: "small" }, "Phase: " + a.phase), a.attention.length ? h("div", { class: "warnflag small" }, a.attention.join("; ")) : ""));
+  }
+  // To, sent and due, one quiet line under the title (they were three narrow columns)
+  function when(a) {
+    const bits = [a.to_name ? "To " + a.to_name : "", a.sent_date ? `sent ${a.sent_date}${a.age_days != null ? ` (${a.age_days} days ago)` : ""}` : "", a.due_date ? "due " + a.due_date : ""].filter(Boolean);
+    return bits.length ? h("div", { class: "small rowwhen" }, bits.join(" · ")) : "";
   }
 
   // Whose turn it is, and the button that passes the task on: to the AI pass (with every comment so far) or back to the investigator.
   function ownerLine(a) {
     const who = { you: "Investigator", ai: "AI pass", agency: "Agency", done: "Done" }[a.owner] || a.owner;
-    const line = h("div", { class: "small" }, h("span", { class: "badge urg-" + a.urgency, title: a.urgency_why || "" }, a.urgency), " ", h("span", { class: "badge " + (a.owner === "you" ? "new" : a.owner === "done" ? "complete" : "pending"), title: a.owner_why }, "Next: " + who + (a.owner === "you" && a.assignee ? " (" + a.assignee + ")" : "")), " " + a.owner_why + (a.assignee && a.owner !== "you" ? " · assigned to " + a.assignee : ""));
+    const urgent = ["critical", "high"].includes(a.urgency) && a.owner !== "done";
+    const line = h("div", { class: "small" }, h("span", { class: "badge waiting " + (urgent ? "urg-" + a.urgency : a.owner === "you" ? "new" : a.owner === "done" ? "complete" : "pending"), title: `Urgency ${a.urgency}${a.urgency_why ? ": " + a.urgency_why : ""}. ${a.owner_why}` },
+      (a.owner === "done" ? "Done" : "Waiting on " + (a.owner === "you" ? (a.assignee || "you") : who.toLowerCase().replace("ai pass", "the AI pass").replace("agency", "the agency"))) + (urgent ? " · " + a.urgency : "")), " " + a.owner_why + (a.assignee && a.owner !== "you" ? " · assigned to " + a.assignee : ""));
     const pass = async (to) => { try { await api.put(`/api/actions/${a.id}/hand-off`, { to }); load(); } catch (e) { line.textContent = "could not pass it on: " + e.message; } };
     if (a.owner === "you" || a.owner === "agency") {
       const b = h("button", { class: "link", type: "button", title: "Queue this for the AI pass again; it will read your comments and its earlier write-up" }, "send to the AI pass");
@@ -233,7 +237,7 @@ export async function render(root, api, arg = "") {
     b.addEventListener("click", () => {
       const tr = b.closest("tr"), next = tr.nextElementSibling;
       if (next && next.classList.contains("commentrow")) { next.remove(); b.setAttribute("aria-expanded", "false"); return; }
-      const row = h("tr", { class: "commentrow" }, h("td", { colspan: 8 }, commentsPanel(api, "action", a.id)));
+      const row = h("tr", { class: "commentrow" }, h("td", { colspan: 5 }, commentsPanel(api, "action", a.id)));
       tr.after(row); b.setAttribute("aria-expanded", "true");
     });
     return b;
@@ -244,13 +248,13 @@ export async function render(root, api, arg = "") {
     const mine = ++loadSeq;                                                         // answers can arrive out of order: only the newest request may draw
     const d = await api.get("/api/actions" + qs(f));
     if (mine !== loadSeq) return;
-    if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 8, class: "empty" }, "No datastore in this case yet. Build one with: python3 -m datastore.ingest <case folder>"))); summary.textContent = ""; return; }
+    if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 5, class: "empty" }, "No datastore in this case yet. Build one with: python3 -m datastore.ingest <case folder>"))); summary.textContent = ""; return; }
     const c = d.counts;
     summary.textContent = `${STATUSES.map((s) => `${c[s] || 0} ${SLABEL(s)}`).join(" · ")} (all actions) · ${d.attention_count} need attention · AI pass: ${d.ai.queued} queued, ${d.ai.to_review} to review. Showing ${d.rows.length}.`;
     tiles.replaceChildren(tile("mine to do", d.tiles.mine, { owner: "you", assignee: "me" }), tile("AI results to review", d.tiles.review, { ai: "review" }, d.tiles.review ? "hot" : ""),
       tile("with the AI pass", d.owners.ai, { owner: "ai" }), tile("with an agency", d.owners.agency, { owner: "agency" }), tile("critical", d.tiles.critical, { urgency: "critical" }, d.tiles.critical ? "hot" : ""), tile("high", d.tiles.high, { urgency: "high" }));
     shownRows = 0;
-    if (redraw) body.replaceChildren(...(d.rows.length ? d.rows.map(row) : [h("tr", {}, h("td", { colspan: 8, class: "empty" }, "No actions match these filters."))]));
+    if (redraw) body.replaceChildren(...(d.rows.length ? d.rows.map(row) : [h("tr", {}, h("td", { colspan: 5, class: "empty" }, "No actions match these filters."))]));
   }
   await loadSaved();
   await load();
