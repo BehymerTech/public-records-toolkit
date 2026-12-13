@@ -21,6 +21,12 @@ class Smoke(unittest.TestCase):
         actions.import_tracker(con, cls.case / "tracker.md", "tracker.md")
         cls.person = con.execute("SELECT id FROM entities WHERE type='Person' ORDER BY name LIMIT 1").fetchone()[0]
         cls.biz = store.named(con, "Business", "Example Club Inc")
+        from datastore import bizflow                                         # an IRS list row naming the business without being it, waiting to be placed
+        bizflow._ensure(con)
+        row = {"ein": "521538575", "name": "SAMPLE HONOR SOCIETY", "sort_name": "EXAMPLE CLUB", "subsection": "03", "address": "1 A ST, RIVERTON, OH 45402",
+               "irs_revocation_date": "2011-11-15", "irs_revocation_posted": "2012-07-09", "irs_reinstatement_date": ""}
+        bizflow._candidates(con, cls.case, cls.biz, "Example Club Inc", [(row, bizflow.SECONDARY)], "", "test")
+        cls.biztask = con.execute("SELECT id FROM actions WHERE loaded_from='business-workflow'").fetchone()[0]
         for d in ("2024-03-01", "2025-06-15"):                               # dated facts, for the timeline
             store.add_fact(con, cls.person, "employment", "Riverton Water Board", date=d)
         from datastore import aiqueue, enrich                                 # one AI result waiting for review, with two verified changes
@@ -198,6 +204,19 @@ class Smoke(unittest.TestCase):
         self.assertEqual(a["tiles"]["mine to do"], 0)                                     # nothing is assigned in the sample (no sign-in)
         self.assertGreater(a["tiles"]["triage queue"], 0); self.assertEqual(a["queueRows"], a["tiles"]["triage queue"])
         self.assertGreater(a["queued"], 0)
+
+    def test_an_irs_row_naming_a_business_is_placed_by_a_person(self):
+        js = """const sel = document.querySelector('.cand-open select'); const opts = [...sel.options].map((o) => o.value);
+                sel.value = 'unrelated'; sel.dispatchEvent(new Event('change'));
+                [...document.querySelectorAll('.cand-open button')].find((b) => b.textContent === 'Save').click();
+                await new Promise((r) => setTimeout(r, 1500));
+                return {opts, done: !!document.querySelector('.cand-done')};"""
+        r = self.visit([[f"#triage/{self.biztask}", [".exempt-cands"]], [f"#entities/{self.biz}/lookups", [".cand-open select"], js]])
+        self.assertEqual([x["errors"] + x["missing"] for x in r.values()], [[], []])
+        a = r[f"#entities/{self.biz}/lookups"]["after"]
+        self.assertEqual(a["opts"], ["", "same", "new", "existing", "unrelated"]); self.assertTrue(a["done"])
+        self.assertEqual(self.q("SELECT status FROM business_candidates WHERE entity_id=?", self.biz)[0][0], "unrelated")
+        self.assertEqual(self.q("SELECT status FROM actions WHERE id=?", self.biztask)[0][0], "complete")
 
     def test_a_broken_page_is_caught(self):                                   # the test itself works: a thrown error is reported
         r = self.visit([["#dashboard", ["#no-such-thing"], "setTimeout(() => { throw new Error('boom'); }, 0); return 1;"]])["#dashboard"]

@@ -1,6 +1,7 @@
 // Entities page (route #entities): search people, businesses and addresses; open one for its facts grouped by field, with sources.
 import { h, qs, evLinks, pager, sortHead, commentsPanel, tabs } from "/app.js";
 import { captureForm } from "/capture.js";
+import { candidatesBlock } from "/exemptpick.js";
 import { icon, typeIcon, platformBadge, platformOf } from "/icons.js";
 
 const FLAGS = { "": "Any", state_id: "Has an official ID", no_id: "Person without an ID", ambiguous: "Ambiguous-name bucket", dupes: "Possible duplicates (same name)" };
@@ -519,14 +520,16 @@ function exemptBlock(api, e) {
       st.revoked ? `; revoked ${st.revoked}` : "", st.reinstated ? `; reinstated ${st.reinstated}` : "", st.ev_id ? [" ", h("a", { href: "#evidence/" + st.ev_id }, st.ev_id)] : "", st.action_id ? [" ", h("a", { href: "#triage/" + st.action_id }, "Triage task")] : "")
       : h("p", {}, "Not checked yet. New businesses are checked automatically; the IRS list is looked at again whenever the IRS publishes a new one."));
   };
-  api.get(`/api/entities/${e.id}/exempt`).then((d) => draw(d.state)).catch(() => {});
+  const cands = h("div");
+  const load = () => api.get(`/api/entities/${e.id}/exempt`).then((d) => { draw(d.state); cands.replaceChildren(candidatesBlock(api, e, d.candidates || [], load)); }).catch(() => {});
+  load();
   btn.addEventListener("click", async () => {
     btn.disabled = true; out.textContent = "checking the IRS revocation list and CharityAPI…";
-    try { const d = await api.post(`/api/entities/${e.id}/exempt`, {}); draw(d.state); out.append(h("p", {}, d.changed ? `Something changed: ${d.proposed} change(s) are waiting in Triage.` : "No change since the last check.")); }
+    try { const d = await api.post(`/api/entities/${e.id}/exempt`, {}); draw(d.state); load(); out.append(h("p", {}, d.changed ? `Something changed: ${d.proposed} change(s) are waiting in Triage.` : "No change since the last check.")); }
     catch (err) { out.textContent = err.message || String(err); }
     btn.disabled = false;
   });
-  return h("div", { class: "fieldblock" }, h("h2", {}, "Tax-exempt status"), out, h("p", {}, btn), h("p", { class: "small" }, "Looks the business up in the IRS Automatic Revocation of Exemption list (by EIN if recorded, else by name) and CharityAPI.org. A name match is a lead, not proof it is the same organization."));
+  return h("div", { class: "fieldblock" }, h("h2", {}, "Tax-exempt status"), out, cands, h("p", {}, btn), h("p", { class: "small" }, "Looks the business up in the IRS Automatic Revocation of Exemption list (by EIN if recorded, else by name) and CharityAPI.org. A name match is a lead, not proof it is the same organization."));
 }
 
 function captureBlock(api, e) {

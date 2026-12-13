@@ -113,6 +113,54 @@ class Biz(unittest.TestCase):
         r = bizflow.auto(self.con, self.case, download=down, api=FakeApi())
         self.assertIn("problem", r); self.assertEqual(self.con.execute("SELECT COUNT(*) FROM business_workflow").fetchone()[0], 0)
 
+    def test_a_chapter_operating_at_an_organization_is_not_taken_for_it_and_a_person_places_it(self):
+        lst = (b"521538575|PSI CHI THE NATIONAL HONOR SOCIETY|RIVERTON STATE UNIVERSITY|1400 BRUSH ROW RD BOX 1004|WILBERFORCE|OH|45384-5800|US|03|15-NOV-2011|09-JUL-2012|\n"
+               b"310749885|RIVERTON STATE UNIVERSITY FOUNDATION ||PO BOX 64|RIVERTON|OH|45401-0064|US|03|15-NOV-2024|10-MAR-2025|\n"
+               b"901024557|OPTIMIST INTERNATIONAL |24522-RIVERTON STATE UNIVERSITY|341 STELTON RD|XENIA|OH|45385|US|04|15-FEB-2017|09-MAY-2017|\n"
+               b"222222222|SOME OTHER CLUB||1 A ST|RIVERTON|OH|45402|US|03|15-MAY-2020|10-AUG-2020|\n")
+        dl = lambda cache: (lst, "", "test list")
+        uni = store.named(self.con, "Business", "Riverton State University"); self.con.commit()
+        r = bizflow.run(self.con, self.case, uni, download=dl, api=FakeApi())
+        self.assertEqual((r["status"], r["proposed"], r["candidates"]), ("none", 0, 3))            # nothing attached to the university itself
+        self.assertFalse(self.con.execute("SELECT 1 FROM ai_enrichments e JOIN actions a ON a.id=e.action_id WHERE a.subject_entity_id=?", (uni,)).fetchone())
+        task = self.con.execute("SELECT id, title, status FROM actions WHERE loaded_from='business-workflow'").fetchall()
+        self.assertEqual(len(task), 1); self.assertIn("Choose the record", task[0][1])
+        c = {x["row"]["name"]: x for x in bizflow.candidates(self.con, uni)}
+        self.assertEqual(set(c), {"PSI CHI THE NATIONAL HONOR SOCIETY", "RIVERTON STATE UNIVERSITY FOUNDATION", "OPTIMIST INTERNATIONAL"})
+        self.assertEqual(c["PSI CHI THE NATIONAL HONOR SOCIETY"]["how"], bizflow.SECONDARY); self.assertEqual(c["RIVERTON STATE UNIVERSITY FOUNDATION"]["how"], bizflow.CONTAINS)
+        # a second check raises nothing new
+        self.assertEqual(bizflow.run(self.con, self.case, uni, download=dl, api=FakeApi())["candidates"], 0)
+        # the chapter: a new business record, checked (revoked: dates and finding proposed there), and a link to the university proposed
+        out = bizflow.choose(self.con, self.case, c["PSI CHI THE NATIONAL HONOR SOCIETY"]["id"], "other", actor="tester", download=dl, api=FakeApi())
+        chap = out["target_entity_id"]
+        self.assertEqual(self.con.execute("SELECT name FROM entities WHERE id=?", (chap,)).fetchone()[0], "PSI CHI THE NATIONAL HONOR SOCIETY")
+        self.assertEqual(out["check"]["status"], "revoked")
+        props = [(k, json.loads(p)) for k, p in self.con.execute("SELECT kind, payload FROM ai_enrichments WHERE action_id=?", (out["check"]["action_id"],))]
+        self.assertTrue(all(p.get("entity", chap) == chap for k, p in props if k != "link"))       # the dates belong to the chapter, not the university
+        self.assertIn((chap, uni), [(p["a"], p["b"]) for k, p in props if k == "link"])
+        # the foundation: an existing record; the optimist club: not related -> the task is complete
+        fnd = store.named(self.con, "Business", "Riverton State Univ Foundation")
+        bizflow.choose(self.con, self.case, c["RIVERTON STATE UNIVERSITY FOUNDATION"]["id"], "other", target=fnd, actor="tester", download=dl, api=FakeApi())
+        self.assertEqual(self.con.execute("SELECT value FROM facts WHERE entity_id=? AND field='ein'", (fnd,)).fetchone()[0], "310749885")
+        self.assertEqual(self.con.execute("SELECT status FROM actions WHERE id=?", (task[0][0],)).fetchone()[0], "new")
+        bizflow.choose(self.con, self.case, c["OPTIMIST INTERNATIONAL"]["id"], "unrelated", actor="tester")
+        self.assertEqual(self.con.execute("SELECT status FROM actions WHERE id=?", (task[0][0],)).fetchone()[0], "complete")
+        with self.assertRaises(ValueError):
+            bizflow.choose(self.con, self.case, c["OPTIMIST INTERNATIONAL"]["id"], "same")      # decided once
+        # "this business itself": its EIN is recorded and the normal check proposes the rest
+        other = store.named(self.con, "Business", "Some Other Club Assn"); self.con.commit()
+        lst2 = lst + b"333333333|ZED GROUP|SOME OTHER CLUB ASSN|9 B ST|RIVERTON|OH|45402|US|03|15-MAY-2021|10-AUG-2021|\n"
+        bizflow.run(self.con, self.case, other, download=lambda c_: (lst2, "", "t"), api=FakeApi())
+        zc = [x for x in bizflow.candidates(self.con, other) if x["ein"] == "333333333"][0]
+        out = bizflow.choose(self.con, self.case, zc["id"], "same", actor="tester", download=lambda c_: (lst2, "", "t"), api=FakeApi())
+        self.assertEqual((out["target_entity_id"], out["check"]["status"]), (other, "revoked"))
+
+    def test_the_irs_primary_name_still_attaches(self):
+        lst = b"444444444|RIVER BEND CLUB||1 A ST|RIVERTON|OH|45402|US|03|15-MAY-2020|10-AUG-2020|\n"
+        b = store.named(self.con, "Business", "River Bend Club Inc"); self.con.commit()
+        r = bizflow.run(self.con, self.case, b, download=lambda c: (lst, "", "t"), api=FakeApi())
+        self.assertEqual((r["status"], r["candidates"]), ("revoked", 0)); self.assertGreater(r["proposed"], 0)
+
     def test_name_comparison_ignores_endings_and_punctuation(self):
         self.assertEqual(bizflow.core("Harbor Note Club, Inc."), bizflow.core("HARBOR NOTE CLUB "))
         self.assertNotEqual(bizflow.core("Harbor Note Club"), bizflow.core("Harbor Note Foundation"))

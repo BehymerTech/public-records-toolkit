@@ -8,6 +8,11 @@
       3. propose, for review       a match is saved as an evidence item and ONE Triage task (BIZ-n) holds the findings as changes to accept or dismiss: the EIN and dates as
                                    facts and, for a revocation, a finding in the register. Nothing is added to the case until a person accepts it.
 
+Only the IRS's own name for an organization (or its EIN) attaches a list row to a business. A row that names the business only in its secondary (care-of / sort)
+name is usually a chapter, branch or club operating AT it ("PSI CHI ... | RIVERTON STATE UNIVERSITY"), and a row whose own name contains the business's whole name is a
+related organization ("... UNIVERSITY FOUNDATION"). Neither is attached: they are saved as candidates (business_candidates) and one Triage task asks a person which record
+each belongs to: this business, another record (an existing one or a new business named as the IRS lists it, linked to this one), or none.
+
 Run automatically it is quiet unless a source matches: no match writes only a row in business_workflow (the state each check saw), so it is not repeated. A match by
 name is a lead (a different organization can share a name); the proposals say so.
 
@@ -41,6 +46,9 @@ def _ensure(con):
     for c in ("revoked", "reinstated", "etag"):                       # what the last check saw, so the next one can tell what changed
         if c not in have:
             con.execute(f"ALTER TABLE business_workflow ADD COLUMN {c} TEXT NOT NULL DEFAULT ''")
+    con.execute("CREATE TABLE IF NOT EXISTS business_candidates (id TEXT PRIMARY KEY, entity_id TEXT NOT NULL, ein TEXT NOT NULL, row TEXT NOT NULL, how TEXT NOT NULL, "
+                "status TEXT NOT NULL DEFAULT 'open', target_entity_id TEXT NOT NULL DEFAULT '', action_id TEXT NOT NULL DEFAULT '', ev_id TEXT NOT NULL DEFAULT '', "
+                "decided_by TEXT NOT NULL DEFAULT '', decided TEXT NOT NULL DEFAULT '', UNIQUE(entity_id, ein))")
 
 def _info(con, eid):
     """(EIN digits or '', two-letter state or '') the case holds for a business."""
@@ -49,8 +57,19 @@ def _info(con, eid):
     st = re.findall(r",\s*([A-Z]{2})\b\s*\d{5}", addr) or re.findall(r"\b([A-Z]{2})\s+\d{5}", addr)
     return (re.sub(r"\D", "", ein[0]) if ein else ""), (st[-1] if st else "")
 
+SECONDARY = "named only in the IRS secondary (care-of) name: usually a chapter, branch or group operating at or named after it"
+CONTAINS = "the IRS name contains this business's whole name: a related organization (a foundation, alumni group, booster club)"
+MIN_CONTAINS = 10                                                    # a short name ("ABC") is inside too many others to be a useful lead
+MAX_CANDIDATES = 15
+
+def _contains(hay, needle):
+    """True when the words of `needle` appear together in `hay` (both upper-cased, punctuation as spaces)."""
+    w = lambda x: " " + " ".join(re.sub(r"[^A-Z0-9 ]", " ", str(x or "").upper()).split()) + " "
+    return bool(needle) and w(needle) in w(hay)
+
 def revocations(case_dir, targets, download=None):
-    """({business id: (latest matching list row, matched by EIN)}, list date, note) for targets [(id, name, ein, state)]. One pass over the list rows."""
+    """({business id: (latest list row attached, matched by EIN)}, list date, note, {business id: [(row, how)] candidates}) for targets [(id, name, ein, state)].
+    One pass over the list rows. Attached: same EIN, or the same name as the IRS's primary name (and the same state when both are known). Candidates: see SECONDARY, CONTAINS."""
     m = _load("irs-auto-revocation")
     cache = Path(case_dir) / "datastore" / "cache" / "us-irs-auto-revocation"
     try:
@@ -65,20 +84,26 @@ def revocations(case_dir, targets, download=None):
     for eid, name, ein, st in targets:
         if core(name):
             by_core.setdefault(core(name), []).append((eid, st))
-    out = {}
+    phrases = [(eid, " ".join(re.sub(r"[^A-Z0-9 ]", " ", name.upper()).split()), st) for eid, name, ein, st in targets if len(core(name)) >= MIN_CONTAINS]
+    out, cands = {}, {}
+    same_state = lambda st, r: not st or not r["state"] or st == r["state"].upper()
     for r in m.rows_of(raw):
         e = m.digits(r["tin"])
-        hit = [by_ein[e]] if e in by_ein else []
-        if not hit:
-            for c in {core(r["name"]), core(r["sort_name"])} - {""}:
-                for eid, st in by_core.get(c, []):
-                    if not st or not r["state"] or st == r["state"].upper():
-                        hit.append(eid)
+        hit = [by_ein[e]] if e in by_ein else [eid for eid, st in by_core.get(core(r["name"]), []) if same_state(st, r)]
         for eid in hit:
             n = m.normalize(r)
             if eid not in out or n["irs_revocation_date"] > out[eid][0]["irs_revocation_date"]:
                 out[eid] = (n, e in by_ein)
-    return out, modified, note
+        if hit:
+            continue
+        for eid, st in by_core.get(core(r["sort_name"]), []):
+            if same_state(st, r):
+                cands.setdefault(eid, {})[e] = (m.normalize(r), SECONDARY)
+        for eid, phrase, st in phrases:
+            if e not in cands.get(eid, {}) and same_state(st, r) and (_contains(r["name"], phrase) or _contains(r["sort_name"], phrase)):
+                cands.setdefault(eid, {})[e] = (m.normalize(r), SECONDARY if _contains(r["sort_name"], phrase) and not _contains(r["name"], phrase) else CONTAINS)
+    cands = {eid: sorted(v.values(), key=lambda x: (x[1] != SECONDARY, x[0]["name"]))[:MAX_CANDIDATES] for eid, v in cands.items()}
+    return out, modified, note, cands
 
 def charity(case_dir, targets, api=None):
     """({business id: normalized record} for businesses CharityAPI.org lists as currently exempt, why nothing was asked)."""
@@ -153,12 +178,13 @@ def _run_many(con, case_dir, ids, actor="", manual=False, download=None, api=Non
             raise ValueError("the tax-exempt workflow runs on a Business record")
         ein, st = _info(con, eid)
         targets.append((eid, r[0], ein, st))
-    rev, modified, note = revocations(case_dir, targets, download)
+    rev, modified, note, cands = revocations(case_dir, targets, download)
     etag = _etag(case_dir)
     asked = [t for t in targets if names or t[2]]                      # a name search for every business would spend the API's hourly allowance
     ch, ch_note = charity(case_dir, asked, api)
     out = {}
     for eid, name, ein, st in targets:
+        picks = _candidates(con, case_dir, eid, name, cands.get(eid, []), actor, note)
         prev = con.execute("SELECT status, revoked, reinstated, checked FROM business_workflow WHERE entity_id=?", (eid,)).fetchone()
         n, by_ein = rev.get(eid, (None, False))
         c = ch.get(eid)
@@ -168,7 +194,7 @@ def _run_many(con, case_dir, ids, actor="", manual=False, download=None, api=Non
         if same or (prev is None and state == "none"):
             con.execute("INSERT OR REPLACE INTO business_workflow(entity_id,status,checked,ev_id,action_id,note,revoked,reinstated,etag) SELECT ?,?,?,COALESCE((SELECT ev_id FROM business_workflow WHERE entity_id=?),''),"
                         "COALESCE((SELECT action_id FROM business_workflow WHERE entity_id=?),''),?,?,?,?", (eid, state, store.today(), eid, eid, ch_note[:300], rv, ri, etag))
-            out[eid] = {"status": state, "ev_id": "", "action_id": "", "proposed": 0, "changed": False}
+            out[eid] = {"status": state, "ev_id": "", "action_id": "", "proposed": 0, "changed": False, "candidates": picks}
             continue
         how = "matched by EIN" if by_ein or ein else "matched by name"
         lines = []
@@ -231,8 +257,94 @@ def _run_many(con, case_dir, ids, actor="", manual=False, download=None, api=Non
             got += 1
         triage.log(con, aid, f"Tax-exempt workflow {'run by ' + actor if manual and actor else 'ran'}: {LABELS[state]}; {got} change(s) proposed from {ev_id}", actor or "workflow")
         con.execute("INSERT OR REPLACE INTO business_workflow(entity_id,status,checked,ev_id,action_id,note,revoked,reinstated,etag) VALUES (?,?,?,?,?,?,?,?,?)", (eid, state, store.today(), ev_id, aid, "", rv, ri, etag))
-        out[eid] = {"status": state, "ev_id": ev_id, "action_id": aid, "proposed": got, "changed": True}
+        out[eid] = {"status": state, "ev_id": ev_id, "action_id": aid, "proposed": got, "changed": True, "candidates": picks}
     return out
+
+def _line(n, how):
+    return (f"{n['name']}" + (f" (secondary name: {n['sort_name']})" if n.get("sort_name") else "") + f", EIN {n['ein'][:2]}-{n['ein'][2:]}, {n.get('address') or 'no address'}: "
+            f"exemption revoked effective {n['irs_revocation_date']}" + (f", reinstated {n['irs_reinstatement_date']}" if n["irs_reinstatement_date"] else ", not reinstated") + f". Why it is listed here: {how}.")
+
+def _candidates(con, case_dir, eid, name, found, actor, note):
+    """Save list rows that name the business without being it, and open ONE Triage task for the new ones asking which record each belongs to. Rows already
+    decided (or already waiting) are not raised again. Returns how many new candidates were raised."""
+    new = [(n, how) for n, how in found if not con.execute("SELECT 1 FROM business_candidates WHERE entity_id=? AND ein=?", (eid, n["ein"])).fetchone()]
+    if not new:
+        return 0
+    lines = [f"IRS Automatic Revocation of Exemption list: {len(new)} organization(s) that name {name} but are not attached to it, because the IRS does not list them under "
+             f"its name or EIN. Each needs a person to say which record it belongs to.", ""] + ["- " + _line(n, how) for n, how in new]
+    ev_id = _save_evidence(con, case_dir, name, lines + ["", f"Revocation list file: {note}."])
+    aid = _task(con, eid, name, ev_id, f"Choose the record: IRS revocation list names {name} ({len(new)})",
+                "For each organization, choose: this business, another record (or a new one, linked to this business), or not related. Open the business's Lookups tab.")
+    for n, how in new:
+        con.execute("INSERT INTO business_candidates(id,entity_id,ein,row,how,action_id,ev_id) VALUES (?,?,?,?,?,?,?)", (store.new_id(), eid, n["ein"], json.dumps(n), how, aid, ev_id))
+    triage.log(con, aid, f"Tax-exempt workflow: {len(new)} organization(s) on the IRS list name {name} without being it; waiting for a person to choose the record", actor or "workflow")
+    return len(new)
+
+def candidates(con, entity_id):
+    """The list rows that name a business without being attached to it: [{id, ein, row, how, status, target_entity_id, target_name, action_id, ev_id}]. Reads only."""
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE name='business_candidates'").fetchone():
+        return []
+    out = []
+    for cid, ein, row, how, st, tgt, aid, ev in con.execute("SELECT id, ein, row, how, status, target_entity_id, action_id, ev_id FROM business_candidates WHERE entity_id=? ORDER BY status!='open', ein", (entity_id,)):
+        tn = con.execute("SELECT name FROM entities WHERE id=?", (tgt,)).fetchone() if tgt else None
+        out.append({"id": cid, "ein": ein, "row": json.loads(row), "how": how, "status": st, "target_entity_id": tgt, "target_name": tn[0] if tn else "", "action_id": aid, "ev_id": ev})
+    return out
+
+LINK_KIND = "affiliated organization (IRS list)"
+
+def choose(con, case_dir, cand_id, choice, target="", create_name="", actor="", download=None, api=None):
+    """A person's answer for one candidate. choice 'same': the row IS this business (its EIN is recorded and the business checked again, which proposes the dates and
+    finding as usual); 'other': it belongs to `target` (an existing Business) or to a new Business named `create_name` (the IRS's name by default); its EIN is recorded
+    there, that record is checked, and a link to this business is proposed; 'unrelated': set aside, never raised again. Returns {status, target_entity_id, check}."""
+    _ensure(con)
+    r = con.execute("SELECT entity_id, ein, row, status, action_id, ev_id FROM business_candidates WHERE id=?", (cand_id,)).fetchone()
+    if r is None:
+        raise ValueError("no such candidate")
+    eid, ein, row, status, aid, ev = r
+    if status != "open":
+        raise ValueError("this one was already decided")
+    n = json.loads(row)
+    name = con.execute("SELECT name FROM entities WHERE id=?", (eid,)).fetchone()[0]
+    quote = f"{n['name']}" + (f" (secondary name: {n['sort_name']})" if n.get("sort_name") else "")
+    check, tgt = None, ""
+    if choice == "same":
+        tgt = eid
+    elif choice == "other":
+        if target:
+            t = con.execute("SELECT type FROM entities WHERE id=?", (target,)).fetchone()
+            if t is None or t[0] != "Business":
+                raise ValueError("choose a business record")
+            if target == eid:
+                raise ValueError("that is this business: choose 'this business' instead")
+            tgt = target
+        else:
+            tgt = store.named(con, "Business", (create_name or n["name"]).strip()[:200])
+    elif choice != "unrelated":
+        raise ValueError("choice must be same, other or unrelated")
+    if tgt:
+        have = con.execute("SELECT value FROM facts WHERE entity_id=? AND field='ein'", (tgt,)).fetchall()
+        if have and not any(re.sub(r"\D", "", v[0]) == ein for v in have):
+            raise ValueError(f"that record already has a different EIN ({have[0][0]}); choose another")
+        if not have:
+            store.add_fact(con, tgt, "ein", ein, note=f"chosen by {actor or 'a person'} from the IRS revocation list ({quote})", evidence=ev, tier="T1", loaded_from="business-workflow")
+        check = run(con, case_dir, tgt, actor=actor, manual=True, download=download, api=api)
+        if tgt != eid:
+            link = {"a": tgt, "b": eid, "kind": LINK_KIND, "a_name": store_name(con, tgt), "b_name": name}
+            task = check.get("action_id") or aid
+            if not enrich._link_exists(con, tgt, eid, LINK_KIND) and not enrich.twin(con, "link", link):
+                con.execute("INSERT INTO ai_enrichments(id,action_id,kind,payload,summary,confidence,evidence,quote,status,reason,created) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                            (store.new_id(), task, "link", json.dumps(link), f"Link {link['a_name']} to {name}: {LINK_KIND}", "medium", ev, quote[:600], "proposed",
+                             "the IRS lists it under this business's name; chosen by a person", store.today()))
+    con.execute("UPDATE business_candidates SET status=?, target_entity_id=?, decided_by=?, decided=? WHERE id=?", (choice, tgt, actor, store.today(), cand_id))
+    said = {"same": f"is {name} itself", "other": f"belongs to {store_name(con, tgt) if tgt else ''}", "unrelated": "is not related"}[choice]
+    triage.log(con, aid, f"{n['name']} (EIN {ein[:2]}-{ein[2:]}) {said}", actor or "workflow")
+    if not con.execute("SELECT 1 FROM business_candidates WHERE action_id=? AND status='open'", (aid,)).fetchone():
+        triage.set_status(con, aid, "complete", actor or "workflow", "every organization on the list has been placed")
+    return {"status": choice, "target_entity_id": tgt, "check": check}
+
+def store_name(con, eid):
+    r = con.execute("SELECT name FROM entities WHERE id=?", (eid,)).fetchone()
+    return r[0] if r else ""
 
 def _etag(case_dir):
     try:
@@ -264,8 +376,7 @@ def recheck(con, case_dir, download=None, api=None, force=False):
     return {"checked": len(res), "changed": sum(1 for r in res.values() if r["changed"])}
 
 def state(con, entity_id):
-    """What the last check of a Business saw, for its page: {status, label, checked, revoked, reinstated, ev_id, action_id} or None."""
-    _ensure(con)
+    """What the last check of a Business saw, for its page: {status, label, checked, revoked, reinstated, ev_id, action_id} or None. Reads only (a read-only connection works)."""
     r = con.execute("SELECT status, checked, revoked, reinstated, ev_id, action_id FROM business_workflow WHERE entity_id=?", (entity_id,)).fetchone()
     return None if r is None else {"status": r[0], "label": LABELS.get(r[0], r[0]), "checked": r[1], "revoked": r[2], "reinstated": r[3], "ev_id": r[4], "action_id": r[5]}
 

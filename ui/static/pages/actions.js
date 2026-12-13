@@ -340,7 +340,18 @@ async function detail(root, api, id) {
   const review = a.review_state === "needed" || a.ai_result || (d.changes_waiting || 0) > 0
     ? h("p", { class: "notice" }, a.review_state === "needed" ? "An AI result is waiting for your review. " : "", h("a", { href: "#triage/ref:" + encodeURIComponent(a.ref) }, "Open the AI result and proposed changes in the Triage list"))
     : "";
-  root.replaceChildren(h("a", { class: "back", href: "#triage" }, "← Triage"), h("h2", {}, `${a.ref}: ${a.title}`), review,
+  // a BIZ- task asking which record an IRS list row belongs to: the choices right here
+  const picks = h("div");
+  if (d.subject_entity_id && /^BIZ-/.test(a.ref)) {
+    const load = () => api.get(`/api/entities/${d.subject_entity_id}/exempt`).then(async (x) => {
+      const mine = (x.candidates || []).filter((c) => c.action_id === id);
+      if (!mine.length) { picks.replaceChildren(); return; }
+      const { candidatesBlock } = await import("/exemptpick.js");
+      picks.replaceChildren(candidatesBlock(api, { id: d.subject_entity_id, name: x.name }, mine, () => { root.replaceChildren(); detail(root, api, id); }));
+    }).catch(() => {});
+    load();
+  }
+  root.replaceChildren(h("a", { class: "back", href: "#triage" }, "← Triage"), h("h2", {}, `${a.ref}: ${a.title}`), review, picks,
     h("dl", { class: "kv" }, h("dt", {}, "Kind"), h("dd", {}, KINDS[a.kind] || a.kind), h("dt", {}, "To"), h("dd", {}, a.to_name || ""), h("dt", {}, "Sent"), h("dd", {}, (a.sent_date || "") + (a.age_days != null ? ` (${a.age_days} days ago)` : "")),
       h("dt", {}, "Status"), h("dd", {}, sel, " ", h("span", { class: "guess" }, a.status_basis === "manual" ? "confirmed" : "guessed from wording"), a.status_text ? h("div", { class: "small" }, a.status_text) : ""),
       h("dt", {}, "Next owner"), h("dd", {}, `${{ you: "Investigator", ai: "AI pass", agency: "Agency", done: "Done" }[a.owner]}: ${a.owner_why}`, a.assignee ? ` · assigned to ${a.assignee}` : "", " ", assignBtn()),
