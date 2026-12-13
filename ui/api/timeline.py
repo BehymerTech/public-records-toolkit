@@ -136,5 +136,18 @@ def register(routes, ctx):
         finally:
             con.close()
 
+    def suggest(ctx, m, body, q=None):
+        """The five records with the most dated facts: one-click starting points on an empty timeline."""
+        con = _db.ro(ctx)
+        if con is None:
+            return 200, []
+        try:
+            rows = con.execute("""SELECT e.id, e.name, e.type, COUNT(*) n FROM facts f JOIN entities e ON e.id=f.entity_id
+                                  WHERE COALESCE(f.date,'') GLOB '[12][0-9][0-9][0-9]*' GROUP BY e.id ORDER BY n DESC, e.name LIMIT 5""").fetchall()
+            return 200, [{"id": r[0], "name": r[1], "type": r[2], "dated": r[3]} for r in rows]
+        finally:
+            con.close()
+
+    routes.add("GET", r"/api/timeline/suggest", suggest)
     routes.add("GET", r"/api/timeline/fields", fields)
     routes.add("GET", r"/api/timeline", events)

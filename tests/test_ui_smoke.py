@@ -21,6 +21,8 @@ class Smoke(unittest.TestCase):
         actions.import_tracker(con, cls.case / "tracker.md", "tracker.md")
         cls.person = con.execute("SELECT id FROM entities WHERE type='Person' ORDER BY name LIMIT 1").fetchone()[0]
         cls.biz = store.named(con, "Business", "Example Club Inc")
+        for d in ("2024-03-01", "2025-06-15"):                               # dated facts, for the timeline
+            store.add_fact(con, cls.person, "employment", "Riverton Water Board", date=d)
         from datastore import aiqueue, enrich                                 # one AI result waiting for review, with two verified changes
         ev = con.execute("SELECT ev_id FROM evidence ORDER BY ev_id LIMIT 1").fetchone()[0]
         con.execute("INSERT INTO evidence_files(id,ev_id,path,role,text_md) VALUES ('smoke1',?,'text/s.txt','text',?)", (ev, "Jordan Doe, Treasurer of the Riverton Water Board. Business: Example Club Inc (owner)."))
@@ -139,6 +141,12 @@ class Smoke(unittest.TestCase):
         a, b = r["#workflows"]["after"], r[f"#entities/{self.person}"]["after"]
         self.assertIn("browser service", a); self.assertNotIn("Chrome or Chromium", a + b)
         self.assertEqual(a.split(" The same workflow")[0], b.split(" Tied to")[0])
+
+    def test_the_timeline_offers_quick_picks_that_add_a_lane(self):
+        js = """const b = document.querySelector('.quickpicks button'); const n = b ? b.textContent : ''; b && b.click();
+                await new Promise((r) => setTimeout(r, 1200)); return {n, hash: location.hash};"""
+        r = self.visit([["#timeline", [".quickpicks button"], js]])["#timeline"]
+        self.assertEqual((r["errors"], r["missing"]), ([], [])); self.assertRegex(r["after"]["n"], r"\(\d+\)$"); self.assertRegex(r["after"]["hash"], r"^#timeline/[0-9a-f-]{36}$")
 
     def test_a_broken_page_is_caught(self):                                   # the test itself works: a thrown error is reported
         r = self.visit([["#dashboard", ["#no-such-thing"], "setTimeout(() => { throw new Error('boom'); }, 0); return 1;"]])["#dashboard"]

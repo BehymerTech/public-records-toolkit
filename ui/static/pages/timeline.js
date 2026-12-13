@@ -58,10 +58,20 @@ export async function render(root, api, arg = "") {
   };
   const presets = h("div", {}, h("label", {}, "Zoom"), h("div", { class: "presets" }, [["All", 0], ["Last 5 years", 5], ["Last 2 years", 2], ["Last year", 1]].map(([t, y]) => { const b = h("button", { type: "button", class: "secondary" }, t); b.addEventListener("click", zoom(y)); return b; })));
 
+  // quick picks: the records with the most dated facts, so an empty timeline is one click from useful
+  const quick = h("div", { class: "small quickpicks" });
+  api.get("/api/timeline/suggest").then((rows) => {
+    if (!rows.length) return;
+    quick.append("Most dated facts: ", ...rows.flatMap((r, i) => {
+      const b = h("button", { class: "link", type: "button", title: `${r.dated} dated facts` }, `${r.name} (${r.dated})`);
+      b.addEventListener("click", () => { if (!people.has(r.id)) { people.set(r.id, r.name); changed(true); } });
+      return [i ? " · " : "", b];
+    }));
+  }).catch(() => {});
   root.append(h("h2", {}, "Timeline"),
     h("p", { class: "small" }, "Add people, choose which dated facts to plot, and hover or click a mark for its source. Untick a row below to take one event off the chart."),
     h("div", { class: "filters" }, h("div", { class: "pickwrap" }, h("label", { for: "t-q" }, "Entities"), pick, results), h("div", {}, h("label", { for: "t-from" }, "From"), from), h("div", {}, h("label", { for: "t-to" }, "To"), to), presets),
-    chips, h("h2", { class: "gap" }, "Facts to plot"), fieldBox, status, legend, stage, tip,
+    quick, chips, h("h2", { class: "gap" }, "Facts to plot"), fieldBox, status, legend, stage, tip,
     h("h2", { class: "gap" }, "Events"),
     h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Show", "Date", "Who", "What", "Detail", "Evidence"].map((c) => h("th", {}, c)))), table)));
 
