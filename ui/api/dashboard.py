@@ -1,5 +1,6 @@
 """API for the Dashboard page: counts across the datastore, evidence by tier, recent runs, and the list of views."""
 from . import _db
+from .. import who
 
 from .evidence import tier_of
 from .actions import COLS, FROM, _decorate
@@ -35,6 +36,8 @@ def register(routes, ctx):
             week = (datetime.date.today() - datetime.timedelta(days=7)).isoformat()
             out["needs"] = {                                                 # what needs the investigator, in one row at the top
                 "triage_you": sum(1 for r in acts if r["owner"] == "you" and r["status"] != "complete"),
+                "triage_unassigned": sum(1 for r in acts if r["owner"] == "you" and r["status"] != "complete" and not r["assignee"]),
+                "triage_mine": sum(1 for r in acts if r["owner"] == "you" and r["status"] != "complete" and who.name() and r["assignee"] == who.name()),
                 "ai_review": one("SELECT COUNT(*) FROM actions WHERE review_state='needed'"),
                 "changes_waiting": one("SELECT COUNT(*) FROM ai_enrichments WHERE status='proposed'"),
                 "failed_runs": sum(1 for r in all_rows(ctx) if r["status"] in ("failed", "error") and r["when"][:10] >= week),

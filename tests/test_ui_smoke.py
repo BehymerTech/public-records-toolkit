@@ -162,8 +162,8 @@ class Smoke(unittest.TestCase):
         r = self.visit([["#dashboard", [".needs .tile"], js]])["#dashboard"]
         self.assertEqual(r["errors"], [])
         got = {x[0]: (x[1], x[2]) for x in r["after"]}
-        self.assertEqual(set(got), {"Triage waiting on you", "AI results to review", "Failed runs", "New findings"})
-        self.assertEqual(got["AI results to review"][1], "#triage/ai-review"); self.assertNotEqual(got["Triage waiting on you"][0], "")
+        self.assertEqual(set(got), {"Triage queue", "AI results to review", "Failed runs", "New findings"})
+        self.assertEqual(got["AI results to review"][1], "#triage/ai-review"); self.assertNotEqual(got["Triage queue"][0], "")
 
     def test_the_menu_is_grouped_and_labeled(self):
         js = """return [...document.querySelectorAll('#nav > *')].map((x) => x.classList.contains('navgroup') ? x.dataset.group + ':' + [...x.querySelectorAll('a')].map((a) => a.getAttribute('href').slice(1)).join(',') : x.getAttribute('href').slice(1));"""
@@ -182,6 +182,22 @@ class Smoke(unittest.TestCase):
         self.assertEqual((r[f"#entities/{p}"]["after"]["facts"], r[f"#entities/{p}"]["after"]["capture"]), (True, False))      # Facts first; lookups wait in their tab
         self.assertTrue(r[f"#entities/{b}/lookups"]["after"]["capture"]); self.assertFalse(r[f"#entities/{b}/lookups"]["after"]["facts"])
         self.assertFalse(r[f"#entities/{p}/connections"]["after"]["capture"])
+
+    def test_triage_shows_unassigned_work_and_separates_the_queue_from_mine(self):
+        js = """const tiles = Object.fromEntries([...document.querySelectorAll('.tiles .tile')].map((t) => [t.querySelector('.l').textContent, +t.querySelector('.n').textContent]));
+                const asg = document.getElementById('f-asg').value, rows = document.querySelectorAll('tbody tr:not(.commentrow)').length;
+                const queued = [...document.querySelectorAll('.badge.waiting')].filter((b) => b.textContent === 'In the triage queue').length;
+                [...document.querySelectorAll('.tiles .tile')].find((t) => t.querySelector('.l').textContent === 'triage queue').click();
+                await new Promise((r) => setTimeout(r, 1000));
+                return {tiles, asg, rows, queued, queueRows: document.querySelectorAll('tbody tr:not(.commentrow)').length};"""
+        r = self.visit([["#triage", [".tiles"], js]])["#triage"]
+        self.assertEqual(r["errors"], []); a = r["after"]
+        n_unassigned = self.q("SELECT COUNT(*) FROM actions WHERE COALESCE(assignee,'')='' AND status!='complete'")[0][0]
+        self.assertEqual(a["asg"], ""); self.assertGreater(n_unassigned, 0); self.assertGreater(a["rows"], 0)   # the default view: anyone, unassigned included
+        self.assertIn("triage queue", a["tiles"]); self.assertIn("mine to do", a["tiles"])
+        self.assertEqual(a["tiles"]["mine to do"], 0)                                     # nothing is assigned in the sample (no sign-in)
+        self.assertGreater(a["tiles"]["triage queue"], 0); self.assertEqual(a["queueRows"], a["tiles"]["triage queue"])
+        self.assertGreater(a["queued"], 0)
 
     def test_a_broken_page_is_caught(self):                                   # the test itself works: a thrown error is reported
         r = self.visit([["#dashboard", ["#no-such-thing"], "setTimeout(() => { throw new Error('boom'); }, 0); return 1;"]])["#dashboard"]

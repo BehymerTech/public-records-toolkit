@@ -21,7 +21,7 @@ export async function render(root, api) {
     const nd = d.needs || {};
     const need = (count, label, sub, href, urgent) => h("a", { class: "tile need" + (count && urgent ? " urgent" : ""), href }, h("div", { class: "label" }, label), h("div", { class: "stat" }, n(count)), h("div", { class: "sub" }, sub));
     root.append(h("h3", {}, "What needs you"), h("div", { class: "tiles needs" },
-      need(nd.triage_you, "Triage waiting on you", "tasks whose next move is yours", "#triage/you", true),
+      need(nd.triage_you, "Triage queue", `waiting on an investigator · ${n(nd.triage_mine)} assigned to you · ${n(nd.triage_unassigned)} unassigned`, "#triage/you", true),
       need(nd.ai_review, "AI results to review", `${n(nd.changes_waiting)} proposed changes waiting`, "#triage/ai-review", true),
       need(nd.failed_runs, "Failed runs", "connector runs and files that failed in the last 7 days", "#settings/logs", true),
       need(nd.new_findings, "New findings", "findings added or changed in the last 7 days", "#findings", false)));

@@ -5,7 +5,7 @@ import { h, qs, evLinks, sortHead, commentsPanel, md } from "/app.js";
 const STATUSES = ["new", "pending", "on_hold", "complete"];
 const DEFAULT_STATUS = "new,pending,on_hold";                                                   // everything but complete
 const SLABEL = (s) => (s === "on_hold" ? "on hold" : s);
-const ASSIGNEES = { "": "Anyone", me: "Me", none: "Unassigned" };
+const ASSIGNEES = { "": "Anyone (assigned or not)", me: "Me", "me,none": "Me or unassigned", none: "Unassigned" };
 const URGENCIES = { "": "Any", critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 const OWNERS = { "": "Anyone", you: "Investigator (you)", ai: "AI pass", agency: "Agency", hold: "On hold", done: "Done" };
 const AI_FILTERS = { "": "Any", review: "AI result needs my review", queued: "Queued for the AI pass", ai: "AI tasks", human: "Human tasks", reviewed: "Reviewed AI results" };
@@ -51,7 +51,8 @@ export async function render(root, api, arg = "") {
   const urg = h("select", { id: "f-urg", "aria-label": "Urgency" }, Object.entries(URGENCIES).map(([k, v]) => h("option", { value: k, selected: k === f.urgency }, v)));
   urg.addEventListener("change", () => { f.urgency = urg.value; load(); });
   const tiles = h("div", { class: "tiles" });
-  const tile = (label, n, apply, cls = "") => { const b = h("button", { type: "button", class: "tile " + cls, title: "Show these" }, h("span", { class: "n" }, String(n ?? 0)), h("span", { class: "l" }, label)); b.addEventListener("click", () => { Object.assign(f, { status: "", kind: "", q: "", ai: "", owner: "", assignee: "", urgency: "", attention: "" }, apply); syncControls(); load(); }); return b; };
+  let whoami = "";
+  const tile = (label, n, apply, cls = "", why = "") => { const b = h("button", { type: "button", class: "tile " + cls, title: why ? "Show these: " + why : "Show these" }, h("span", { class: "n" }, String(n ?? 0)), h("span", { class: "l" }, label)); b.addEventListener("click", () => { Object.assign(f, { status: "", kind: "", q: "", ai: "", owner: "", assignee: "", urgency: "", attention: "" }, apply); syncControls(); load(); }); return b; };
   const syncControls = () => { status.value = f.status; kind.value = f.kind; ai.value = f.ai; owner.value = f.owner; asg.value = f.assignee; urg.value = f.urgency; search.value = f.q; attn.checked = f.attention === "1"; };
   // Saved filters: named sets of the choices above, kept per person.
   const saved = h("select", { id: "f-saved", "aria-label": "Saved filters" }), saveBtn = h("button", { type: "button", class: "link" }, "save this view"), delBtn = h("button", { type: "button", class: "link", hidden: true }, "delete");
@@ -136,7 +137,7 @@ export async function render(root, api, arg = "") {
     const who = { you: "Investigator", ai: "AI pass", agency: "Agency", done: "Done" }[a.owner] || a.owner;
     const urgent = ["critical", "high"].includes(a.urgency) && a.owner !== "done";
     const line = h("div", { class: "small" }, h("span", { class: "badge waiting " + (urgent ? "urg-" + a.urgency : a.owner === "you" ? "new" : a.owner === "done" ? "complete" : "pending"), title: `Urgency ${a.urgency}${a.urgency_why ? ": " + a.urgency_why : ""}. ${a.owner_why}` },
-      (a.owner === "done" ? "Done" : "Waiting on " + (a.owner === "you" ? (a.assignee || "you") : who.toLowerCase().replace("ai pass", "the AI pass").replace("agency", "the agency"))) + (urgent ? " · " + a.urgency : "")), " " + a.owner_why + (a.assignee && a.owner !== "you" ? " · assigned to " + a.assignee : ""));
+      (a.owner === "done" ? "Done" : a.owner === "you" && !a.assignee ? "In the triage queue" : "Waiting on " + (a.owner === "you" ? (a.assignee && a.assignee === whoami ? "you" : a.assignee) : who.toLowerCase().replace("ai pass", "the AI pass").replace("agency", "the agency"))) + (urgent ? " · " + a.urgency : "")), " " + a.owner_why + (a.assignee && a.owner !== "you" ? " · assigned to " + a.assignee : ""));
     const pass = async (to) => { try { await api.put(`/api/actions/${a.id}/hand-off`, { to }); load(); } catch (e) { line.textContent = "could not pass it on: " + e.message; } };
     if (a.owner === "you" || a.owner === "agency") {
       const b = h("button", { class: "link", type: "button", title: "Queue this for the AI pass again; it will read your comments and its earlier write-up" }, "send to the AI pass");
@@ -251,7 +252,9 @@ export async function render(root, api, arg = "") {
     if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 5, class: "empty" }, "No datastore in this case yet. Build one with: python3 -m datastore.ingest <case folder>"))); summary.textContent = ""; return; }
     const c = d.counts;
     summary.textContent = `${STATUSES.map((s) => `${c[s] || 0} ${SLABEL(s)}`).join(" · ")} (all actions) · ${d.attention_count} need attention · AI pass: ${d.ai.queued} queued, ${d.ai.to_review} to review. Showing ${d.rows.length}.`;
-    tiles.replaceChildren(tile("mine to do", d.tiles.mine, { owner: "you", assignee: "me" }), tile("AI results to review", d.tiles.review, { ai: "review" }, d.tiles.review ? "hot" : ""),
+    whoami = d.me || "";
+    tiles.replaceChildren(tile("triage queue", d.tiles.queue, { owner: "you" }, "", `waiting on an investigator, assigned or not (${d.tiles.unassigned} unassigned)`),
+      tile("mine to do", d.tiles.mine, { owner: "you", assignee: "me" }, "", "assigned to you"), tile("AI results to review", d.tiles.review, { ai: "review" }, d.tiles.review ? "hot" : ""),
       tile("with the AI pass", d.owners.ai, { owner: "ai" }), tile("with an agency", d.owners.agency, { owner: "agency" }), tile("critical", d.tiles.critical, { urgency: "critical" }, d.tiles.critical ? "hot" : ""), tile("high", d.tiles.high, { urgency: "high" }));
     shownRows = 0;
     if (redraw) body.replaceChildren(...(d.rows.length ? d.rows.map(row) : [h("tr", {}, h("td", { colspan: 5, class: "empty" }, "No actions match these filters."))]));

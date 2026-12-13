@@ -74,8 +74,8 @@ def register(routes, ctx):
             if q.get("owner"):
                 rows = [r for r in rows if r["owner"] == q["owner"]]
             if q.get("assignee"):                                    # a username, or "me" for the signed-in person, or "none"
-                want = who.name() if q["assignee"] == "me" else ("" if q["assignee"] == "none" else q["assignee"])
-                rows = [r for r in rows if r["assignee"] == want]
+                want = {who.name() if x == "me" else ("" if x == "none" else x) for x in q["assignee"].split(",")}     # several: "me,none" = mine or unassigned
+                rows = [r for r in rows if r["assignee"] in want]
             if q.get("urgency") in triage.PRIORITIES:
                 rows = [r for r in rows if r["urgency"] == q["urgency"]]
             if q.get("phase"):
@@ -86,7 +86,9 @@ def register(routes, ctx):
             for r in allrows:
                 owners[r["owner"]] = owners.get(r["owner"], 0) + 1
             me = who.name()
-            tiles = {"mine": sum(1 for r in allrows if r["owner"] == "you" and r["assignee"] in (me, "")), "review": sum(1 for r in allrows if r["review_state"] == "needed"),
+            tiles = {"queue": sum(1 for r in allrows if r["owner"] == "you"),                          # the triage queue: every task waiting on an investigator, assigned or not
+                     "unassigned": sum(1 for r in allrows if r["owner"] == "you" and not r["assignee"]),
+                     "mine": sum(1 for r in allrows if r["owner"] == "you" and me and r["assignee"] == me),   # assigned to the signed-in investigator "review": sum(1 for r in allrows if r["review_state"] == "needed"),
                      "critical": sum(1 for r in allrows if r["urgency"] == "critical"), "high": sum(1 for r in allrows if r["urgency"] == "high")}
             return 200, {"datastore": True, "rows": rows, "counts": counts, "owners": owners, "tiles": tiles, "me": me, "attention_count": sum(1 for r in allrows if r["attention"]), "ai": aiqueue.counts(con)}
         finally:
