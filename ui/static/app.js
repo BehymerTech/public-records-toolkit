@@ -142,11 +142,33 @@ export function autoSizeTables(scope) {
           return Math.max(floor, Math.min(60, Math.pow(Math.max(eff, 1), 0.75) * 1.6));                                      // long text is wider, but not in proportion: a 150-character title is not 15 times an id
         });
         const sum = w.reduce((a, b) => a + b, 0); w = w.map((x) => 100 * x / sum);
+        w = headingRoom(t, head, w);
       }
       setCols(t, w);
     }
     addGrips(t, head);
   }
+}
+// Each heading's words on one line: measure the heading as drawn (upper case, letter spacing, sort mark, padding) and give a column at least that, taken from the widest.
+function headingRoom(t, head, pct) {
+  const total = (t.parentElement || t).getBoundingClientRect().width || t.getBoundingClientRect().width;
+  if (!total) return pct;
+  const need = head.map((th) => {
+    const probe = document.createElement("span"); probe.style.cssText = "position:absolute;visibility:hidden;white-space:nowrap;";
+    probe.textContent = th.textContent.trim().split(/\s+/).sort((a, b) => b.length - a.length)[0] || "";          // the longest word must fit; several words may wrap between them
+    th.append(probe); const px = probe.getBoundingClientRect().width; probe.remove();
+    const cs = getComputedStyle(th);
+    return 100 * (px + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + 16) / total;                      // 16: the sort mark and a little air
+  });
+  const out = [...pct];
+  for (let i = 0; i < out.length; i++) {
+    const short = need[i] - out[i];
+    if (short <= 0) continue;
+    const j = out.reduce((best, x, k) => (x - need[k] > out[best] - need[best] ? k : best), 0);                      // the column with the most room to spare
+    const give = Math.min(short, Math.max(0, out[j] - need[j]));
+    out[i] += give; out[j] -= give;
+  }
+  return out;
 }
 function setCols(t, pct) {
   let col = t.querySelector(":scope > colgroup[data-auto]");

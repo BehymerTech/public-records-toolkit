@@ -28,6 +28,8 @@ class Smoke(unittest.TestCase):
         con.execute("UPDATE actions SET ai_state='working' WHERE id=?", (cls.task,))
         enrich.process(con, cls.task, [{"type": "fact", "entity": cls.person, "field": "title", "value": "Treasurer", "confidence": "medium", "evidence": ev, "quote": "Jordan Doe, Treasurer of the Riverton Water Board"},
                                        {"type": "finding", "entity": cls.person, "category": "conflict-of-interest", "issue": "Owns a business named in the report", "confidence": "medium", "evidence": ev, "quote": "Business: Example Club Inc (owner)"}])
+        for i in range(3):                                                    # long titles, as real cases have, squeeze the narrow columns
+            aiqueue.add_task(con, f"Review EV-000{i} for findings, facts and connections: " + "a long descriptive evidence title that goes on " * 4, "Read it", source_evidence="EV-0001", ref=f"DOC-LONG-{i}")
         aiqueue.submit(con, cls.task, "## What the evidence shows\nA treasurer who owns a business.")
         con.commit(); con.close()
         s = socket.socket(); s.bind(("127.0.0.1", 0)); cls.port = s.getsockname()[1]; s.close()
@@ -100,6 +102,16 @@ class Smoke(unittest.TestCase):
         r = self.visit([[f"#findings/{fid}", [".notice a"], rows], ["#findings", ["table"], rows]])
         self.assertEqual(r[f"#findings/{fid}"]["after"], 1); self.assertGreater(n, 1)
         self.assertEqual(r[f"#findings/{fid}"]["errors"], [])
+
+    def test_table_headings_stay_on_one_line(self):
+        js = """const lines = (th) => { const w = document.createTreeWalker(th, NodeFilter.SHOW_TEXT); const tops = new Set(); let n;
+                                     while ((n = w.nextNode())) { if (!n.textContent.trim()) continue; const r = document.createRange(); r.selectNodeContents(n);
+                                       for (const x of r.getClientRects()) tops.add(Math.round(x.top)); } return tops.size; };
+                return [...document.querySelectorAll('table thead th')].filter((th) => !/ /.test(th.textContent.trim()) && lines(th) > 1).map((th) => th.textContent.trim());"""
+        r = self.visit([["#triage/all", ["table"], js], ["#evidence", ["table"], js], ["#findings", ["table"], js], ["#entities", ["table"], js]])
+        for page, x in r.items():
+            with self.subTest(page=page):
+                self.assertEqual(x["after"], [], "one-word headings broken over lines")
 
     def test_a_broken_page_is_caught(self):                                   # the test itself works: a thrown error is reported
         r = self.visit([["#dashboard", ["#no-such-thing"], "setTimeout(() => { throw new Error('boom'); }, 0); return 1;"]])["#dashboard"]
