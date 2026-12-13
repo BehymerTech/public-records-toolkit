@@ -273,6 +273,8 @@ def _process_stages(case, specs, pipe, path, sha, name):
             if spec is None:
                 raise runner.ConnectorError(f"stage {st['id']}: no connector {st['connector']!r}")
             inputs = {k: (re.sub(r"\{(\w+)\}", lambda m: ctx.get(m.group(1), m.group(0)), v) if isinstance(v, str) else v) for k, v in (st.get("inputs") or {}).items()}
+            if st["connector"] == "tool-file-evidence" and src.get("title") and "source_title" not in inputs:
+                inputs["source_title"] = src["title"]                 # a capture names its evidence ("Instagram: X full capture") instead of the file name
             event(case, pipeline=pipe["name"], file=name, sha=sha, stage=st["id"], connector=st["connector"], status="running")
             if spec.get("kind") == "transform":
                 res = runner.run_transform(spec["_dir"], case, inputs)

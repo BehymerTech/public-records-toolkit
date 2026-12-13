@@ -9,6 +9,7 @@ inputs:
   - {name: work_dir, type: path, required: false, note: "the pipeline's working folder holding the extracted text (text/ and summary.json)"}
   - {name: provided_by, type: string, required: false, note: "who or what supplied the file, for the chain of custody"}
   - {name: source_url, type: string, required: false, note: "the page the file was captured from, when known (a manual capture records it)"}
+  - {name: source_title, type: string, required: false, note: "a title for the evidence item when the file came with one (a web or social capture); otherwise the file name is used"}
 entity_index: true                      # the runner hands this step the names the case already holds, so it can note where a document names them
 emits:
   evidence: {type: document}

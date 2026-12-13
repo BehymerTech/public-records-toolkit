@@ -39,6 +39,14 @@ def platform(url):
             return name
     return ""
 
+def title(url, label, what, date):
+    """A human title for a capture's evidence item: "Instagram: Harbor Note Club (full capture, 2026-12-13)"."""
+    site = platform(url) or host(url)
+    label = str(label or "").strip() or url
+    if site and label.endswith(f" ({site})"):
+        label = label[: -len(site) - 3]
+    return f"{site}: {label} ({what}, {date})" if site and site.lower() not in label.lower() else f"{label} ({what}, {date})"
+
 def needs_login(url, reason="", status=200):
     """True when a failed plain capture is down to a login: a known login site, an HTTP 401/403/999, or a page that is a login form or asks for scripts."""
     r = (reason or "").lower()
@@ -241,9 +249,9 @@ def ingest(case_dir, url, harvest, wacz=None, entity_id="", task_ref="", connect
         src = {"connector": "tool-web-capture", "url": url, "captured": now}
         ev_ids, stored = [], []
         if wacz:
-            stored.append(pipeline.accept(case, stem + ".wacz", Path(wacz).read_bytes(), source={**src, "title": f"{label} full capture (WACZ) {today}",
+            stored.append(pipeline.accept(case, stem + ".wacz", Path(wacz).read_bytes(), source={**src, "title": title(url, label, "full capture", today),
                           "ref": f"recorded with the ArchiveWeb.page extension in a signed-in browser {now}; " + ("everything visible" if not last else f"changes since {last['date']}")}))
-        stored.append(pipeline.accept(case, stem + "-report.txt", text.encode(), source={**src, "title": f"{label} capture report {today}: followers, posts, tags",
+        stored.append(pipeline.accept(case, stem + "-report.txt", text.encode(), source={**src, "title": title(url, label, "capture report: followers, posts, tags", today),
                       "ref": f"read from the signed-in page {now}" + ("" if not wacz else "; recorded in the .wacz filed with it") + ("; no .wacz (the extension recording was not made): the page text only" if not wacz else "")}))
         results = pipeline.run_all(case, root, log=lambda m: None)
         for s in stored:
@@ -313,7 +321,7 @@ def ingest_wacz(case_dir, url, wacz, entity_id="", task_ref="", connectors_root=
         label = con.execute("SELECT name FROM entities WHERE id=?", (entity_id,)).fetchone() if entity_id else None
         label = label[0] if label else url
         stored = pipeline.accept(case, f"social-{slug(url)}-{now[:10].replace('-', '')}.wacz", Path(wacz).read_bytes(), source={
-            "connector": "tool-browser-crawl", "url": url, "captured": now, "title": f"{label} full capture (WACZ) {now[:10]}",
+            "connector": "tool-browser-crawl", "url": url, "captured": now, "title": title(url, label, "full capture", now[:10]),
             "ref": f"{how}, {now}; " + ("first capture" if not last else f"previous capture {last['date']} ({last['ev_id']})")})
         res = next((r for r in pipeline.run_all(case, root, log=lambda m: None) if r.get("file") == stored), None)
         if res is None or res.get("status") == "failed":

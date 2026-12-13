@@ -70,6 +70,9 @@ class Social(unittest.TestCase):
         self.assertIn("Captured 2026-03-02T10:00:00Z while signed in to Facebook", text); self.assertIn("Tagged in post 2026-03-01 by @RiverClub (Facebook): Roe Casey", text)
         self.assertIn("Relationship statement in post 2026-03-01", text)
         self.assertEqual(social.last_capture(con, HARVEST["url"]), {"date": "2026-03-02", "ev_id": out["ev_ids"][0]})
+        titles = [con.execute("SELECT title FROM evidence WHERE ev_id=?", (e,)).fetchone()[0] for e in out["ev_ids"]]   # people read titles, not file names
+        self.assertTrue(all(t.startswith("Facebook: ") and "2026-03-02)" in t and "social-" not in t for t in titles), titles)
+        self.assertIn("(full capture, 2026-03-02)", titles[0])
         self.assertEqual(con.execute("SELECT date FROM facts WHERE entity_id=? AND field='captured_page'", (self.acc,)).fetchone()[0], "2026-03-02")
         props = con.execute("SELECT summary, status FROM ai_enrichments WHERE action_id=(SELECT id FROM actions WHERE ref=?)", (r["task"],)).fetchall()
         kinds = " ".join(p[0] for p in props)
