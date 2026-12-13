@@ -3,6 +3,8 @@ jurisdiction: US
 title: IRS Exempt Organizations Business Master File (tax-exempt organizations by state)
 tier: T1
 sensitivity: normal
+purpose: "The IRS master file read straight from the IRS state CSV: same data as CharityAPI.org, no key needed, but a whole-state download and name search only."
+alternative_to: us-charityapi
 fetch: python3 fetch.py
 inputs:
   - {name: state, type: string, required: true, note: "two-letter state code, e.g. oh (the IRS publishes one file per state)"}

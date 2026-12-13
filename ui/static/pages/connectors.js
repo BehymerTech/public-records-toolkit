@@ -17,6 +17,7 @@ export async function render(root, api, arg = "") {
   }
 
   function drawLists() {
+    const alts = connectors.filter((c) => c.alternative_to);
     left.replaceChildren(
       h("h2", {}, "Configured"),
       configs.length
@@ -25,9 +26,15 @@ export async function render(root, api, arg = "") {
               c.name, h("div", { class: "small" }, `${c.connector} · ${c.schedule || "manual"}${sched[c.name]?.due ? " · due" : ""}`)))))
         : h("p", { class: "small" }, "None yet. Pick a connector to create one."),
       h("h2", { class: "gap" }, "Available connectors"),
-      h("ul", { class: "list" }, connectors.map((c) =>
-        h("li", {}, h("button", { "aria-pressed": state.selected === c.id && !state.name, onclick: () => pick(c.id) },
-          c.title, h("div", { class: "small" }, `${c.id} · ${c.jurisdiction} · ${c.tier}`))))));
+      h("ul", { class: "list" }, connectors.filter((c) => !c.alternative_to).map(item)),
+      alts.length ? h("details", { class: "gap alternatives", open: alts.some((c) => c.id === state.selected) }, h("summary", {}, `Alternatives (${alts.length}): other ways to get the same data`),
+        h("ul", { class: "list" }, alts.map(item))) : "");
+  }
+  // One connector in the list: its title, what to use it for, and its id. An alternative says which connector it can stand in for.
+  function item(c) {
+    return h("li", {}, h("button", { "aria-pressed": state.selected === c.id && !state.name, onclick: () => pick(c.id) },
+      c.title, c.purpose ? h("div", { class: "small purpose" }, c.purpose) : "",
+      h("div", { class: "small" }, `${c.id} · ${c.jurisdiction} · ${c.tier}`, c.alternative_to ? ` · alternative to ${byId[c.alternative_to]?.title.split(",")[0] || c.alternative_to}` : "")));
   }
 
   function drawForm() {
@@ -72,7 +79,7 @@ export async function render(root, api, arg = "") {
     } }, "Save config");
     if (c.kind === "manual") { right.replaceChildren(...manualPanel(c, nameInput, fields, save, msg)); return; }
     right.replaceChildren(
-      h("h2", {}, c.title),
+      h("h2", {}, c.title), c.purpose ? h("p", { class: "purpose" }, c.purpose) : "", c.alternative_to ? h("p", { class: "notice" }, `An alternative to ${byId[c.alternative_to]?.title || c.alternative_to}: same kind of data, a different way of getting it. Use it if that one is unavailable.`) : "",
       h("p", { class: "small" }, `${c.id} · ${c.jurisdiction} · source tier ${c.tier} · ${c.rate_limit || "no rate limit stated"}`),
       ...(c.secrets || []).map((sx) => { const t = tokens.find((x) => x.name === sx.name); return h("div", { class: t && t.set ? "small" : "notice" },
         `${sx.label}: ${t && t.set ? "set" : sx.required ? "not set; runs wait until you enter it" : "not set (optional)"}. `, h("a", { href: "#settings" }, "Settings, API tokens")); }),

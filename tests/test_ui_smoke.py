@@ -125,6 +125,14 @@ class Smoke(unittest.TestCase):
         self.assertEqual([x["errors"] + x["missing"] for x in r.values()], [[], [], []])
         self.assertEqual(r["#settings/activity"]["after"], "#settings/logs")             # old links land on the Logs tab
 
+    def test_superseded_connectors_sit_under_alternatives_and_say_what_they_are_for(self):
+        js = """const main = [...document.querySelectorAll('ul.list')].filter((u) => !u.closest('.alternatives')).map((u) => u.textContent).join(' ');
+                const alt = (document.querySelector('.alternatives') || {}).textContent || '';
+                return {main: main.includes('us-irs-eo-bmf'), alt: alt.includes('us-irs-eo-bmf'), charity: main.includes('us-charityapi'), purpose: document.querySelectorAll('.purpose').length};"""
+        r = self.visit([["#workflows/connectors", [".alternatives"], js]])["#workflows/connectors"]
+        self.assertEqual(r["errors"], []); self.assertEqual({k: r["after"][k] for k in ("main", "alt", "charity")}, {"main": False, "alt": True, "charity": True})
+        self.assertGreaterEqual(r["after"]["purpose"], 3)
+
     def test_a_broken_page_is_caught(self):                                   # the test itself works: a thrown error is reported
         r = self.visit([["#dashboard", ["#no-such-thing"], "setTimeout(() => { throw new Error('boom'); }, 0); return 1;"]])["#dashboard"]
         self.assertEqual(r["missing"], ["#no-such-thing"]); self.assertTrue(any("boom" in e for e in r["errors"]))

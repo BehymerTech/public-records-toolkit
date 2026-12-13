@@ -3,6 +3,7 @@ jurisdiction: US
 title: Tax-exempt organizations from the IRS master file, via the CharityAPI.org API (name search or EIN lookup, reports only what differs from the case)
 tier: T1
 sensitivity: normal
+purpose: "Use first: is this organization tax-exempt now, and what does the IRS master file say (EIN, subsection, ruling date, NTEE, finances)? Needs a CharityAPI.org key."
 fetch: python3 fetch.py
 inputs:
   - {name: terms, type: string, required: false, note: "comma-separated organization names to search for, e.g. 'example club, sample foundation' (at least 3 characters each)"}

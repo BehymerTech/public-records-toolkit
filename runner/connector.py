@@ -30,6 +30,9 @@ def load(connector_dir):
     for s in spec.get("secrets") or []:
         if not isinstance(s, dict) or not re.fullmatch(r"[A-Z][A-Z0-9_]{2,63}", str(s.get("name", ""))):
             raise ValueError(f"{d}: each secret needs a NAME in capitals, such as COURTLISTENER_API_TOKEN")
+    for k in ("purpose", "alternative_to"):                       # optional: one line on what to use it for; the connector this one is a fallback for
+        if k in spec and not (isinstance(spec[k], str) and 0 < len(spec[k]) <= 300):
+            raise ValueError(f"{d}: {k} must be a short text")
     spec["_dir"] = d
     spec["_allowed_facts"] = {(f["entity_type"], f["field"]) for f in (spec["emits"].get("facts") or [])}
     return spec

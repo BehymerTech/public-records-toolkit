@@ -3,6 +3,7 @@ jurisdiction: US
 title: IRS Automatic Revocation of Exemption list (organizations that lost tax-exempt status for not filing three years in a row)
 tier: T1
 sensitivity: normal
+purpose: "Did this organization lose its exemption for not filing, and when (and was it reinstated)? The only source that lists revoked organizations; the business workflow checks it for you."
 fetch: python3 fetch.py
 timeout: 900
 inputs:
