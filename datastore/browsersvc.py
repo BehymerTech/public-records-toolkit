@@ -115,9 +115,10 @@ def build(case):
     threading.Thread(target=work, daemon=True).start()
     return dict(BUILD)
 
-def profile_dir(case):
+def profile_dir(case, create=False):
     d = Path(settings(case)["home"]) / "profiles"
-    d.mkdir(parents=True, exist_ok=True)
+    if create:
+        d.mkdir(parents=True, exist_ok=True)
     return d
 
 def safe_name(name):
@@ -145,7 +146,7 @@ def delete_profile(case, name):
     log(case, f"login {n}: deleted")
 
 def _meta(case, name, **kw):
-    p = profile_dir(case) / f"{name}.json"
+    p = profile_dir(case, True) / f"{name}.json"
     try:
         d = json.loads(p.read_text())
     except (OSError, ValueError):

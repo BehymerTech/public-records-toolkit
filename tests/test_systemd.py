@@ -12,7 +12,7 @@ class UnitTests(unittest.TestCase):
     def test_placeholders_filled_and_key_settings_present(self):
         u = self.render()
         self.assertNotIn("@", u)
-        for want in ("User=svc", f"WorkingDirectory={ROOT}", "ReadWritePaths=/srv/case", "ExecStart=/usr/bin/python3 -m ui.server",
+        for want in ("User=svc", f"WorkingDirectory={ROOT}", "ReadWritePaths=/srv/case ", "ExecStart=/usr/bin/python3 -m ui.server",
                      "WantedBy=multi-user.target", "EnvironmentFile=-/etc/default/public-records-toolkit-ui", "NoNewPrivileges=true", "ProtectSystem=strict"):
             self.assertIn(want, u)
 

@@ -19,7 +19,12 @@ def render_unit(user, repo, case, python, scope="system"):
         if not v or any(c in str(v) for c in "\n\r@ "):
             raise ValueError(f"{name} must be set and contain no spaces, newlines or '@' (got {v!r})")
     text = (ROOT / "packaging" / "systemd" / ("public-records-toolkit-ui.service.in" if scope == "system" else "public-records-toolkit-ui.user.service.in")).read_text()
-    for k, v in {"@USER@": user or "", "@REPO@": str(repo), "@CASE@": str(case), "@PYTHON@": python}.items():
+    try:
+        uhome = Path(f"~{user}").expanduser() if user else None
+    except RuntimeError:
+        uhome = Path("/home") / user
+    data = str(uhome / ".local" / "share" / "public-records-toolkit") if uhome else ""        # the browser service's saved logins and captures (Settings > Browser capture)
+    for k, v in {"@USER@": user or "", "@REPO@": str(repo), "@CASE@": str(case), "@DATA@": data, "@PYTHON@": python}.items():
         text = text.replace(k, v)
     return text
 

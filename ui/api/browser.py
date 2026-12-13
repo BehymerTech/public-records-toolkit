@@ -17,6 +17,10 @@ def register(routes, ctx):
                 return 200, fn(m, body or {})
             except ValueError as e:
                 return 400, {"error": str(e)}
+            except OSError as e:
+                if e.errno == 30:
+                    return 400, {"error": "The server may not write to the folder for saved logins (" + str(e.filename) + "): its systemd sandbox only allows the case folder. Allow it once with: sudo systemctl edit public-records-toolkit-ui  and add  [Service]  ReadWritePaths=" + str(e.filename).rsplit("/browser", 1)[0] + "/browser  then: sudo systemctl restart public-records-toolkit-ui. Or choose a folder inside the case folder under Setup."}
+                return 400, {"error": str(e)}
         return inner
 
     def status(ctx_, m, body, q=None):

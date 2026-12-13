@@ -36,6 +36,10 @@ fi
 [ -d "$case_dir" ] || { echo "case folder not found: $case_dir" >&2; exit 2; }
 py="$(command -v python3)"
 mkdir -p "$(dirname "$unit")" "$(dirname "$envf")"
+if [ "$scope" = system ]; then   # the unit may write here (the browser service's saved logins); it must exist for the sandbox to allow it
+  data="$(getent passwd "$user" | cut -d: -f6)/.local/share/public-records-toolkit"
+  sudo -u "$user" mkdir -p "$data/browser" 2>/dev/null || mkdir -p "$data/browser" && chown -R "$user" "$data"
+fi
 python3 "$repo/tools/render_systemd_unit.py" --scope "$scope" --user "$user" --case "$case_dir" --repo "$repo" --python "$py" > "$unit"
 if [ -e "$envf" ]; then echo "kept existing $envf"; else
   python3 "$repo/tools/render_systemd_unit.py" --scope "$scope" --user "$user" --case "$case_dir" --port "$port" --host "$host" --env-file > "$envf"
