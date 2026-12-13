@@ -249,6 +249,7 @@ async function main() {
     const [id0, ...restSeg] = (location.hash.slice(1) || pages[0].id).split("/"), arg = restSeg.join("/");
     if (id0 === "actions") { location.replace("#triage" + (arg ? "/" + arg : "")); return; }                           // the page was called Actions; old links still work
     if (id0 === "connectors") { location.replace("#workflows/connectors" + (arg ? "/" + arg : "")); return; }     // Connectors is a sub-page of Workflows
+    if (id0 === "settings" && arg === "browser") { location.replace("#workflows/browser"); return; }                  // Browser capture moved to Workflows
     if (id0 === "activity") { location.replace("#settings/activity"); return; }                                    // Activity is the Activity Log under Settings
     if (id0 === "tables") { location.replace("#documents/tables" + (arg ? "/" + arg : "")); return; }                  // Tables is a sub-page of Documents
     if (id0 === "board-notes") { location.replace("#boards/notes"); return; }                // Board notes now lives under Boards

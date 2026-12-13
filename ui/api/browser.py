@@ -1,4 +1,4 @@
-"""API for Settings > Browser capture: the browser service (datastore/browsersvc.py) set up and run from the page, no terminal. Changing anything needs an administrator
+"""API for Workflows > Browser capture: the browser service (datastore/browsersvc.py) set up and run from the page, no terminal. Changing anything needs an administrator
 once accounts exist. The sign-in browser is shown inside the toolkit page; saving the login is the button on that page."""
 from datastore import browsersvc, users
 from .. import who

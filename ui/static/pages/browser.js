@@ -1,4 +1,4 @@
-// Settings > Browser capture: set up and run the browser service (Docker + Browsertrix Crawler) that captures pages needing a login. No terminal needed.
+// Workflows > Browser capture: set up and run the browser service (Docker + Browsertrix Crawler) that captures pages needing a login. No terminal needed.
 import { h } from "/app.js";
 
 export async function render(root, api) {

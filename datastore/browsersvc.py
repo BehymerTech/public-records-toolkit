@@ -1,6 +1,6 @@
 """The browser service: a Browsertrix Crawler container (docker/browsertrix/Dockerfile) that saves a login once and then captures pages that need it, unattended. Standard library only.
 
-Managed from Settings > Browser capture (ui/api/browser.py); nothing here needs a terminal. What it does:
+Managed from Workflows > Browser capture (ui/api/browser.py); nothing here needs a terminal. What it does:
   status / settings       Docker present and running, the image built, saved logins, the sign-in session now open
   build                   builds the image from docker/browsertrix/Dockerfile (in the background, logged)
   login_start/save/stop   opens a browser inside the container where the investigator signs in to a site (shown in the toolkit page), then saves the login as a profile
@@ -235,7 +235,7 @@ def crawl(case, profile, url, name=None, behavior_timeout=None, timeout=None):
     if st["problem"]:
         raise ValueError(st["problem"])
     if not (profile_dir(case) / f"{n}.tar.gz").exists():
-        raise ValueError(f"no saved login named {n}: sign in to the site first (Settings > Browser capture)")
+        raise ValueError(f"no saved login named {n}: sign in to the site first (Workflows > Browser capture)")
     s = settings(case); home = Path(s["home"])
     out = name or time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + re.sub(r"[^A-Za-z0-9]+", "-", re.sub(r"^https?://", "", url))[:40]
     args = ["docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp", "-e", f"BT_BEHAVIOR_TIMEOUT={behavior_timeout or s['behavior_timeout']}", "-e", f"BT_TIMEOUT={timeout or s['timeout']}",
