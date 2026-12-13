@@ -126,7 +126,7 @@ def run(a, key):
             found.setdefault(digits(r["ein"]), r)
             notes.append(f"EIN {e}: listed")
         else:
-            notes.append(f"EIN {e}: not listed as a current nonprofit")
+            notes.append(f"EIN {e}: not listed as a current nonprofit (never listed, or its exemption was revoked or ended; the IRS revocation list and ProPublica Nonprofit Explorer show past status)")
             if e in known:
                 gone.append(e)
     new, changed = [], []
