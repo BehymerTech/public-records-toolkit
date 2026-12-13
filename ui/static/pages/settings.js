@@ -4,12 +4,19 @@ import { h, tabs } from "/app.js";
 const fmtUp = (s) => s < 90 ? `${s} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : s < 172800 ? `${(s / 3600).toFixed(1)} hours` : `${Math.round(s / 86400)} days`;
 
 export async function render(root, api, arg = "") {
-  const sub = arg === "activity", body = h("div");
-  root.append(h("h2", {}, "Settings"), tabs("#settings", [["", "Server and tokens"], ["users", "Users"], ["activity", "Activity Log"], ["logs", "Logs"]], ["users", "logs"].includes(arg) ? arg : sub ? "activity" : "", "Settings sections"), body);
-  if (arg === "users") return usersTab(body, api);
-  if (arg === "logs") { const m = await import("/pages/logs.js"); return m.render(body, api); }
-  if (sub) { const m = await import("/pages/activity.js"); return m.render(body, api); }
+  const tab = arg === "users" ? "users" : ["activity", "logs", "logs/raw"].includes(arg) ? "logs" : "", body = h("div");
+  root.append(h("h2", {}, "Settings"), tabs("#settings", [["", "Server and tokens"], ["users", "Users"], ["logs", "Logs"]], tab, "Settings sections"), body);
+  if (tab === "users") return usersTab(body, api);
+  if (tab === "logs") return logsTab(body, api, arg === "logs/raw");
   return renderMain(body, api);
+}
+
+// One Logs tab: what ran (connectors, workflows) as a table by default; the raw log files behind a switch, for troubleshooting.
+async function logsTab(root, api, raw) {
+  const sw = h("p", { class: "small reflegend" }, raw ? h("a", { href: "#settings/logs" }, "← What ran (activity)") : "Showing what ran. ", raw ? " · showing the raw log files" : h("a", { href: "#settings/logs/raw", id: "raw-logs" }, "Show the raw log files instead"));
+  const body = h("div"); root.append(sw, body);
+  const m = await import(raw ? "/pages/logs.js" : "/pages/activity.js");
+  return m.render(body, api);
 }
 
 async function renderMain(root, api) {

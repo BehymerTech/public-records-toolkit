@@ -118,6 +118,13 @@ class Smoke(unittest.TestCase):
         r = self.visit([["#connections", ["#c-full"], js]])["#connections"]
         self.assertEqual(r["errors"], []); self.assertEqual(r["after"], ["none", "1", False])
 
+    def test_settings_has_one_logs_tab_with_raw_files_behind_a_switch(self):
+        tabs = "return [...document.querySelectorAll('nav.tabs a')].map((a) => a.textContent);"
+        r = self.visit([["#settings/logs", ["#raw-logs", "table"], tabs], ["#settings/logs/raw", ["pre.logbox"]], ["#settings/activity", ["#raw-logs"], "return location.hash;"]])
+        self.assertEqual(r["#settings/logs"]["after"], ["Server and tokens", "Users", "Logs"])
+        self.assertEqual([x["errors"] + x["missing"] for x in r.values()], [[], [], []])
+        self.assertEqual(r["#settings/activity"]["after"], "#settings/logs")             # old links land on the Logs tab
+
     def test_a_broken_page_is_caught(self):                                   # the test itself works: a thrown error is reported
         r = self.visit([["#dashboard", ["#no-such-thing"], "setTimeout(() => { throw new Error('boom'); }, 0); return 1;"]])["#dashboard"]
         self.assertEqual(r["missing"], ["#no-such-thing"]); self.assertTrue(any("boom" in e for e in r["errors"]))

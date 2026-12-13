@@ -87,7 +87,7 @@
   "id": "settings",
   "title": "Settings",
   "module": "/pages/settings.js",
-  "description": "What is running, API tokens, restart the server, and the Activity Log (a sub-page)."
+  "description": "API tokens for the sources, users and passwords, the server (restart, other settings), and Logs: what ran, with the raw log files for troubleshooting."
  },
  {
   "id": "view",
