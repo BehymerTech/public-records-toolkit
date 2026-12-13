@@ -77,5 +77,17 @@ async function detail(root, api, id) {
     ...list("Entities", c.entities, (r) => h("li", {}, h("a", { href: "#entities/" + r.id }, r.name), ` (${r.type})`)),
     ...list("Actions", c.actions, (r) => h("li", {}, h("a", { href: "#triage" }, r.ref), `: ${r.title} `, h("span", { class: "badge " + r.status }, r.status))),
     ...list("Board notes", c.board_notes, (r) => h("li", {}, `${r.meeting_date} ${r.kind}: ${r.title}`)),
-    commentsPanel(api, "evidence", id));
+    commentsPanel(api, "evidence", id), removeBlock(api, id));
+}
+
+// Useless captures (a login page, an empty page) can be taken out. The folder is moved to investigation/evidence/removed with the reason, not destroyed.
+function removeBlock(api, id) {
+  const reason = h("input", { type: "text", size: 40, placeholder: "why (a login page, empty, duplicate...)", "aria-label": "Reason for removing" });
+  const go = h("button", { class: "secondary", type: "button" }, "Remove this evidence"), msg = h("p", { class: "small", role: "status" });
+  go.addEventListener("click", async () => {
+    if (!confirm(`Remove ${id} from the case? Its files are moved to investigation/evidence/removed and can be put back by hand.`)) return;
+    try { await api.post(`/api/evidence/${id}/remove`, { reason: reason.value }); location.hash = "#evidence"; }
+    catch (e) { msg.textContent = e.message || String(e); }
+  });
+  return h("div", {}, h("h2", { class: "gap" }, "Remove"), h("p", { class: "small" }, "Refused while a finding, claim, link, action or board note relies on it."), h("p", {}, reason, " ", go), msg);
 }

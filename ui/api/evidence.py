@@ -4,6 +4,7 @@ from pathlib import Path
 from datastore import ingest, store
 from ui.responses import Raw
 from . import _db
+from .. import who
 
 def tier_of(col):
     """Normalize the free-text tier column to T1..T4 or 'untiered'."""
@@ -129,6 +130,29 @@ def register(routes, ctx):
         finally:
             con.close()
 
+    def remove(ctx, m, body, q=None):
+        """Take a worthless item out of the case (its folder is moved to investigation/evidence/removed, not destroyed). Refused while anything relied on cites it."""
+        from datastore import evidence_remove, users
+        u = who.user()
+        if u is not None and u["role"] == "viewer":
+            return 403, {"error": "viewers cannot remove evidence"}
+        reason = str((body or {}).get("reason", "")).strip()[:300] or "removed from the Evidence page"
+        con = _db.rw(ctx)
+        try:
+            try:
+                r = evidence_remove.remove(con, ctx.case_dir, m.group(1), reason, who.name())
+            except LookupError as e:
+                return 404, {"error": str(e)}
+            except ValueError as e:
+                return 400, {"error": str(e)}
+            con.commit()
+            store.rebuild_search(con)
+            con.commit()
+            return 200, r
+        finally:
+            con.close()
+
+    routes.add("POST", r"/api/evidence/(EV-\d{4})/remove", remove)
     routes.add("GET", r"/api/evidence", listing)
     routes.add("GET", rf"/api/evidence/(EV-\d{{4}})/bundle", bundle)
     routes.add("GET", r"/api/evidence/(EV-\d{4})", detail)
