@@ -13,7 +13,8 @@ const KINDS = { records_request: "Records request", outreach: "Outreach", draft:
 
 export async function render(root, api, arg = "") {
   if (/^[0-9a-f-]{36}$/.test(arg)) return detail(root, api, arg);
-  const f = { status: STATUSES.includes(arg) ? arg : (arg === "all" ? "" : DEFAULT_STATUS), kind: "", q: "", ai: arg === "ai-review" ? "review" : "", owner: ["you", "ai", "agency"].includes(arg) ? arg : "", attention: arg === "attention" ? "1" : "", assignee: arg === "mine" ? "me" : "", urgency: ["critical", "high"].includes(arg) ? arg : "", sort: "", dir: "" };
+  const byRef = arg.startsWith("ref:") ? decodeURIComponent(arg.slice(4)) : "";      // #triage/ref:DOC-EV-0001: that task in the list, with its AI result and proposed changes
+  const f = { status: byRef || STATUSES.includes(arg) ? (byRef ? "" : arg) : (arg === "all" ? "" : DEFAULT_STATUS), kind: "", q: byRef, ai: arg === "ai-review" ? "review" : "", owner: ["you", "ai", "agency"].includes(arg) ? arg : "", attention: arg === "attention" ? "1" : "", assignee: arg === "mine" ? "me" : "", urgency: ["critical", "high"].includes(arg) ? arg : "", sort: "", dir: "" };
   const picked = new Set();
   const summary = h("p", { class: "small", role: "status" });
   const body = h("tbody");
@@ -168,13 +169,7 @@ export async function render(root, api, arg = "") {
           picks.length ? h("div", { class: "small chgcreate" }, "No record is named exactly this: ", picks.map((x) => h("div", {}, `“${x.m.name}” → `, x.sel)), btn("Apply with this choice", makeAndApply, "primary")) : btn("Apply", decide("apply", "applying…"), "primary"), " ", btn("Dismiss", decide("dismiss", "dismissing…"))) : "");
       return li;
     };
-    const waiting = ch.filter((c) => c.status === "proposed" && c.evidence && c.quote && /^stated|^automatic|^findings are/.test(c.reason));
     const head = [h("strong", {}, "Changes by the AI pass"), " ", h("span", { class: "small" }, `${ch.filter((c) => c.status === "proposed").length} waiting · ${ch.filter((c) => c.status === "applied").length} recorded · ${ch.filter((c) => c.status === "dismissed").length} dismissed`)];
-    if (waiting.length > 1) {
-      const all = h("button", { type: "button", class: "primary" }, `Approve all ${waiting.length} verified`);
-      all.addEventListener("click", async () => { all.disabled = true; all.textContent = "approving…"; try { const r = await api.post("/api/enrichments/bulk", { action: "apply", action_ids: [a.id] }); await redraw("", `Approved ${r.done}${r.skipped.length ? `; ${r.skipped.length} could not be applied` : ""}.`); } catch (e) { all.disabled = false; all.textContent = `Approve all ${waiting.length} verified`; say_.textContent = "Not saved: " + e.message; } });
-      head.push(" ", all);
-    }
     holder.append(...head, say_, h("ul", {}, ch.map((c, i) => { c._same = i > 0 && ch[i - 1].evidence === c.evidence && ch[i - 1].quote === c.quote && !!c.quote; return item(c); })));
     return holder;
   }
@@ -194,19 +189,16 @@ export async function render(root, api, arg = "") {
     }
     if ((a.changes || []).length) box.append(changesBlock(a));
     if (a.ai_result) {
-      const dec = (accepted) => async () => { try { await api.put(`/api/actions/${a.id}/review`, { accepted }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } };
-      const yes = h("button", { class: "primary", type: "button" }, "Accept"), no = h("button", { class: "secondary", type: "button" }, "Reject"), more = h("button", { class: "secondary", type: "button" }, "Accept with comment…"), closeBtn = h("button", { class: "secondary", type: "button", title: "Accept the result and mark the task complete" }, "Accept and close");
-      closeBtn.addEventListener("click", async () => { try { await api.put(`/api/actions/${a.id}/review`, { accepted: true, then: "close" }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } });
-      yes.addEventListener("click", dec(true)); no.addEventListener("click", dec(false));
-      const note = h("textarea", { rows: 3, "aria-label": "Your comment", placeholder: "What should happen next? (Markdown works)" });
+      // one decision: Accept or Reject, with an optional comment and what happens next (one set of controls instead of four buttons)
+      const note = h("textarea", { rows: 2, "aria-label": "Your comment (optional)", placeholder: "Comment (optional, Markdown works)" });
       const thenSel = h("select", { "aria-label": "Then" }, [["", "Then: I decide the next step"], ["close", "Then: close the task (complete)"], ["ai", "Then: send it back to the AI pass"]].map(([v, t]) => h("option", { value: v }, t)));
-      const okBtn = h("button", { class: "primary", type: "button" }, "Accept with this comment");
-      okBtn.addEventListener("click", async () => { try { await api.put(`/api/actions/${a.id}/review`, { accepted: true, comment: note.value, then: thenSel.value }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } });
-      const panel = h("div", { hidden: true }, note, h("div", {}, thenSel, " ", okBtn));
-      more.addEventListener("click", () => { panel.hidden = !panel.hidden; });
+      const dec = (accepted) => async () => { try { await api.put(`/api/actions/${a.id}/review`, { accepted, comment: note.value, then: accepted ? thenSel.value : "" }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } };
+      const yes = h("button", { class: "primary", type: "button" }, "Accept"), no = h("button", { class: "secondary", type: "button", title: "Reject the write-up; the task becomes yours and changes the AI recorded by itself are undone" }, "Reject");
+      yes.addEventListener("click", dec(true)); no.addEventListener("click", dec(false));
+      const decision = h("div", { class: "review-decision" }, note, h("div", {}, thenSel, " ", yes, " ", no));
       if (a.review_state !== "accepted") {                                           // an accepted write-up is already in the comments above; do not show it twice
         box.append(h("details", { open: a.review_state === "needed" }, h("summary", {}, "What the AI wrote (a suggestion; check it against the evidence)"), md(a.ai_result, "aiout"),
-          a.review_state === "needed" ? h("div", {}, yes, " ", closeBtn, " ", more, " ", no, panel) : ""));
+          a.review_state === "needed" ? decision : ""));
       }
     }
     if (every) box.append(h("p", {}, every));
@@ -328,7 +320,10 @@ async function detail(root, api, id) {
   const sel = h("select", { id: "d-status" }, STATUSES.map((s) => h("option", { value: s, selected: s === a.status }, SLABEL(s))));
   sel.addEventListener("change", async () => { try { const why = sel.value === "on_hold" ? (prompt("Why is it on hold? (optional; goes in the history)") || "") : ""; await api.put(`/api/actions/${id}/status`, { status: sel.value, why }); say("Status confirmed."); } catch (e) { say(e.message, false); } });
 
-  root.replaceChildren(h("a", { class: "back", href: "#triage" }, "← Triage"), h("h2", {}, `${a.ref}: ${a.title}`),
+  const review = a.review_state === "needed" || a.ai_result || (d.changes_waiting || 0) > 0
+    ? h("p", { class: "notice" }, a.review_state === "needed" ? "An AI result is waiting for your review. " : "", h("a", { href: "#triage/ref:" + encodeURIComponent(a.ref) }, "Open the AI result and proposed changes in the Triage list"))
+    : "";
+  root.replaceChildren(h("a", { class: "back", href: "#triage" }, "← Triage"), h("h2", {}, `${a.ref}: ${a.title}`), review,
     h("dl", { class: "kv" }, h("dt", {}, "Kind"), h("dd", {}, KINDS[a.kind] || a.kind), h("dt", {}, "To"), h("dd", {}, a.to_name || ""), h("dt", {}, "Sent"), h("dd", {}, (a.sent_date || "") + (a.age_days != null ? ` (${a.age_days} days ago)` : "")),
       h("dt", {}, "Status"), h("dd", {}, sel, " ", h("span", { class: "guess" }, a.status_basis === "manual" ? "confirmed" : "guessed from wording"), a.status_text ? h("div", { class: "small" }, a.status_text) : ""),
       h("dt", {}, "Next owner"), h("dd", {}, `${{ you: "Investigator", ai: "AI pass", agency: "Agency", done: "Done" }[a.owner]}: ${a.owner_why}`, a.assignee ? ` · assigned to ${a.assignee}` : "", " ", assignBtn()),

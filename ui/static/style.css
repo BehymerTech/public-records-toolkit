@@ -321,3 +321,6 @@ tr.factsources > td { padding: 4px 0 8px 18px; border-left: 3px solid var(--acce
 .signin-holder:-webkit-full-screen .signin-frame { height:100vh; }
 .w5 { width:5em; } .w6 { width:6em; }
 .logbox { max-height:60vh; overflow:auto; background:var(--surface); color:var(--fg); border:1px solid var(--line); padding:.6em; font-size:12px; white-space:pre-wrap; }
+
+/* Triage: the AI result decision (comment, then, Accept / Reject) */
+.review-decision textarea { width: 100%; max-width: 40rem; display: block; margin: .4rem 0; }

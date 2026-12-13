@@ -106,7 +106,8 @@ def register(routes, ctx):
             rule = lifecycle.RULES.get(a["jurisdiction"])
             return 200, {"action": a, "events": events, "event_kinds": lifecycle.EVENT_KINDS, "subject_entity_id": subject[0], "to_entity_id": subject[1],
                          "rule": rule, "suggested_due": lifecycle.suggest_due(a["jurisdiction"], a["sent_date"]),
-                         "suggested_due_extended": lifecycle.suggest_due(a["jurisdiction"], a["sent_date"], True), "jurisdictions": {k: v["label"] for k, v in lifecycle.RULES.items()}}
+                         "suggested_due_extended": lifecycle.suggest_due(a["jurisdiction"], a["sent_date"], True), "jurisdictions": {k: v["label"] for k, v in lifecycle.RULES.items()},
+                         "changes_waiting": con.execute("SELECT COUNT(*) FROM ai_enrichments WHERE action_id=? AND status='proposed'", (a["id"],)).fetchone()[0]}
         finally:
             con.close()
 

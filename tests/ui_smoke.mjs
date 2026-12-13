@@ -32,10 +32,11 @@ const report = [];
 for (const [hash, selectors, js] of pages) {
   errors.length = 0;
   await send("Page.navigate", { url: base + "/" + hash }); await sleep(300); await send("Page.reload"); await sleep(1000);
+  const found = await ev(`JSON.stringify(${JSON.stringify(selectors)}.map((s) => !!document.querySelector(s)))`);     // checked before the page is used
+  const heading = await ev(`(document.querySelector("#page h2")||{}).textContent||""`);
   let after = null;
   if (js) { after = await ev(`(async () => { ${js} })()`); await sleep(800); }
-  const found = await ev(`JSON.stringify(${JSON.stringify(selectors)}.map((s) => !!document.querySelector(s)))`);
-  report.push({ hash, missing: selectors.filter((s, i) => !JSON.parse(found)[i]), errors: [...errors], after, heading: await ev(`(document.querySelector("#page h2")||{}).textContent||""`) });
+  report.push({ hash, missing: selectors.filter((s, i) => !JSON.parse(found)[i]), errors: [...errors], after, heading });
 }
 console.log(JSON.stringify(report));
 ws.close(); chrome.kill();

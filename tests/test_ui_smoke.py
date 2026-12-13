@@ -21,6 +21,14 @@ class Smoke(unittest.TestCase):
         actions.import_tracker(con, cls.case / "tracker.md", "tracker.md")
         cls.person = con.execute("SELECT id FROM entities WHERE type='Person' ORDER BY name LIMIT 1").fetchone()[0]
         cls.biz = store.named(con, "Business", "Example Club Inc")
+        from datastore import aiqueue, enrich                                 # one AI result waiting for review, with two verified changes
+        ev = con.execute("SELECT ev_id FROM evidence ORDER BY ev_id LIMIT 1").fetchone()[0]
+        con.execute("INSERT INTO evidence_files(id,ev_id,path,role,text_md) VALUES ('smoke1',?,'text/s.txt','text',?)", (ev, "Jordan Doe, Treasurer of the Riverton Water Board. Business: Example Club Inc (owner)."))
+        cls.task = aiqueue.add_task(con, "Review the report", "Read it", source_evidence=ev, ref="DOC-" + ev)
+        con.execute("UPDATE actions SET ai_state='working' WHERE id=?", (cls.task,))
+        enrich.process(con, cls.task, [{"type": "fact", "entity": cls.person, "field": "title", "value": "Treasurer", "confidence": "medium", "evidence": ev, "quote": "Jordan Doe, Treasurer of the Riverton Water Board"},
+                                       {"type": "finding", "entity": cls.person, "category": "conflict-of-interest", "issue": "Owns a business named in the report", "confidence": "medium", "evidence": ev, "quote": "Business: Example Club Inc (owner)"}])
+        aiqueue.submit(con, cls.task, "## What the evidence shows\nA treasurer who owns a business.")
         con.commit(); con.close()
         s = socket.socket(); s.bind(("127.0.0.1", 0)); cls.port = s.getsockname()[1]; s.close()
         cls.proc = subprocess.Popen([sys.executable, "-m", "ui.server", "--case", str(cls.case), "--host", "127.0.0.1", "--port", str(cls.port), "--no-scheduler"],
@@ -51,6 +59,31 @@ class Smoke(unittest.TestCase):
         for hash_, r in got.items():
             with self.subTest(page=hash_):
                 self.assertEqual(r["errors"], []); self.assertEqual(r["missing"], []); self.assertTrue(r["heading"].strip(), "the page drew nothing")
+
+    def q(self, sql, *p):
+        con = store.connect(self.case / "datastore" / "case.db")
+        try: return con.execute(sql, p).fetchall()
+        finally: con.close()
+
+    def test_the_ai_review_offers_one_accept_all_and_one_decision_that_can_close_the_task(self):
+        click = """const b = [...document.querySelectorAll('button')].filter((x) => /^Accept all/.test(x.textContent));
+                   const approve = [...document.querySelectorAll('button')].filter((x) => /^Approve all/.test(x.textContent)).length;
+                   const four = ['Accept and close', 'Accept with comment…'].filter((t) => [...document.querySelectorAll('button')].some((x) => x.textContent === t)).length;
+                   const last = b.length ? b[0].compareDocumentPosition(document.querySelector('.review-decision')) : -1;
+                   const sel = document.querySelector('.review-decision select'); sel.value = 'close';
+                   document.querySelector('.review-decision textarea').value = 'checked by smoke test';
+                   [...document.querySelectorAll('.review-decision button')].find((x) => x.textContent === 'Accept').click();
+                   await new Promise((r) => setTimeout(r, 1200));
+                   return {acceptAll: b.length, approve, four, last};"""
+        ref = self.q("SELECT ref FROM actions WHERE id=?", self.task)[0][0]
+        det = self.visit([[f"#triage/{self.task}", [".notice a"]]])[f"#triage/{self.task}"]
+        self.assertEqual((det["errors"], det["missing"]), ([], []))                     # the task's own page points to its AI result
+        r = self.visit([[f"#triage/ref:{ref}", [".review-decision textarea", ".review-decision select"], click]])[f"#triage/ref:{ref}"]
+        self.assertEqual(r["errors"], []); self.assertEqual(r["missing"], [])
+        self.assertEqual((r["after"]["acceptAll"], r["after"]["approve"], r["after"]["four"]), (1, 0, 0))
+        self.assertTrue(r["after"]["last"] & 2)                                       # Accept all comes after the decision (at the bottom of the block)
+        self.assertEqual(self.q("SELECT status, review_state FROM actions WHERE id=?", self.task)[0], ("complete", "accepted"))
+        self.assertTrue(self.q("SELECT 1 FROM comments WHERE target_id=? AND body='checked by smoke test'", self.task))
 
     def test_a_broken_page_is_caught(self):                                   # the test itself works: a thrown error is reported
         r = self.visit([["#dashboard", ["#no-such-thing"], "setTimeout(() => { throw new Error('boom'); }, 0); return 1;"]])["#dashboard"]
