@@ -187,10 +187,10 @@ export async function render(root, api, arg = "") {
     flip.addEventListener("click", async () => { try { await api.put(`/api/actions/${a.id}/ai-class`, { class: a.ai_class === "ai" ? "human" : "ai" }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } });
     box.append(h("span", { class: "badge " + (a.review_state === "needed" ? "new" : "") }, "AI pass"), " " + state + " · ", flip);
     const nWait = (a.changes || []).filter((c) => c.status === "proposed" && c.evidence && c.quote && /^stated|^automatic|^findings are/.test(c.reason)).length;
-    if (nWait + (a.review_state === "needed" ? 1 : 0) > 0 && (nWait > 0 || a.ai_result)) {
-      const every = h("button", { class: "primary", type: "button", title: "Approve every verified change below and accept the AI's write-up" }, nWait ? `Accept all (${nWait} change${nWait > 1 ? "s" : ""}${a.review_state === "needed" ? " and the write-up" : ""})` : "Accept all");
+    let every = null;                                                  // only when verified changes are waiting; shown at the bottom, after the list
+    if (nWait > 0) {
+      every = h("button", { class: "primary", type: "button", title: "Approve every verified change below and accept the AI's write-up" }, nWait ? `Accept all (${nWait} change${nWait > 1 ? "s" : ""}${a.review_state === "needed" ? " and the write-up" : ""})` : "Accept all");
       every.addEventListener("click", async () => { every.disabled = true; every.textContent = "accepting…"; try { await api.post("/api/actions/bulk", { ids: [a.id], op: "accept-all" }); load(); } catch (e) { box.append(h("span", { class: "msg err" }, " could not accept: " + e.message)); every.disabled = false; } });
-      box.append(" ", every);
     }
     if ((a.changes || []).length) box.append(changesBlock(a));
     if (a.ai_result) {
@@ -209,6 +209,7 @@ export async function render(root, api, arg = "") {
           a.review_state === "needed" ? h("div", {}, yes, " ", closeBtn, " ", more, " ", no, panel) : ""));
       }
     }
+    if (every) box.append(h("p", {}, every));
     return box;
   }
 
