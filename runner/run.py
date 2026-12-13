@@ -111,7 +111,7 @@ def known_businesses(con):
         if len(digits) != 9:
             continue
         rec = out.setdefault(digits, {"_name": name})
-        for field, value in con.execute("SELECT field, value FROM facts WHERE entity_id=? AND field IN ('address','care_of','ntee_code','irs_ruling_year','irs_status','irs_subsection','irs_asset_amount','irs_income_amount','irs_revenue_amount')", (eid,)):
+        for field, value in con.execute("SELECT field, value FROM facts WHERE entity_id=? AND field IN ('address','care_of','ntee_code','irs_ruling_year','irs_status','irs_subsection','irs_asset_amount','irs_income_amount','irs_revenue_amount','irs_revocation_date','irs_revocation_posted','irs_reinstatement_date')", (eid,)):
             rec.setdefault(field, [])
             if value not in rec[field]:
                 rec[field].append(value)

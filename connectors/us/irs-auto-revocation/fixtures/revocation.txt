@@ -1,0 +1,3 @@
+TIN|Organization Name|Sort Name|Address|City|State|Zip Code|Country|Sub Section Code|Revocation Date|Revocation Posting Date|Exemption Reinstatement Date
+990001234|EXAMPLE QUARTER CLUB||1 MAIN ST|RIVERTON|OH|45402|US|03|05/15/2023|06/12/2023|
+111111111|OTHER ORG|OTHER|2 ELM|ERIE|PA|16501|US|07|07/15/2020|08/10/2020|09/01/2021
