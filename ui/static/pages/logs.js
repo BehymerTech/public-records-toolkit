@@ -6,7 +6,7 @@ export async function render(root, api) {
   const pick = h("select", { "aria-label": "Log" }, sources.map((s) => h("option", { value: s.id }, s.label)));
   const lines = h("select", { "aria-label": "Lines" }, [200, 500, 1000, 2000].map((n) => h("option", { value: n }, n + " lines")));
   const refresh = h("button", { class: "secondary", type: "button" }, "Refresh"), auto = h("input", { type: "checkbox", id: "log-auto" });
-  const out = h("pre", { style: "max-height:60vh;overflow:auto;background:#111;color:#ddd;padding:.6em;font-size:12px;white-space:pre-wrap", tabindex: 0 });
+  const out = h("pre", { class: "logbox", tabindex: 0 });
   const load = async () => { const r = await api.get(`/api/logs/${pick.value}?lines=${lines.value}`); const stick = out.scrollTop + out.clientHeight >= out.scrollHeight - 20; out.textContent = r.text || "(empty)"; if (stick) out.scrollTop = out.scrollHeight; };
   for (const el of [pick, lines]) el.addEventListener("change", load);
   refresh.addEventListener("click", load);

@@ -51,7 +51,7 @@ export async function render(root, api) {
   // The sign-in window: a card of its own, the full width of the page, tall, with a full-screen button (the window scales to fit).
   function loginSession(s) {
     const set = s.settings, host = location.hostname, local = host === "localhost" || host === "127.0.0.1";
-    const card = h("div", { class: "card gap", style: "width:100%" }, h("h2", {}, "Sign in now"));
+    const card = h("div", { class: "card gap" }, h("h2", {}, "Sign in now"));
     const save = h("button", { class: "primary", type: "button" }, "Save this login"), stop = h("button", { class: "secondary", type: "button" }, "Close without saving"), full = h("button", { class: "secondary", type: "button" }, "Full screen");
     save.addEventListener("click", () => act(() => api.post("/api/browser/login/save", {}), "Login saved."));
     stop.addEventListener("click", () => act(() => api.post("/api/browser/login/stop", {}), "Closed."));
@@ -61,10 +61,9 @@ export async function render(root, api) {
       full.hidden = true;
       return card;
     }
-    const frame = h("iframe", { src: `http://${host}:${set.port}/vnc/?host=${host}&port=${set.vnc_port}&password=vncpassw0rd!&autoconnect=true&resize=scale`, allow: "fullscreen; clipboard-read; clipboard-write", allowfullscreen: "", title: "Sign-in browser", style: "width:100%;height:78vh;min-height:520px;border:1px solid #888;background:#000;display:block" });
-    const holder = h("div", { style: "width:100%;background:#000" }, frame);
+    const frame = h("iframe", { src: `http://${host}:${set.port}/vnc/?host=${host}&port=${set.vnc_port}&password=vncpassw0rd!&autoconnect=true&resize=scale`, allow: "fullscreen; clipboard-read; clipboard-write", allowfullscreen: "", title: "Sign-in browser", class: "signin-frame" });
+    const holder = h("div", { class: "signin-holder" }, frame);
     full.addEventListener("click", () => { const el = holder; (el.requestFullscreen || el.webkitRequestFullscreen).call(el); });
-    document.addEventListener("fullscreenchange", () => { frame.style.height = document.fullscreenElement === holder ? "100vh" : "78vh"; });
     card.append(holder, h("p", { class: "small" }, "Press Esc to leave full screen."));
     return card;
   }
@@ -72,9 +71,9 @@ export async function render(root, api) {
   function settingsCard(s) {
     const set = s.settings, card = h("div", { class: "card gap" }, h("h2", {}, "Setup"));
     const lan = h("input", { type: "checkbox", id: "bt-lan" }); lan.checked = !set.local_only;
-    const mins = h("input", { type: "number", min: 1, max: 240, value: set.profile_minutes, style: "width:5em", "aria-label": "Minutes" });
+    const mins = h("input", { type: "number", min: 1, max: 240, value: set.profile_minutes, class: "w5", "aria-label": "Minutes" });
     const home = h("input", { size: 50, value: set.home, "aria-label": "Folder" }), image = h("input", { size: 20, value: set.image, "aria-label": "Image name" });
-    const bt = h("input", { type: "number", min: 10, value: set.behavior_timeout, style: "width:6em", "aria-label": "Scroll seconds" }), tt = h("input", { type: "number", min: 60, value: set.timeout, style: "width:6em", "aria-label": "Page seconds" });
+    const bt = h("input", { type: "number", min: 10, value: set.behavior_timeout, class: "w6", "aria-label": "Scroll seconds" }), tt = h("input", { type: "number", min: 60, value: set.timeout, class: "w6", "aria-label": "Page seconds" });
     const save = h("button", { class: "primary", type: "button" }, "Save setup");
     save.addEventListener("click", () => act(() => api.put("/api/browser/settings", { local_only: !lan.checked, profile_minutes: +mins.value, home: home.value, image: image.value, behavior_timeout: +bt.value, timeout: +tt.value }), "Setup saved."));
     card.append(h("div", {}, lan, h("label", { for: "bt-lan" }, " Allow the sign-in browser on the local network"), h("p", { class: "small" }, "Off (recommended): only this computer can open it. On: anyone on your network who can reach this server can open it while a sign-in is running. It has no password of its own, so it closes by itself after the time below.")),
