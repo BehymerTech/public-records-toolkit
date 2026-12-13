@@ -399,7 +399,7 @@ CREATE TABLE IF NOT EXISTS saved_filters (
 CREATE TABLE IF NOT EXISTS ai_enrichments (
   id          TEXT PRIMARY KEY,
   action_id   TEXT NOT NULL REFERENCES actions(id),
-  kind        TEXT NOT NULL CHECK (kind IN ('fact','link')),
+  kind        TEXT NOT NULL CHECK (kind IN ('fact','link','finding')),
   payload     TEXT NOT NULL,                                -- JSON: what to record (entity ids resolved)
   summary     TEXT NOT NULL DEFAULT '',                     -- one readable line
   confidence  TEXT NOT NULL DEFAULT 'low',                  -- high | medium | low, as the AI stated it

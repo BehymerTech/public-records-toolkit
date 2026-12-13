@@ -9,7 +9,7 @@ change; this module checks all of it, and only then records anything.
   refused                malformed or unverifiable (quote not found, unknown evidence, unknown field): kept as proposed with the reason, never applied.
 Aliases and merges are never proposed this way (they change who someone is). Links made here are always `unverified`: only a person confirms a link.
 Everything applied is attributed to the AI pass, written to the task's history, and can be undone."""
-import json, re
+import hashlib, json, re
 from . import entity_match, store, triage
 
 ALLOWED_FIELDS = ("role", "title", "affiliation", "business_interest", "family_member", "email", "phone", "website", "address_on_filing", "employer", "education", "mention")
@@ -66,6 +66,8 @@ def proposal_key(kind, p):
     """What a proposed change IS, apart from where it came from: a fact is (record, field, value), a link is (the two records in either order, label)."""
     if kind == "fact":
         return ("fact", p.get("entity"), str(p.get("field", "")).lower(), str(p.get("value", "")).strip().lower())
+    if kind == "finding":
+        return ("finding", p.get("entity"), re.sub(r"\W+", " ", str(p.get("issue", "")).lower()).strip())
     return ("link", frozenset((p.get("a"), p.get("b"))), str(p.get("kind", "")).strip().lower())
 
 def twin(con, kind, payload, not_action=None, evidence=None):
@@ -97,7 +99,7 @@ def process(con, action_id, proposals, cfg=None, actor="ai"):
     out = {"applied": 0, "proposed": 0, "skipped": 0}
     ref = (con.execute("SELECT ref FROM actions WHERE id=?", (action_id,)).fetchone() or ["?"])[0]
     for p in (proposals or [])[:20]:
-        if not isinstance(p, dict) or p.get("type") not in ("fact", "link"):
+        if not isinstance(p, dict) or p.get("type") not in ("fact", "link", "finding"):
             out["skipped"] += 1; continue
         conf = str(p.get("confidence", "low")).lower()
         conf = conf if conf in CONFIDENCE else "low"
@@ -122,6 +124,15 @@ def process(con, action_id, proposals, cfg=None, actor="ai"):
                 problems.append("the value is not in the quote")
             payload = {"entity": eid, "field": field, "value": value, "date": str(p.get("date") or "")[:10], "entity_name": str(p.get("entity") or "")[:200]}
             summary = f"Add to {_name(con, eid) if eid else p.get('entity')}: {field} = {value}"
+        elif p["type"] == "finding":
+            # a finding for the register (what the investigator would write up): who it is about (optional), a short category, the issue, the detail. It is always recorded as open.
+            eid, why = resolve(con, p.get("entity")) if p.get("entity") else (None, "")
+            issue, detail = store.norm(str(p.get("issue", "")))[:500], store.norm(str(p.get("detail", "")))[:4000]
+            cat = re.sub(r"[^a-z0-9]+", "-", str(p.get("category") or "note").lower()).strip("-")[:40] or "note"
+            if why: problems.append(why)
+            if len(issue) < 10: problems.append("no issue stated")
+            payload = {"entity": eid, "category": cat, "issue": issue, "detail": detail, "entity_name": str(p.get("entity") or "")[:200]}
+            summary = f"Finding ({cat})" + (f" on {_name(con, eid)}" if eid else "") + f": {issue[:160]}"
         else:
             a, wa = resolve(con, p.get("from")); b, wb = resolve(con, p.get("to"))
             kind = store.norm(str(p.get("kind", "")))[:80]
@@ -145,8 +156,8 @@ def process(con, action_id, proposals, cfg=None, actor="ai"):
         if con.execute("SELECT 1 FROM ai_enrichments WHERE action_id=? AND kind=? AND payload=? AND evidence=? AND quote=? AND status IN ('proposed','applied')", (action_id, p["type"], json.dumps(payload), ev if text is not None else ev[:20], quote[:600])).fetchone():
             out["skipped"] += 1; continue                                   # the same change is already waiting or recorded for this task (a re-run proposes it again)
         eid_ = store.new_id()
-        auto = not problems and conf == "high" and cfg["auto_apply"] == "high"
-        reason = "; ".join(problems) if problems else ("" if auto else ("automatic changes are off" if conf == "high" else f"stated {conf} confidence"))
+        auto = not problems and conf == "high" and cfg["auto_apply"] == "high" and p["type"] != "finding"
+        reason = "; ".join(problems) if problems else ("" if auto else ("findings are always approved by a person" if p["type"] == "finding" else "automatic changes are off" if conf == "high" else f"stated {conf} confidence"))
         con.execute("INSERT INTO ai_enrichments(id,action_id,kind,payload,summary,confidence,evidence,quote,status,reason,created) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                     (eid_, action_id, p["type"], json.dumps(payload), summary[:300], conf, ev if text is not None else ev[:20], quote[:600], "proposed", reason, store.today()))
         if auto:
@@ -165,6 +176,8 @@ def missing_slots(kind, payload, summary="", reason="", con=None):
     named = re.findall(r"no record is named '([^']+)'", reason or "")
     out = []
     guess = lambda n: "Business" if ORG_WORDS.search(n) else "Person"
+    if kind == "finding":
+        return []                                                         # a finding about no record in particular is fine; one naming a record the case lacks is left unlinked
     if kind == "fact":
         if not p.get("entity"):
             n = p.get("entity_name") or (named[0] if named else "")
@@ -225,7 +238,15 @@ def apply(con, enrich_id, actor="", auto=False, create=None, use=None):
         triage.log(con, action_id, f"Created {t.lower()} record: {m['name']}", actor)
     ref = (con.execute("SELECT ref FROM actions WHERE id=?", (action_id,)).fetchone() or ["?"])[0]
     note = f"Added by the AI pass on task {ref}: “{quote[:200]}”"
-    if kind == "fact":
+    if kind == "finding":
+        if not p.get("issue"):
+            return False, "it is not complete enough to record"
+        evrow = con.execute("SELECT tier FROM evidence WHERE ev_id=?", (ev,)).fetchone() or ("",)
+        new_id = store.new_id()
+        ref_ = "AI-" + hashlib.sha1(f"{ev}|{p.get('entity')}|{p['issue']}".encode()).hexdigest()[:10]
+        con.execute("INSERT INTO findings(id,entity_id,category,status,role,issue,detail,notified,source_evidence,tier,record_ref,updated,loaded_from) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (new_id, p.get("entity") or None, p.get("category") or "note", "open", "", p["issue"], (p.get("detail") or "") + (f"\n\nSupporting words in {ev}: “{quote[:400]}”"), "", ev, evrow[0] or "", ref_, store.today(), "ai-pass"))
+    elif kind == "fact":
         if not p.get("entity") or not p.get("field") or not p.get("value"):
             return False, "it is not complete enough to record"
         evrow = con.execute("SELECT tier, source_location FROM evidence WHERE ev_id=?", (ev,)).fetchone() or ("", "")
@@ -248,7 +269,12 @@ def undo(con, enrich_id, actor=""):
     r = con.execute("SELECT action_id, kind, summary, status, applied_id FROM ai_enrichments WHERE id=?", (enrich_id,)).fetchone()
     if r is None or r[3] != "applied":
         return False
-    if r[1] == "fact":
+    if r[1] == "finding":
+        if con.execute("SELECT 1 FROM claim_findings WHERE finding_id=?", (r[4],)).fetchone():
+            return False                                                  # a claim now rests on it: not removed from under the claim
+        con.execute("DELETE FROM finding_history WHERE finding_id=?", (r[4],))
+        con.execute("DELETE FROM findings WHERE id=?", (r[4],))
+    elif r[1] == "fact":
         con.execute("DELETE FROM facts WHERE id=?", (r[4],))
     else:
         con.execute("DELETE FROM links WHERE id=?", (r[4],))
@@ -297,7 +323,7 @@ def bulk(con, ids, action, actor=""):
 
 def verified_proposed(con, action_ids=None):
     """Ids of proposed changes that passed every check and wait only for a person's approval (their only reason is the AI's stated confidence or the automatic setting)."""
-    q = "SELECT id FROM ai_enrichments WHERE status='proposed' AND (reason IN ('stated medium confidence','stated low confidence','automatic changes are off'))"
+    q = "SELECT id FROM ai_enrichments WHERE status='proposed' AND (reason IN ('stated medium confidence','stated low confidence','automatic changes are off','findings are always approved by a person'))"
     args = []
     if action_ids:
         q += f" AND action_id IN ({','.join('?' * len(action_ids))})"; args = list(action_ids)

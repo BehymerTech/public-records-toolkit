@@ -80,6 +80,38 @@ def _allow_on_hold(con):
     finally:
         con.execute("PRAGMA foreign_keys=ON")
 
+def _allow_findings_in_enrichments(con):
+    """Databases made before the AI pass could propose findings have a CHECK that allows only fact and link: rebuild ai_enrichments (new table, copy, drop, rename)."""
+    row = con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='ai_enrichments'").fetchone()
+    if not row or "'finding'" in row[0] or "'fact','link'" not in row[0]:
+        return
+    new_sql, n = re.subn(r"CREATE TABLE (IF NOT EXISTS )?[\"`\[]?ai_enrichments[\"`\]]?", "CREATE TABLE ai_enrichments_new", row[0], count=1)
+    new_sql = new_sql.replace("'fact','link'", "'fact','link','finding'", 1)
+    if n != 1 or "'finding'" not in new_sql:
+        raise RuntimeError("cannot upgrade the ai_enrichments table: unexpected definition")
+    cols = ",".join(r[1] for r in con.execute("PRAGMA table_info(ai_enrichments)"))
+    idx = [r[0] for r in con.execute("SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='ai_enrichments' AND sql IS NOT NULL")]
+    con.commit()
+    con.execute("PRAGMA foreign_keys=OFF")
+    try:
+        con.execute("BEGIN")
+        con.execute("DROP TABLE IF EXISTS ai_enrichments_new")
+        con.execute(new_sql)
+        con.execute(f"INSERT INTO ai_enrichments_new({cols}) SELECT {cols} FROM ai_enrichments")
+        con.execute("DROP TABLE ai_enrichments")
+        con.execute("ALTER TABLE ai_enrichments_new RENAME TO ai_enrichments")
+        for q in idx:
+            con.execute(q)
+        bad = con.execute("PRAGMA foreign_key_check").fetchall()
+        if bad:
+            raise RuntimeError(f"upgrading ai_enrichments broke {len(bad)} references; nothing was changed")
+        con.execute("COMMIT")
+    except Exception:
+        con.execute("ROLLBACK")
+        raise
+    finally:
+        con.execute("PRAGMA foreign_keys=ON")
+
 def _migrate(con):
     """Bring a database made by an earlier version up to date (columns added later)."""
     _allow_social(con)
@@ -97,6 +129,7 @@ def _migrate(con):
         if acols and c not in acols:
             con.execute(f"ALTER TABLE actions ADD COLUMN {c} {ddl}")
     _allow_on_hold(con)
+    _allow_findings_in_enrichments(con)
     fcols = {r[1] for r in con.execute("PRAGMA table_info(findings)")}
     if fcols and "status_manual" not in fcols:
         con.execute("ALTER TABLE findings ADD COLUMN status_manual INTEGER NOT NULL DEFAULT 0")     # 1 = a person set the status; a reload of the source file keeps it

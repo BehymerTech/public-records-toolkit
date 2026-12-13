@@ -2,7 +2,7 @@ import json, shutil, sys, tempfile, unittest, zipfile
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from datastore import aiqueue, capture, ingest, socialcap as social, store
+from datastore import aiqueue, browsersvc, capture, ingest, socialcap as social, store
 
 HARVEST = {"url": "https://www.facebook.com/RiverClub", "platform": "Facebook", "logged_in": True,
            "account": {"name": "Riverton Club", "handle": "RiverClub", "followers_count": "12", "following_count": "3"},
@@ -21,6 +21,7 @@ class Social(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, self.tmp)
         self.case = self.tmp / "case"; shutil.copytree(ROOT / "examples" / "sample-case", self.case)
         ingest.build(self.case, self.case / "datastore" / "case.db")
+        browsersvc.set_settings(self.case, home=str(self.tmp / "browser-home"))          # never the real saved logins
         self.con = store.connect(self.case / "datastore" / "case.db")
         self.acc = store.named(self.con, "Social", "@RiverClub (Facebook)")
         self.roe = store.person(self.con, "Roe Casey"); self.con.commit()

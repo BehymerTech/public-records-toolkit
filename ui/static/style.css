@@ -315,9 +315,9 @@ tr.subfact td { background: var(--surface); font-size: .92em; }
 tr.factsources > td { padding: 4px 0 8px 18px; border-left: 3px solid var(--accent); }
 
 /* Settings > Browser capture and Logs (no inline styles: the page's content security policy forbids them) */
-.signin-holder { width:100%; background:#000; }
-.signin-frame { display:block; width:100%; height:78vh; min-height:520px; border:1px solid var(--line); background:#000; }
+.signin-holder { width:100%; background:var(--surface); }
+.signin-frame { display:block; width:100%; height:78vh; min-height:520px; border:1px solid var(--line); background:var(--surface); }
 .signin-holder:fullscreen .signin-frame { height:100vh; }
 .signin-holder:-webkit-full-screen .signin-frame { height:100vh; }
 .w5 { width:5em; } .w6 { width:6em; }
-.logbox { max-height:60vh; overflow:auto; background:#111; color:#ddd; padding:.6em; font-size:12px; white-space:pre-wrap; }
+.logbox { max-height:60vh; overflow:auto; background:var(--surface); color:var(--fg); border:1px solid var(--line); padding:.6em; font-size:12px; white-space:pre-wrap; }

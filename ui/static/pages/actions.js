@@ -56,7 +56,7 @@ export async function render(root, api, arg = "") {
   delBtn.addEventListener("click", async () => { if (saved.value) { await api.del("/api/triage/filters/" + saved.value); await loadSaved(); } });
   // Bulk actions on the ticked rows.
   const bulkMsg = h("span", { class: "small", role: "status" });
-  const bulkSel = h("select", { id: "bulk-op", "aria-label": "Do this to the ticked rows" }, [["", "With the ticked rows…"], ["hand-off-ai", "Send to the AI pass"], ["take-back", "Take back (human task)"], ["assign:me", "Assign to me"], ["assign:", "Unassign"], ["approve-changes", "Approve the AI pass's verified changes"], ["dismiss-changes", "Dismiss the AI pass's proposed changes"], ["accept", "Accept AI results"], ["reject", "Reject AI results"], ["status:pending", "Mark pending"], ["status:on_hold", "Put on hold"], ["status:complete", "Mark complete"], ["priority:critical", "Priority: critical"], ["priority:high", "Priority: high"], ["priority:low", "Priority: low"], ["priority:", "Priority: automatic"]].map(([v, t]) => h("option", { value: v }, t)));
+  const bulkSel = h("select", { id: "bulk-op", "aria-label": "Do this to the ticked rows" }, [["", "With the ticked rows…"], ["hand-off-ai", "Send to the AI pass"], ["take-back", "Take back (human task)"], ["assign:me", "Assign to me"], ["assign:", "Unassign"], ["approve-changes", "Approve the AI pass's verified changes"], ["dismiss-changes", "Dismiss the AI pass's proposed changes"], ["accept-all", "Accept all: approve verified changes and accept the AI result"], ["accept", "Accept AI results"], ["reject", "Reject AI results"], ["status:pending", "Mark pending"], ["status:on_hold", "Put on hold"], ["status:complete", "Mark complete"], ["priority:critical", "Priority: critical"], ["priority:high", "Priority: high"], ["priority:low", "Priority: low"], ["priority:", "Priority: automatic"]].map(([v, t]) => h("option", { value: v }, t)));
   const bulkGo = h("button", { type: "button", class: "primary" }, "Apply");
   bulkGo.addEventListener("click", async () => {
     if (!bulkSel.value || !picked.size) { bulkMsg.textContent = "Tick some rows and choose what to do."; return; }
@@ -168,7 +168,7 @@ export async function render(root, api, arg = "") {
           picks.length ? h("div", { class: "small chgcreate" }, "No record is named exactly this: ", picks.map((x) => h("div", {}, `“${x.m.name}” → `, x.sel)), btn("Apply with this choice", makeAndApply, "primary")) : btn("Apply", decide("apply", "applying…"), "primary"), " ", btn("Dismiss", decide("dismiss", "dismissing…"))) : "");
       return li;
     };
-    const waiting = ch.filter((c) => c.status === "proposed" && c.evidence && c.quote && /^stated|^automatic/.test(c.reason));
+    const waiting = ch.filter((c) => c.status === "proposed" && c.evidence && c.quote && /^stated|^automatic|^findings are/.test(c.reason));
     const head = [h("strong", {}, "Changes by the AI pass"), " ", h("span", { class: "small" }, `${ch.filter((c) => c.status === "proposed").length} waiting · ${ch.filter((c) => c.status === "applied").length} recorded · ${ch.filter((c) => c.status === "dismissed").length} dismissed`)];
     if (waiting.length > 1) {
       const all = h("button", { type: "button", class: "primary" }, `Approve all ${waiting.length} verified`);
@@ -186,6 +186,12 @@ export async function render(root, api, arg = "") {
     const flip = h("button", { class: "link", type: "button", title: "Choose who works this first" }, a.ai_class === "ai" ? "make it a human task" : "send it to the AI pass");
     flip.addEventListener("click", async () => { try { await api.put(`/api/actions/${a.id}/ai-class`, { class: a.ai_class === "ai" ? "human" : "ai" }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } });
     box.append(h("span", { class: "badge " + (a.review_state === "needed" ? "new" : "") }, "AI pass"), " " + state + " · ", flip);
+    const nWait = (a.changes || []).filter((c) => c.status === "proposed" && c.evidence && c.quote && /^stated|^automatic|^findings are/.test(c.reason)).length;
+    if (nWait + (a.review_state === "needed" ? 1 : 0) > 0 && (nWait > 0 || a.ai_result)) {
+      const every = h("button", { class: "primary", type: "button", title: "Approve every verified change below and accept the AI's write-up" }, nWait ? `Accept all (${nWait} change${nWait > 1 ? "s" : ""}${a.review_state === "needed" ? " and the write-up" : ""})` : "Accept all");
+      every.addEventListener("click", async () => { every.disabled = true; every.textContent = "accepting…"; try { await api.post("/api/actions/bulk", { ids: [a.id], op: "accept-all" }); load(); } catch (e) { box.append(h("span", { class: "msg err" }, " could not accept: " + e.message)); every.disabled = false; } });
+      box.append(" ", every);
+    }
     if ((a.changes || []).length) box.append(changesBlock(a));
     if (a.ai_result) {
       const dec = (accepted) => async () => { try { await api.put(`/api/actions/${a.id}/review`, { accepted }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } };

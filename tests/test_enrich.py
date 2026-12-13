@@ -35,6 +35,23 @@ class Enrich(unittest.TestCase):
         self.assertTrue(enrich.undo(self.con, eid, "joe")); self.assertIsNone(self.con.execute("SELECT 1 FROM facts WHERE field='business_interest'").fetchone())
         self.assertEqual(self.status(), [("fact", "undone")])
 
+    def test_a_finding_is_proposed_never_recorded_automatically_and_goes_to_the_register_when_approved(self):
+        f = {"type": "finding", "entity": "Marisol Quillfeather", "category": "Conflict of Interest!", "issue": "Board member also owns a business named in the disclosure", "detail": "Check board votes.",
+             "confidence": "high", "evidence": "EV-0324", "quote": "Business: Marisol Quillfeather LLC (owner)"}
+        out = enrich.process(self.con, self.a, [f, dict(f, entity="", issue="Spouse is named on the disclosure and should be checked", quote="Spouse: Matthew Quillfeather.")])
+        self.assertEqual((out["applied"], out["proposed"]), (0, 2))                                          # even at high confidence: a person decides
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM findings WHERE loaded_from='ai-pass'").fetchone()[0], 0)
+        self.assertEqual(enrich.process(self.con, self.a, [f])["skipped"], 1)                                # the same finding is not proposed twice
+        ids = enrich.verified_proposed(self.con); self.assertEqual(len(ids), 2)                              # so "approve all" includes them
+        self.assertEqual(enrich.bulk(self.con, ids, "apply", "joe")["done"], 2)
+        rows = self.con.execute("SELECT entity_id, category, status, issue, source_evidence, loaded_from FROM findings WHERE loaded_from='ai-pass' ORDER BY issue").fetchall()
+        self.assertEqual(rows[0][1:], ("conflict-of-interest", "open", "Board member also owns a business named in the disclosure", "EV-0324", "ai-pass")); self.assertEqual(rows[0][0], self.j)
+        self.assertIsNone(rows[1][0])
+        eid = self.con.execute("SELECT id FROM ai_enrichments WHERE kind='finding' ORDER BY rowid").fetchone()[0]
+        self.assertTrue(enrich.undo(self.con, eid, "joe")); self.assertEqual(self.con.execute("SELECT COUNT(*) FROM findings WHERE loaded_from='ai-pass'").fetchone()[0], 1)
+        self.assertEqual(enrich.process(self.con, self.a, [dict(f, issue="short")])["proposed"], 1)           # an unusable one is kept for a person, with the reason
+        self.assertIn("no issue stated", self.con.execute("SELECT reason FROM ai_enrichments ORDER BY rowid DESC LIMIT 1").fetchone()[0])
+
     def test_deciding_one_change_leaves_its_siblings_untouched(self):
         enrich.process(self.con, self.a, [self.fact(confidence="medium"), self.fact(confidence="medium", field="role", value="Treasurer", quote="Treasurer: Marisol Quillfeather")])
         ids = [r[0] for r in self.con.execute("SELECT id FROM ai_enrichments ORDER BY rowid")]
@@ -135,6 +152,17 @@ class Enrich(unittest.TestCase):
         reply = 'x {"results": [{"id": "a", "result_md": "ok", "proposals": [{"type": "fact"}, 5]}, {"id": "b", "result_md": "ok2"}]} y'
         self.assertEqual(ai_sweep.parse_proposals(reply, {"a", "b"}), {"a": [{"type": "fact"}]})
         self.assertIn("ONLY when something still has to be done", ai_sweep.PROMPT)
+
+    def test_an_older_database_accepts_findings_after_the_upgrade(self):
+        import sqlite3, tempfile
+        d = tempfile.mkdtemp(); p = Path(d) / "case.db"
+        con = store.connect(p)
+        old = con.execute("SELECT sql FROM sqlite_master WHERE name='ai_enrichments'").fetchone()[0].replace("'fact','link','finding'", "'fact','link'")
+        con.execute("DROP TABLE ai_enrichments"); con.execute(old); con.commit(); con.close()
+        con = store.connect(p)                                                      # connecting upgrades it
+        self.assertIn("'finding'", con.execute("SELECT sql FROM sqlite_master WHERE name='ai_enrichments'").fetchone()[0])
+        a = aiqueue.add_task(con, "x")
+        con.execute("INSERT INTO ai_enrichments(id,action_id,kind,payload,status,created) VALUES ('e',?,'finding','{}','proposed','2026-01-01')", (a,))
 
 if __name__ == "__main__":
     unittest.main()

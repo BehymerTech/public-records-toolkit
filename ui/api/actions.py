@@ -251,7 +251,7 @@ def register(routes, ctx):
         ids, op, val = b.get("ids"), b.get("op"), b.get("value", "")
         if not isinstance(ids, list) or not ids or len(ids) > 200 or not all(isinstance(i, str) for i in ids):
             return 400, {"error": "choose between 1 and 200 tasks"}
-        if op not in ("hand-off-ai", "take-back", "assign", "status", "priority", "accept", "reject", "approve-changes", "dismiss-changes"):
+        if op not in ("hand-off-ai", "take-back", "assign", "status", "priority", "accept", "reject", "approve-changes", "dismiss-changes", "accept-all"):
             return 400, {"error": "unknown operation"}
         if op == "status" and val not in STATUSES:
             return 400, {"error": "status must be new, pending, complete or on_hold"}
@@ -281,6 +281,10 @@ def register(routes, ctx):
                     ids2 = enrich.verified_proposed(con, [i])
                     r2 = enrich.bulk(con, ids2, "apply" if op == "approve-changes" else "dismiss", me)
                     ok = r2["done"] > 0
+                elif op == "accept-all":                         # approve every verified change on the task, then accept the AI's write-up
+                    r2 = enrich.bulk(con, enrich.verified_proposed(con, [i]), "apply", me)
+                    acc = row[3] == "needed" and aiqueue.review(con, i, True, me, "", "") is not None
+                    ok = r2["done"] > 0 or acc
                 elif op in ("accept", "reject") and row[3] == "needed":
                     ok = aiqueue.review(con, i, op == "accept", me, str(b.get("comment") or ""), b.get("then") or "") is not None
                 if ok: done += 1
