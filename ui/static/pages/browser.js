@@ -9,7 +9,7 @@ export async function render(root, api) {
   const draw = async () => {
     let s;
     try { s = await api.get("/api/browser"); } catch (e) { say(e.message, false); return; }
-    box.replaceChildren(setupCard(s), loginsCard(s), settingsCard(s));
+    box.replaceChildren(setupCard(s), s.login.running ? loginSession(s) : "", loginsCard(s), settingsCard(s));
     clearTimeout(timer);
     if (s.build.state === "building" || s.login.running) timer = setTimeout(() => { if (box.isConnected) draw(); }, 4000);
   };
@@ -38,7 +38,7 @@ export async function render(root, api) {
       renew.addEventListener("click", () => startLogin(p.name, p.url));
       return h("tr", {}, h("td", {}, p.name), h("td", {}, p.saved), h("td", {}, p.tested ? (p.works ? "works " : "FAILED ") + p.tested : "not tested"), h("td", {}, test, " ", renew, " ", del));
     }))) : h("p", { class: "small" }, "No saved logins yet."));
-    if (s.login.running) { card.append(loginSession(s)); return card; }
+    if (s.login.running) { card.append(h("p", { class: "small" }, "A sign-in is open above.")); return card; }
     const site = h("input", { size: 14, value: "facebook", "aria-label": "Name of the site" }), url = h("input", { size: 36, value: "https://www.facebook.com/", "aria-label": "Sign-in address" });
     const go = h("button", { class: "primary", type: "button" }, "Sign in…");
     go.addEventListener("click", () => startLogin(site.value, url.value));
@@ -48,20 +48,25 @@ export async function render(root, api) {
 
   function startLogin(name, url) { return act(() => api.post("/api/browser/login/start", { name, url }), "The sign-in browser is open below."); }
 
+  // The sign-in window: a card of its own, the full width of the page, tall, with a full-screen button (the window scales to fit).
   function loginSession(s) {
     const set = s.settings, host = location.hostname, local = host === "localhost" || host === "127.0.0.1";
-    const wrap = h("div", { class: "gap" }, h("h3", {}, "Sign in now"));
-    if (set.local_only && !local) {
-      wrap.append(h("p", { class: "notice" }, "The sign-in browser is limited to this computer, but you opened the toolkit from another one. Open the toolkit as http://localhost:" + location.port + " on the server, or turn on “Allow the sign-in browser on the local network” below and start again."));
-    } else {
-      wrap.append(h("p", {}, "Sign in to the site in the window below (it runs in a container on the server, not in your browser). When you are signed in, click ", h("strong", {}, "Save this login"), ". Time left: about " + s.login.minutes_left + " minutes."),
-        h("iframe", { src: `http://${host}:${set.port}/vnc/?host=${host}&port=${set.vnc_port}&password=vncpassw0rd!`, style: "width:100%;height:560px;border:1px solid #888", title: "Sign-in browser" }));
-    }
-    const save = h("button", { class: "primary", type: "button" }, "Save this login"), stop = h("button", { class: "secondary", type: "button" }, "Close without saving");
+    const card = h("div", { class: "card gap", style: "width:100%" }, h("h2", {}, "Sign in now"));
+    const save = h("button", { class: "primary", type: "button" }, "Save this login"), stop = h("button", { class: "secondary", type: "button" }, "Close without saving"), full = h("button", { class: "secondary", type: "button" }, "Full screen");
     save.addEventListener("click", () => act(() => api.post("/api/browser/login/save", {}), "Login saved."));
     stop.addEventListener("click", () => act(() => api.post("/api/browser/login/stop", {}), "Closed."));
-    wrap.append(save, " ", stop);
-    return wrap;
+    card.append(h("p", {}, "Sign in to the site in the window below (it runs in a container on the server, not in your browser). When you are signed in, click ", h("strong", {}, "Save this login"), ". About " + s.login.minutes_left + " minutes left."), h("p", {}, save, " ", stop, " ", full));
+    if (set.local_only && !local) {
+      card.append(h("p", { class: "notice" }, "The sign-in browser is limited to this computer, but you opened the toolkit from another one. Open the toolkit as http://localhost:" + location.port + " on the server, or turn on \u201cAllow the sign-in browser on the local network\u201d under Setup and start again."));
+      full.hidden = true;
+      return card;
+    }
+    const frame = h("iframe", { src: `http://${host}:${set.port}/vnc/?host=${host}&port=${set.vnc_port}&password=vncpassw0rd!&autoconnect=true&resize=scale`, allow: "fullscreen; clipboard-read; clipboard-write", allowfullscreen: "", title: "Sign-in browser", style: "width:100%;height:78vh;min-height:520px;border:1px solid #888;background:#000;display:block" });
+    const holder = h("div", { style: "width:100%;background:#000" }, frame);
+    full.addEventListener("click", () => { const el = holder; (el.requestFullscreen || el.webkitRequestFullscreen).call(el); });
+    document.addEventListener("fullscreenchange", () => { frame.style.height = document.fullscreenElement === holder ? "100vh" : "78vh"; });
+    card.append(holder, h("p", { class: "small" }, "Press Esc to leave full screen."));
+    return card;
   }
 
   function settingsCard(s) {
