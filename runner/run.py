@@ -103,6 +103,20 @@ def entity_index(con):
             out.append({"n": name, "t": t, "id": eid})                # an acronym ("RCS") is too ambiguous to find in text; a longer alias is matched like the name
     return out
 
+def known_businesses(con):
+    """What the case holds about each business that carries an EIN, whichever source recorded it: {ein digits: {"_name": entity name, field: [values]}}."""
+    out = {}
+    for eid, name, ein in con.execute("SELECT e.id, e.name, f.value FROM entities e JOIN facts f ON f.entity_id=e.id WHERE e.type='Business' AND f.field='ein'"):
+        digits = re.sub(r"\D", "", ein or "")
+        if len(digits) != 9:
+            continue
+        rec = out.setdefault(digits, {"_name": name})
+        for field, value in con.execute("SELECT field, value FROM facts WHERE entity_id=? AND field IN ('address','care_of','ntee_code','irs_ruling_year','irs_status','irs_subsection','irs_asset_amount','irs_income_amount','irs_revenue_amount')", (eid,)):
+            rec.setdefault(field, [])
+            if value not in rec[field]:
+                rec[field].append(value)
+    return out
+
 def expand_inputs(spec, case_dir, inputs, db_path=None):
     """Fill in inputs that come from the case itself, for connectors that declare it (the connector never sees the case path):
       tag_people: {state_id_input, name_input}   the `tags` input (tag ids or names, comma separated) becomes the state IDs of the people carrying those tags,
@@ -113,6 +127,12 @@ def expand_inputs(spec, case_dir, inputs, db_path=None):
         con = store.connect(db_path or Path(case_dir) / "datastore" / "case.db")
         try:
             inputs = {**inputs, "entities": entity_index(con)}
+        finally:
+            con.close()
+    if spec.get("known_businesses"):                               # the connector reports only what differs from what the case already holds about a business
+        con = store.connect(db_path or Path(case_dir) / "datastore" / "case.db")
+        try:
+            inputs = {**inputs, "known": known_businesses(con)}
         finally:
             con.close()
     tp = spec.get("tag_people")

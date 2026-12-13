@@ -1,0 +1,52 @@
+{
+ "canary": {
+  "ein": "200097189",
+  "name": "MOZILLA FOUNDATION",
+  "city": "SAN FRANCISCO",
+  "state": "CA"
+ },
+ "search": {
+  "harbor note club": [
+   {
+    "zip": "45402-1234",
+    "tax_period": 202412,
+    "subsection": 3,
+    "street": "1 N MAIN ST",
+    "status": 1,
+    "state": "OH",
+    "sort_name": null,
+    "ruling": 202301,
+    "revenue_amt": 1200,
+    "ntee_cd": "A68",
+    "name": "HARBOR NOTE CLUB INC",
+    "income_amt": 1200,
+    "ico": null,
+    "ein": "991234567",
+    "city": "RIVERTON",
+    "asset_amt": 5000
+   }
+  ],
+  "nothing here": []
+ },
+ "orgs": {
+  "991234567": {
+   "zip": "45402-1234",
+   "tax_period": 202412,
+   "subsection": 3,
+   "street": "1 N MAIN ST",
+   "status": 1,
+   "state": "OH",
+   "sort_name": null,
+   "ruling": 202301,
+   "revenue_amt": 1200,
+   "ntee_cd": "A68",
+   "name": "HARBOR NOTE CLUB INC",
+   "income_amt": 1200,
+   "ico": null,
+   "ein": "991234567",
+   "city": "RIVERTON",
+   "asset_amt": 5000
+  },
+  "990000001": null
+ }
+}

@@ -13,17 +13,17 @@ class Secrets(unittest.TestCase):
         os.environ.pop("COURTLISTENER_API_TOKEN", None)
 
     def test_store_is_private_validated_and_never_listed_with_values(self):
-        self.assertFalse(secrets.status(self.case, self.specs)[0]["set"])
+        self.assertFalse(next(r for r in secrets.status(self.case, self.specs) if r["name"] == "COURTLISTENER_API_TOKEN")["set"])
         secrets.put(self.case, self.specs, "COURTLISTENER_API_TOKEN", "abc123")
         f = self.case / "secrets" / "secrets.yaml"
         self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600); self.assertEqual(stat.S_IMODE(f.parent.stat().st_mode), 0o700)
-        row = secrets.status(self.case, self.specs)[0]
+        row = next(r for r in secrets.status(self.case, self.specs) if r["name"] == "COURTLISTENER_API_TOKEN")
         self.assertEqual((row["set"], row["source"], "abc123" in repr(row)), (True, "stored", False))
         for bad in ("", "has space", "x" * 501):
             with self.assertRaises(ValueError): secrets.put(self.case, self.specs, "COURTLISTENER_API_TOKEN", bad)
         with self.assertRaises(ValueError): secrets.put(self.case, self.specs, "NOT_DECLARED", "v")
         secrets.clear(self.case, self.specs, "COURTLISTENER_API_TOKEN")
-        self.assertFalse(secrets.status(self.case, self.specs)[0]["set"])
+        self.assertFalse(next(r for r in secrets.status(self.case, self.specs) if r["name"] == "COURTLISTENER_API_TOKEN")["set"])
 
     def test_only_the_declaring_connector_gets_it_and_a_missing_one_is_a_clear_error_and_blocks_the_schedule(self):
         spec = self.specs["us-courtlistener"]

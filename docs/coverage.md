@@ -14,6 +14,7 @@ system. Pick a row marked **open**, run `python3 tools/new_connector.py`, and op
 | `us/courtlistener` | Federal court dockets, opinions, oral arguments, judges | search query and mode are inputs; needs a free API token |
 | `us/rdap` | Domain and IP registration records | a domain or IP is the input |
 | `us/irs-eo-bmf` | Tax-exempt organizations (EIN, address, classification, reported amounts) | a state and name fragments are inputs |
+| `us/charityapi` | The same IRS tax-exempt data through the CharityAPI.org API (needs a key): name search or EIN lookup, files only what is new or different from the case | an API key, names and/or EINs; interchangeable with `us/irs-eo-bmf` |
 | `us/propublica-nonprofits` | Form 990 filings: revenue, expenses, assets, officer pay | search or EIN; no key |
 | `us/usaspending` | Federal contracts and grants by recipient | recipient name, years |
 | `us/sec-edgar` | SEC filings by company | not yet verified live (needs a contact User-Agent) |

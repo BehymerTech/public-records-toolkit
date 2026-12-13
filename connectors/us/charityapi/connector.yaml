@@ -1,0 +1,32 @@
+id: us-charityapi
+jurisdiction: US
+title: Tax-exempt organizations from the IRS master file, via the CharityAPI.org API (name search or EIN lookup, reports only what differs from the case)
+tier: T1
+sensitivity: normal
+fetch: python3 fetch.py
+inputs:
+  - {name: terms, type: string, required: false, note: "comma-separated organization names to search for, e.g. 'example club, sample foundation' (at least 3 characters each)"}
+  - {name: eins, type: string, required: false, note: "comma-separated EINs to look up directly (with or without the dash). Use this for a nonprofit that is not a public charity: the name search covers public charities only"}
+  - {name: state, type: string, required: false, note: "optional two-letter state code that narrows the name search, e.g. oh"}
+  - {name: city, type: string, required: false, note: "optional city that narrows the name search"}
+  - {name: canary, type: boolean, required: false, note: "default true: first look up a known organization (Mozilla Foundation) and stop with an error if the answer is not what it should be, so a broken key or a changed API is never mistaken for 'no results'"}
+  - {name: fixture, type: path, required: false, note: "offline JSON; used by tests (no network call is made)"}
+secrets:
+  - {name: CHARITYAPI_KEY, label: CharityAPI.org API key (the live key, starting live-), help_url: "https://www.charityapi.org/signup", required: true}
+known_businesses: true        # the runner passes what the case already holds for each business with an EIN; only new or different records are filed
+emits:
+  evidence: {type: records-api}
+  facts:
+    - {entity_type: Business, field: ein}
+    - {entity_type: Business, field: address}
+    - {entity_type: Business, field: care_of}
+    - {entity_type: Business, field: ntee_code}
+    - {entity_type: Business, field: irs_ruling_year}
+    - {entity_type: Business, field: irs_status}
+    - {entity_type: Business, field: irs_subsection}
+    - {entity_type: Business, field: irs_asset_amount}
+    - {entity_type: Business, field: irs_income_amount}
+    - {entity_type: Business, field: irs_revenue_amount}
+polling: {recommended: weekly, minimum: daily}
+rate_limit: "free plan: 200 requests/hour; each run uses one request per term and EIN, plus one for the check"
+terms_note: "API reference: https://docs.charityapi.org (base https://api.charityapi.org, key sent in the apikey header; data is the IRS Business Master File, updated monthly). Name search returns public charities that are currently listed; an EIN lookup covers every listed nonprofit. Read their terms before heavy use. This connector provides the same facts as us-irs-eo-bmf, so either can be configured for the same watch."
