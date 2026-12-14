@@ -14,7 +14,8 @@ nav a[aria-current="page"] { color:var(--fg); background:var(--surface-2); box-s
 select, input { font:inherit; color:var(--fg); background:var(--surface-2); border:1px solid var(--line); border-radius:8px; padding:7px 10px; }
 select:hover, input:hover { border-color:var(--muted); }
 :focus-visible { outline:2px solid var(--accent); outline-offset:2px; box-shadow:var(--glow); }
-main { padding:28px; max-width:max(1120px, 80vw); margin:0 auto; }       /* pages use 80% of the screen (never narrower than 1120px) */
+:root { --page-width:90vw; }                                                /* Settings > Appearance: 75-95% in 5% steps, default 90% */
+main { padding:28px; max-width:max(1120px, var(--page-width)); margin:0 auto; }       /* pages use that share of the screen (never narrower than 1120px) */
 .cols { display:grid; grid-template-columns:300px 1fr; gap:24px; align-items:start; }
 @media (max-width: 780px) { .cols { grid-template-columns:1fr; } main { padding:16px; } }
 .card { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); padding:18px 20px; }

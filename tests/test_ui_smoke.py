@@ -260,6 +260,19 @@ class Smoke(unittest.TestCase):
         self.assertEqual(a["lane"], "Business"); self.assertGreater(a["marks"], 0)
         self.assertIn("Businesses", a["groups"]); self.assertIn("People", a["groups"])
 
+    def test_card_width_is_set_in_settings_and_kept_on_every_page(self):
+        pick = """const sel = document.getElementById('fx-width'); const opts = [...sel.options].map((o) => o.value);
+                  const before = document.querySelector('main').getBoundingClientRect().width;
+                  sel.value = '95'; sel.dispatchEvent(new Event('change')); await new Promise((r) => setTimeout(r, 100));
+                  return {opts, def: [...sel.options].find((o) => o.defaultSelected).value, before, after: document.querySelector('main').getBoundingClientRect().width};"""
+        later = """const w = document.querySelector('main').getBoundingClientRect().width; localStorage.removeItem('prt-card-width'); return {w};"""
+        r = self.visit([["#settings", ["#fx-width"], pick], ["#triage", ["table"], later]])
+        self.assertEqual(r["#settings"]["errors"], []); self.assertEqual(r["#triage"]["errors"], [])
+        a = r["#settings"]["after"]
+        self.assertEqual(a["opts"], ["75", "80", "85", "90", "95"]); self.assertEqual(a["def"], "90")
+        self.assertEqual(round(a["before"]), 1260); self.assertEqual(round(a["after"]), 1330)     # 90% then 95% of the 1400px test window
+        self.assertEqual(round(r["#triage"]["after"]["w"]), 1330)                                # kept after a reload, on another page
+
     def test_an_irs_row_naming_a_business_is_placed_by_a_person(self):
         js = """const sel = document.querySelector('.cand-open select'); const opts = [...sel.options].map((o) => o.value);
                 sel.value = 'unrelated'; sel.dispatchEvent(new Event('change'));

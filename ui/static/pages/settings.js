@@ -1,6 +1,6 @@
 // Settings: what is running, and a restart button that needs no terminal and no root password.
 import { h, tabs } from "/app.js";
-import { EFFECTS, removeEffect, setRemoveEffect, leave } from "/effects.js";
+import { EFFECTS, removeEffect, setRemoveEffect, leave, WIDTHS, cardWidth, setCardWidth } from "/effects.js";
 
 const fmtUp = (s) => s < 90 ? `${s} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : s < 172800 ? `${(s / 3600).toFixed(1)} hours` : `${Math.round(s / 86400)} days`;
 
@@ -90,8 +90,13 @@ function appearanceCard() {
   sel.addEventListener("change", () => { setRemoveEffect(sel.value); preview(); });
   const again = h("button", { type: "button", class: "secondary" }, "Preview");
   again.addEventListener("click", preview);
+  // card width: how much of the window the pages use, applied at once
+  const width = h("select", { id: "fx-width" }, WIDTHS.map((v) => h("option", { value: v, selected: v === cardWidth() }, `${v}%${v === 90 ? " (default)" : ""}`)));
+  width.addEventListener("change", () => setCardWidth(width.value));
   return h("div", { class: "card gap" }, h("h2", {}, "Appearance"),
     h("p", { class: "small" }, "Saved in this browser only, like the theme. If your system asks for reduced motion, cards are removed without an effect."),
+    h("label", { for: "fx-width" }, "Card width (share of the window the pages use)"), h("div", {}, width),
+    h("p", { class: "small" }, "Pages never get narrower than 1,120 pixels, so on a small screen this changes little. The timeline, boards and connections pages always use the full width."),
     h("label", { for: "fx-remove" }, "When a Triage card is marked complete"), h("div", {}, sel, " ", again), stage);
 }
 
