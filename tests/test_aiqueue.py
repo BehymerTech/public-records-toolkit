@@ -230,7 +230,7 @@ class SendToTriage(unittest.TestCase):
         r = aiqueue.send_evidence(self.con, "EV-0042", "Check the 2019 vote", "joe")
         self.assertEqual(r["state"], "added"); self.assertEqual(r["ref"], "DOC-EV-0042")
         st, ai, rev, nxt = self.task()
-        self.assertEqual((st, ai, rev), ("new", "queued", ""))
+        self.assertEqual((st, ai, rev), ("pending", "queued", ""))   # sent to the AI pass: pending, waiting on it
         self.assertIn("short summary", nxt); self.assertIn("next steps", nxt)
         self.assertEqual(self.con.execute("SELECT body, kind FROM comments WHERE target_id=?", (r["id"],)).fetchall(), [("Check the 2019 vote", "human")])
         self.assertEqual(aiqueue.send_evidence(self.con, "EV-0042")["state"], "already")             # queued: not added twice
@@ -243,7 +243,7 @@ class SendToTriage(unittest.TestCase):
         r = aiqueue.send_evidence(self.con, "EV-0042", actor="joe")
         self.assertEqual((r["id"], r["state"]), (aid, "queued"))
         st, ai, rev, nxt = self.task()
-        self.assertEqual((st, ai, rev), ("new", "queued", ""))
+        self.assertEqual((st, ai, rev), ("pending", "queued", ""))   # sent to the AI pass: pending, waiting on it
         self.assertIn("next steps", nxt)                                                            # older wording brought up to date
         self.assertTrue(self.con.execute("SELECT COUNT(*) FROM action_events WHERE action_id=? AND summary LIKE 'Reopened%'", (aid,)).fetchone()[0])
 

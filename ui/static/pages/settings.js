@@ -1,13 +1,15 @@
 // Settings: what is running, and a restart button that needs no terminal and no root password.
 import { h, tabs } from "/app.js";
+import { mountGoghBrowser } from "/theme.js";
 import { EFFECTS, removeEffect, setRemoveEffect, leave, WIDTHS, cardWidth, setCardWidth } from "/effects.js";
 
 const fmtUp = (s) => s < 90 ? `${s} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : s < 172800 ? `${(s / 3600).toFixed(1)} hours` : `${Math.round(s / 86400)} days`;
 
 export async function render(root, api, arg = "") {
-  const tab = arg === "users" ? "users" : ["activity", "logs", "logs/raw"].includes(arg) ? "logs" : "", body = h("div");
-  root.append(h("h2", {}, "Settings"), tabs("#settings", [["", "Server and tokens"], ["users", "Users"], ["logs", "Logs"]], tab, "Settings sections"), body);
+  const tab = ["users", "themes"].includes(arg) ? arg : ["activity", "logs", "logs/raw"].includes(arg) ? "logs" : "", body = h("div");
+  root.append(h("h2", {}, "Settings"), tabs("#settings", [["", "Server and tokens"], ["users", "Users"], ["themes", "Themes"], ["logs", "Logs"]], tab, "Settings sections"), body);
   if (tab === "users") return usersTab(body, api);
+  if (tab === "themes") return themesTab(body);
   if (tab === "logs") return logsTab(body, api, arg === "logs/raw");
   return renderMain(body, api);
 }
@@ -72,7 +74,7 @@ async function renderMain(root, api) {
       restart, confirm, msg),
     appearanceCard(),
     h("div", { class: "card gap" }, h("h2", {}, "Other settings"),
-      h("ul", { class: "runs" }, h("li", {}, "Theme: the picker in the page header."), h("li", {}, h("a", { href: "#workflows/connectors" }, "Connector schedules"), ": set on each saved connector."),
+      h("ul", { class: "runs" }, h("li", {}, "Theme: the picker in the page header; about 1,300 more under ", h("a", { href: "#settings/themes" }, "Themes"), "."), h("li", {}, h("a", { href: "#workflows/connectors" }, "Connector schedules"), ": set on each saved connector."),
         h("li", {}, "Server options (port, allowed host names, scheduler on or off) are set when it starts: see Run at boot in the ", h("a", { href: "#help" }, "README"), "."))));
 }
 
@@ -98,6 +100,16 @@ function appearanceCard() {
     h("label", { for: "fx-width" }, "Card width (share of the window the pages use)"), h("div", {}, width),
     h("p", { class: "small" }, "Pages never get narrower than 1,120 pixels, so on a small screen this changes little. The timeline, boards and connections pages always use the full width."),
     h("label", { for: "fx-remove" }, "When a Triage card is marked complete"), h("div", {}, sel, " ", again), stage);
+}
+
+// Themes: the Gogh terminal colour schemes, searchable, with swatches; a click applies one in this browser (like the header picker).
+function themesTab(root) {
+  const slot = h("div");
+  root.append(h("div", { class: "card gap" }, h("h2", {}, "More themes"),
+    h("p", { class: "small" }, "Colour schemes from ", h("a", { href: "https://github.com/Gogh-Co/Gogh", target: "_blank", rel: "noopener" }, "Gogh"),
+      " (MIT licence), turned into toolkit themes. Colours were nudged where needed so text stays readable (WCAG AA). Click one to use it; it is saved in this browser only. The built-in themes stay in the header picker."),
+    slot));
+  mountGoghBrowser(slot, h);
 }
 
 async function usersTab(root, api) {

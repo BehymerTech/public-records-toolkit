@@ -46,6 +46,26 @@ class ThemeTests(unittest.TestCase):
                     low.append(f"{name}: {a} on {b} = {c:.2f}")
         self.assertEqual(low, [])
 
+    def test_gogh_themes_are_complete_unique_and_readable(self):
+        data = json.loads((STATIC / "themes-gogh.json").read_text())
+        self.assertIn("Gogh", data["license"])
+        gogh = data["themes"]
+        self.assertGreater(len(gogh), 1000)
+        ids = [t["id"] for t in gogh]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertTrue(all(re.fullmatch(r"gogh-[a-z0-9-]+", i) for i in ids))
+        self.assertFalse(set(ids) & {t["id"] for t in self.listed})
+        for t in gogh:
+            self.assertIn(t["scheme"], ("dark", "light"), t["id"])
+            self.assertEqual([k for k in TOKENS if k not in t["vars"]], [], t["id"])
+        pairs = [("fg", "bg"), ("fg", "surface"), ("fg", "surface-2"), ("muted", "bg"), ("muted", "surface"), ("muted", "surface-2"),
+                 ("accent", "bg"), ("accent", "surface"), ("accent", "surface-2"), ("btn-fg", "btn-bg"),
+                 ("ok", "surface"), ("err", "surface"), ("err", "bg"), ("warn", "warn-bg")]
+        low = [f"{t['id']}: {a} on {b}" for t in gogh for a, b in pairs if contrast(t["vars"][a], t["vars"][b]) < 4.5]
+        self.assertEqual(low, [])
+        for want in ("gogh-dracula", "gogh-nord", "gogh-gruvbox-dark", "gogh-github-light"):
+            self.assertIn(want, ids)
+
     def test_style_sheet_uses_tokens_not_literal_colors(self):
         css = (STATIC / "style.css").read_text()
         self.assertEqual(re.findall(r"#[0-9a-fA-F]{3,8}\b", css), [])

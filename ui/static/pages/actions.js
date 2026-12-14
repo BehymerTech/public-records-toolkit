@@ -72,7 +72,13 @@ export async function render(root, api, arg = "") {
   bulkGo.addEventListener("click", async () => {
     if (!bulkSel.value || !picked.size) { bulkMsg.textContent = "Tick some rows and choose what to do."; return; }
     const [op, ...v] = bulkSel.value.split(":");
-    try { const r = await api.post("/api/actions/bulk", { ids: [...picked], op, value: v.join(":") }); bulkMsg.textContent = `${r.done} done${r.skipped.length ? `; skipped ${r.skipped.join(", ")} (not applicable)` : ""}.`; picked.clear(); bulkSel.value = ""; load(); }
+    try {
+      const ids = [...picked], r = await api.post("/api/actions/bulk", { ids, op, value: v.join(":") });
+      bulkMsg.textContent = `${r.done} done${r.skipped.length ? `; skipped ${r.skipped.join(", ")} (not applicable)` : ""}.`; picked.clear(); bulkSel.value = "";
+      const leaving = op === "hand-off-ai" ? ids.map((id) => body.querySelector(`tr[data-id="${id}"]`)).filter((tr) => tr && tr._task && !r.skipped.includes(tr._task.ref)) : [];
+      if (leaving.length) leaving.forEach((tr) => dropRow(tr, tr._task, tr._task.status, true));    // sent rows leave like completed ones
+      else load();
+    }
     catch (e) { bulkMsg.textContent = e.message; }
   });
   const pickAll = h("input", { type: "checkbox", "aria-label": "Tick every row shown" });
@@ -123,20 +129,26 @@ export async function render(root, api, arg = "") {
         load(false);
       } catch (e) { note.textContent = "could not save: " + e.message; }
     });
-    return h("tr", {},
+    return Object.assign(h("tr", { "data-id": a.id },
       h("td", {}, pick(a), h("a", { class: "refl", href: "#triage/" + a.id, title: refHelp(a.ref) || "open this task" }, a.ref)), h("td", {}, KINDS[a.kind] || a.kind),
       h("td", { class: "cell-title" }, h("a", { href: "#triage/" + a.id }, a.title), ownerLine(a), when(a), a.status_text ? h("div", { class: "small" }, a.status_text) : "", a.next_step ? h("div", { class: "small" }, "Next: " + a.next_step) : "", inlineComments(a, aiBlock(a))),
       h("td", {}, evLinks(a.source_evidence)),
-      h("td", {}, sel, note, h("div", { class: "small" }, "Phase: " + a.phase), a.attention.length ? h("div", { class: "warnflag small" }, a.attention.join("; ")) : ""));
+      h("td", {}, sel, note, h("div", { class: "small" }, "Phase: " + a.phase), a.attention.length ? h("div", { class: "warnflag small" }, a.attention.join("; ")) : "")), { _task: a });
   }
   // A task marked complete leaves the list at once (unless the Status filter shows completed tasks), so the queue gets shorter as you work.
   // A one-line note takes its place for a few seconds, with Undo, which puts the old status back.
   const hidesComplete = () => !!f.status && !f.status.split(",").includes("complete");
-  function dropRow(tr, a, was) {
+  // Sending a task to the AI pass takes it off the list the same way (it becomes pending, waiting on the AI); Undo takes it back and restores the status.
+  function dropRow(tr, a, was, sent = false) {
+    if (!tr) return load();
     const undo = h("button", { class: "link", type: "button" }, "Undo");
-    const gone = h("tr", { class: "rowgone", "data-ref": a.ref }, h("td", { colspan: 5, class: "small" }, h("span", { class: "badge complete" }, "Done"), ` ${a.ref} marked complete and taken off this list. `, undo));
+    const gone = h("tr", { class: "rowgone", "data-ref": a.ref }, h("td", { colspan: 5, class: "small" }, h("span", { class: "badge " + (sent ? "pending" : "complete") }, sent ? "Sent" : "Done"),
+      sent ? ` ${a.ref} sent to the AI pass (now pending) and taken off this list. ` : ` ${a.ref} marked complete and taken off this list. `, undo));
     let t;
-    undo.addEventListener("click", async () => { clearTimeout(t); undo.disabled = true; try { await api.put(`/api/actions/${a.id}/status`, { status: was, why: "undo" }); } finally { load(); } });
+    undo.addEventListener("click", async () => {
+      clearTimeout(t); undo.disabled = true;
+      try { if (sent) await api.put(`/api/actions/${a.id}/hand-off`, { to: "you" }); if (was !== (sent ? "pending" : "complete")) await api.put(`/api/actions/${a.id}/status`, { status: was, why: "undo" }); } finally { load(); }
+    });
     leave(tr).then(() => { tr.replaceWith(gone); blip(body); t = setTimeout(() => { gone.classList.add("rowleaving"); setTimeout(() => gone.remove(), 300); }, 8000); });   // the effect is chosen in Settings > Appearance
     load(false);                                                                  // tiles and counts catch up; the rest of the list stays where it is
   }
@@ -152,7 +164,7 @@ export async function render(root, api, arg = "") {
     const urgent = ["critical", "high"].includes(a.urgency) && a.owner !== "done";
     const line = h("div", { class: "small" }, h("span", { class: "badge waiting " + (urgent ? "urg-" + a.urgency : a.owner === "you" ? "new" : a.owner === "done" ? "complete" : "pending"), title: `Urgency ${a.urgency}${a.urgency_why ? ": " + a.urgency_why : ""}. ${a.owner_why}` },
       (a.owner === "done" ? "Done" : a.owner === "you" && !a.assignee ? "In the triage queue" : "Waiting on " + (a.owner === "you" ? (a.assignee && a.assignee === whoami ? "you" : a.assignee) : who.toLowerCase().replace("ai pass", "the AI pass").replace("agency", "the agency"))) + (urgent ? " · " + a.urgency : "")), " " + a.owner_why + (a.assignee && a.owner !== "you" ? " · assigned to " + a.assignee : ""));
-    const pass = async (to) => { try { await api.put(`/api/actions/${a.id}/hand-off`, { to }); load(); } catch (e) { line.textContent = "could not pass it on: " + e.message; } };
+    const pass = async (to) => { try { await api.put(`/api/actions/${a.id}/hand-off`, { to }); to === "ai" ? dropRow(line.closest("tr"), a, a.status, true) : load(); } catch (e) { line.textContent = "could not pass it on: " + e.message; } };
     if (a.owner === "you" || a.owner === "agency") {
       const b = h("button", { class: "link", type: "button", title: "Queue this for the AI pass again; it will read your comments and its earlier write-up" }, "send to the AI pass");
       b.addEventListener("click", () => pass("ai")); line.append(" · ", b);
@@ -208,7 +220,10 @@ export async function render(root, api, arg = "") {
     const state = a.review_state === "needed" ? "AI result waiting for your review" : a.review_state === "accepted" ? "AI result accepted" : a.review_state === "rejected" ? "AI result rejected; now a human task"
       : a.ai_state === "queued" ? "queued for the AI pass" : a.ai_state === "working" ? "the AI pass is working on it" : a.ai_class === "ai" ? "AI task" : "human task";
     const flip = h("button", { class: "link", type: "button", title: "Choose who works this first" }, a.ai_class === "ai" ? "make it a human task" : "send it to the AI pass");
-    flip.addEventListener("click", async () => { try { await api.put(`/api/actions/${a.id}/ai-class`, { class: a.ai_class === "ai" ? "human" : "ai" }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } });
+    flip.addEventListener("click", async () => {
+      const toAi = a.ai_class !== "ai";
+      try { await api.put(`/api/actions/${a.id}/ai-class`, { class: toAi ? "ai" : "human" }); toAi && !["complete", "on_hold"].includes(a.status) ? dropRow(box.closest("tr"), a, a.status, true) : load(); } catch (e) { box.textContent = "could not save: " + e.message; }
+    });
     box.append(h("span", { class: "badge " + (a.review_state === "needed" ? "new" : "") }, "AI pass"), " " + state + " · ", flip);
     const nWait = (a.changes || []).filter((c) => c.status === "proposed" && c.evidence && c.quote && /^stated|^automatic|^findings are/.test(c.reason)).length;
     let every = null;                                                  // only when verified changes are waiting; shown at the bottom, after the list

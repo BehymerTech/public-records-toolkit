@@ -53,7 +53,16 @@ def set_class(con, action_id, cls):
         raise ValueError("class must be ai or human")
     cur = con.execute("UPDATE actions SET ai_class=?, ai_class_basis='manual', ai_state=CASE WHEN ?='ai' AND status NOT IN ('complete','on_hold') AND ai_state='' AND review_state='' THEN 'queued' WHEN ?='human' AND ai_state IN ('queued','working') THEN '' ELSE ai_state END, updated=? WHERE id=?",
                       (cls, cls, cls, store.today(), action_id))
+    if cls == "ai":
+        _pending(con, action_id)
     return cur.rowcount
+
+def _pending(con, action_id, actor=""):
+    """Sending a task to the AI pass makes it pending (waiting on someone else) when it was new, as a confirmed status, so it leaves the to-do pile."""
+    cur = con.execute("UPDATE actions SET status='pending', status_basis='manual', updated=? WHERE id=? AND status='new' AND ai_state IN ('queued','working')", (store.today(), action_id))
+    if cur.rowcount:
+        from . import triage
+        triage.log(con, action_id, "Status set to pending: sent to the AI pass", actor)
 
 def add_task(con, title, next_step="", subject_entity_id=None, source_evidence="", ref=None):
     """A new follow-up task for the AI pass (for example, from a warning a pipeline step raised). Returns its id."""
@@ -105,6 +114,7 @@ def send_evidence(con, ev_id, note="", actor=""):
     if t is None:
         aid = add_task(con, f"Review {ev_id} for findings, facts and connections: {(r[0] or '')[:120]}", DOC_NEXT, source_evidence=ev_id, ref=f"DOC-{ev_id}")
         triage.log(con, aid, "Sent to triage from the Evidence page", actor)
+        _pending(con, aid, actor)
         state = "added"
     else:
         aid = t["id"]
@@ -281,7 +291,7 @@ def owner(a):
 
 def hand_off(con, action_id, to, actor=""):
     """A person passes a task on. to='ai': queue it for the AI pass again (the write-up so far and every comment go with it; an accepted or rejected result is reopened);
-    to='you': take it back as a human task. Never changes the task's status."""
+    to='you': take it back as a human task. Sending to the AI pass moves a new task to pending; taking it back never changes the status."""
     if to not in ("ai", "you"):
         raise ValueError("to must be ai or you")
     if to == "ai":
@@ -291,6 +301,8 @@ def hand_off(con, action_id, to, actor=""):
     if cur.rowcount == 1:
         from . import triage
         triage.log(con, action_id, "Passed to the AI pass for another look" if to == "ai" else "Taken back as a human task", actor)
+        if to == "ai":
+            _pending(con, action_id, actor)
     return cur.rowcount == 1
 
 def counts(con):
