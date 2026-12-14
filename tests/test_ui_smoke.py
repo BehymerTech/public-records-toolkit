@@ -227,22 +227,30 @@ class Smoke(unittest.TestCase):
 
     def test_the_completion_effect_is_chosen_in_settings_and_used_in_triage(self):
         pick = """const sel = document.getElementById('fx-remove'); const opts = [...sel.options].map((o) => o.value);
+                  const dur = document.getElementById('fx-crt-ms'), row = dur.closest('.fxdur');
+                  sel.value = 'fade'; sel.dispatchEvent(new Event('change')); const hiddenForFade = row.hidden;
                   sel.value = 'crt'; sel.dispatchEvent(new Event('change')); await new Promise((r) => setTimeout(r, 450));
-                  return {opts, saved: localStorage.getItem('prt-remove-effect'), previewed: !!document.querySelector('.fxcard.leave-crt')};"""
+                  const def = {value: dur.value, out: document.getElementById('fx-crt-out').textContent, shown: !row.hidden};
+                  dur.value = '800'; dur.dispatchEvent(new Event('input'));
+                  return {opts, saved: localStorage.getItem('prt-remove-effect'), previewed: !!document.querySelector('.fxcard.leave-crt'), hiddenForFade, def,
+                          ms: localStorage.getItem('prt-crt-ms'), out: document.getElementById('fx-crt-out').textContent};"""
         use = """const rows = () => [...document.querySelectorAll('tbody tr:not(.commentrow):not(.rowgone)')];
                  const tr = rows()[rows().length - 1], id = tr.querySelector('a.refl').getAttribute('href'), was = tr.querySelector('select[aria-label^="Status of"]').value;
                  const sel = tr.querySelector('select[aria-label^="Status of"]'); sel.value = 'complete'; sel.dispatchEvent(new Event('change'));
-                 await new Promise((r) => setTimeout(r, 250)); const crt = tr.classList.contains('leave-crt');
+                 await new Promise((r) => setTimeout(r, 250)); const crt = tr.classList.contains('leave-crt'), anim = getComputedStyle(tr).animationDuration;
                  await new Promise((r) => setTimeout(r, 1000)); const gone = !tr.isConnected;
                  [...document.querySelectorAll('tr.rowgone button')].find((b) => b.textContent === 'Undo').click(); await new Promise((r) => setTimeout(r, 1000));
-                 localStorage.removeItem('prt-remove-effect');
-                 return {crt, gone, id};"""
+                 localStorage.removeItem('prt-remove-effect'); localStorage.removeItem('prt-crt-ms');
+                 return {crt, anim, gone, id};"""
         r = self.visit([["#settings", ["#fx-remove"], pick], ["#triage", ["table"], use]])
         self.assertEqual(r["#settings"]["errors"], []); self.assertEqual(r["#triage"]["errors"], [])
         a = r["#settings"]["after"]
         self.assertEqual(a["opts"], ["fade", "crt", "slide", "none"]); self.assertEqual(a["saved"], "crt"); self.assertTrue(a["previewed"])
+        self.assertTrue(a["hiddenForFade"])                                               # the duration slider is only for the old-TV effect
+        self.assertEqual(a["def"], {"value": "448", "out": "0.45 s (default)", "shown": True})   # default: 20% shorter than the old 560 ms
+        self.assertEqual((a["ms"], a["out"]), ("800", "0.80 s"))
         b = r["#triage"]["after"]
-        self.assertTrue(b["crt"]); self.assertTrue(b["gone"])
+        self.assertTrue(b["crt"]); self.assertEqual(b["anim"], "0.8s"); self.assertTrue(b["gone"])
         self.assertNotEqual(self.q("SELECT status FROM actions WHERE id=?", b["id"].split("/")[-1])[0][0], "complete")
 
     def test_the_timeline_takes_businesses_too(self):

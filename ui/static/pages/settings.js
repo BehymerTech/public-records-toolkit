@@ -1,7 +1,7 @@
 // Settings: what is running, and a restart button that needs no terminal and no root password.
 import { h, tabs } from "/app.js";
 import { mountGoghBrowser } from "/theme.js";
-import { EFFECTS, removeEffect, setRemoveEffect, leave, WIDTHS, cardWidth, setCardWidth } from "/effects.js";
+import { EFFECTS, removeEffect, setRemoveEffect, leave, WIDTHS, cardWidth, setCardWidth, CRT_MS, crtMs, setCrtMs } from "/effects.js";
 
 const fmtUp = (s) => s < 90 ? `${s} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : s < 172800 ? `${(s / 3600).toFixed(1)} hours` : `${Math.round(s / 86400)} days`;
 
@@ -89,7 +89,18 @@ function appearanceCard() {
     await leave(card, sel.value); card.style.visibility = "hidden";
     setTimeout(() => stage.replaceChildren(), 400);
   };
-  sel.addEventListener("change", () => { setRemoveEffect(sel.value); preview(); });
+  // how long the old-TV effect takes: a slider, shown only when that effect is chosen; previews when let go
+  const dur = h("input", { type: "range", id: "fx-crt-ms", min: CRT_MS.min, max: CRT_MS.max, step: CRT_MS.step, value: crtMs(), "aria-describedby": "fx-crt-out" });
+  const out = h("output", { id: "fx-crt-out", for: "fx-crt-ms" });
+  const show = () => { out.textContent = `${(dur.value / 1000).toFixed(2)} s${+dur.value === CRT_MS.def ? " (default)" : ""}`; };
+  const reset = h("button", { type: "button", class: "secondary" }, "Default");
+  const durRow = h("div", { class: "fxdur" }, h("label", { for: "fx-crt-ms" }, "Duration"), dur, out, reset);
+  const toggle = () => { durRow.hidden = sel.value !== "crt"; };
+  dur.addEventListener("input", () => { setCrtMs(dur.value); show(); });
+  dur.addEventListener("change", preview);
+  reset.addEventListener("click", () => { dur.value = setCrtMs(CRT_MS.def); show(); preview(); });
+  show(); toggle();
+  sel.addEventListener("change", () => { setRemoveEffect(sel.value); toggle(); preview(); });
   const again = h("button", { type: "button", class: "secondary" }, "Preview");
   again.addEventListener("click", preview);
   // card width: how much of the window the pages use, applied at once
@@ -99,7 +110,7 @@ function appearanceCard() {
     h("p", { class: "small" }, "Saved in this browser only, like the theme. If your system asks for reduced motion, cards are removed without an effect."),
     h("label", { for: "fx-width" }, "Card width (share of the window the pages use)"), h("div", {}, width),
     h("p", { class: "small" }, "Pages never get narrower than 1,120 pixels, so on a small screen this changes little. The timeline, boards and connections pages always use the full width."),
-    h("label", { for: "fx-remove" }, "When a Triage card is marked complete"), h("div", {}, sel, " ", again), stage);
+    h("label", { for: "fx-remove" }, "When a Triage card is marked complete"), h("div", {}, sel, " ", again), durRow, stage);
 }
 
 // Themes: the Gogh terminal colour schemes, searchable, with swatches; a click applies one in this browser (like the header picker).
