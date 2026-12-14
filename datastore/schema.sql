@@ -256,6 +256,9 @@ CREATE TABLE IF NOT EXISTS links (
 );
 CREATE INDEX IF NOT EXISTS idx_links_a ON links(a_entity_id);
 CREATE INDEX IF NOT EXISTS idx_links_b ON links(b_entity_id);
+-- Looking up the link between two given records (employment.refresh does this thousands of times): without it SQLite searches by the organization,
+-- which for a large employer means thousands of rows each time, and the refresh held the write lock for 20+ seconds.
+CREATE INDEX IF NOT EXISTS idx_links_ab ON links(a_entity_id, b_entity_id);
 
 -- Documents: the case's own reports, profiles and visualizations (markdown, HTML, PDF, images) catalogued so they can be listed, searched and opened.
 CREATE TABLE IF NOT EXISTS documents (

@@ -8,7 +8,7 @@ HERE = Path(__file__).resolve().parent
 
 def connect(db_path):
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(db_path)
+    con = sqlite3.connect(db_path, timeout=30)                          # wait for another writer (the UI, a connector run) instead of failing after 5 s
     con.execute("PRAGMA foreign_keys=ON")
     con.executescript((HERE / "schema.sql").read_text())
     _migrate(con)

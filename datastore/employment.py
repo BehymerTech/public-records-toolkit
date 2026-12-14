@@ -214,16 +214,21 @@ def refresh_and_tag(con, case_dir):
         addr = addresses.tidy(con)
     except Exception as e:                                           # a problem here must not stop the tags
         addr = {"problem": str(e)[:200]}
+    # The address and business checks below can wait on the network (Census geocoder, county sites, the IRS list, CharityAPI). Commit what is done so far,
+    # and again after each check, so the database is not held locked while they wait: a click in the UI (Accept all, a status change) must not time out.
+    con.commit()
     try:
         from . import addrflow
         county = addrflow.auto(con, case_dir)                          # a new Address starts the address workflow (never writes facts itself: it proposes in Triage)
     except Exception as e:
         county = {"problem": str(e)[:200]}
+    con.commit()
     try:
         from . import bizflow
         biz = bizflow.auto(con, case_dir)                              # a new Business is checked against the IRS revocation list and CharityAPI (proposes in Triage, quiet when nothing matches)
     except Exception as e:
         biz = {"problem": str(e)[:200]}
+    con.commit()
     done = tags.apply(con, tags.load_rules(case_dir))
     try:
         from . import duplicates

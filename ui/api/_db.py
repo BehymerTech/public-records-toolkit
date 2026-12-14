@@ -13,8 +13,10 @@ def ro(ctx):
     con.row_factory = sqlite3.Row
     return con
 
+BUSY_SECONDS = 30          # how long a write waits for another writer (a connector run, the AI sweep) before giving up; SQLite's own default is 5
+
 def rw(ctx):
-    con = sqlite3.connect(path(ctx))
+    con = sqlite3.connect(path(ctx), timeout=BUSY_SECONDS)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys=ON")
     return con
