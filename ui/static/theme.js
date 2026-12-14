@@ -73,16 +73,19 @@ export async function mountGoghBrowser(slot, h) {
   slot.replaceChildren(h("div", { class: "gogh-filters" }, h("label", { for: "gogh-q" }, "Search"), q, kind), count, list);
   let all;
   try { all = await goghThemes(); } catch (e) { count.textContent = "Could not load the theme list."; return; }
-  const sw = (c, title) => h("span", { class: "sw", title, style: `background:${c}` });
+  // Colours go through the CSSOM (el.style), not a style="" attribute: the page's Content-Security-Policy blocks inline style attributes.
+  const paint = (el, props) => { for (const [k, v] of Object.entries(props)) if (v) el.style.setProperty(k, v); return el; };
+  const sw = (c, title) => paint(h("span", { class: "sw", title }), { background: c });
   const draw = () => {
     const needle = q.value.trim().toLowerCase(), current = document.documentElement.getAttribute("data-theme");
     const hits = all.filter((t) => (!kind.value || t.scheme === kind.value) && (!needle || t.label.toLowerCase().includes(needle) || t.author.toLowerCase().includes(needle)));
     count.textContent = `${hits.length.toLocaleString()} of ${all.length.toLocaleString()} themes` + (hits.length > SHOW ? `; showing the first ${SHOW}, search to narrow` : "");
     list.replaceChildren(...hits.slice(0, SHOW).map((t) => {
       const v = t.vars;
-      const b = h("button", { type: "button", class: "goghrow" + (t.id === current ? " on" : ""), "aria-pressed": String(t.id === current), "data-id": t.id, style: `background:${v.bg};color:${v.fg};border-color:${v.line}` },
-        h("span", { class: "gname" }, t.label), h("span", { class: "gmeta", style: `color:${v.muted}` }, t.scheme + (t.author ? " · " + t.author : "")),
+      const b = h("button", { type: "button", class: "goghrow" + (t.id === current ? " on" : ""), "aria-pressed": String(t.id === current), "data-id": t.id },
+        h("span", { class: "gname" }, t.label), paint(h("span", { class: "gmeta" }, t.scheme + (t.author ? " · " + t.author : "")), { color: v.muted }),
         h("span", { class: "sws" }, sw(v.surface, "surface"), sw(v.accent, "accent"), sw(v.ok, "ok"), sw(v.warn, "warn"), sw(v.err, "error")));
+      paint(b, { background: v.bg, color: v.fg, "border-color": v.line });
       b.addEventListener("click", () => { applyTheme(t); draw(); });
       return b;
     }));

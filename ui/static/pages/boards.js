@@ -4,7 +4,8 @@ import { h, qs } from "/app.js";
 import { render as renderNotes } from "/pages/board-notes.js";
 
 const NS = "http://www.w3.org/2000/svg";
-const svg = (tag, attrs = {}, ...kids) => { const el = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); el.append(...kids); return el; };
+// A "style" attr is applied through the CSSOM: the page's Content-Security-Policy blocks style="" attributes set with setAttribute.
+const svg = (tag, attrs = {}, ...kids) => { const el = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) { if (k === "style") el.style.cssText = v; else el.setAttribute(k, v); } el.append(...kids); return el; };
 const pct = (v) => Math.round(v * 100) + "%";
 const slot = (n) => `var(--vz-s${n || 0})`;
 const day = (iso) => Date.parse(iso + "T00:00:00Z") / 86400000;
