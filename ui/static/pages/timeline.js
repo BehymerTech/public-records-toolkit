@@ -1,4 +1,4 @@
-// Timeline builder: pick people, pick which dated facts to plot, read them on a time axis (one lane per person).
+// Timeline builder: pick records (people, businesses, addresses, social accounts), pick which dated facts to plot, read them on a time axis (one lane per record).
 import { h, qs, evLinks } from "/app.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -10,6 +10,8 @@ const svg = (tag, attrs = {}, ...kids) => {
 };
 const SHAPES = ["circle", "square", "diamond", "triangle", "cross", "ring"];   // shape and colour both say which series, so colour is never the only cue
 const day = (iso) => Date.parse(iso + "T00:00:00Z") / 86400000;
+const TYPES = { "": "Any type", Person: "People", Business: "Businesses", Address: "Addresses", Social: "Social accounts" };
+const TYPE1 = { Person: "Person", Business: "Business", Address: "Address", Social: "Social account" };
 const LANE = 120, LEFT = 200, RIGHT = 24, TOP = 40, MIN_H = 460, STEPS = [0, -22, 22, -44, 44];   // lane height, and the vertical offsets used to separate marks that would overlap
 
 function mark(shape, x, y, cls) {
@@ -24,27 +26,31 @@ function mark(shape, x, y, cls) {
 
 export async function render(root, api, arg = "") {
   root.classList.add("wide");
-  const people = new Map();                         // id -> name
+  const people = new Map();                         // id -> name (any type of record; the name is kept from when it only took people)
+  const kinds = new Map();                          // id -> entity type
   let allFields = [], chosen = new Set(), data = null, hidden = new Set();
   const status = h("p", { class: "small", role: "status" });
   const chips = h("div", { class: "chips" }), fieldBox = h("div", { class: "fieldchecks" }), legend = h("div", { class: "legend" });
   const stage = h("div", { class: "tl-stage" }), tip = h("div", { class: "tip", hidden: true, role: "tooltip" }), table = h("tbody");
-  const pick = h("input", { id: "t-q", type: "search", placeholder: "add a person by name or official ID", autocomplete: "off" });
+  const pick = h("input", { id: "t-q", type: "search", placeholder: "add a record by name or official ID", autocomplete: "off" });
+  const ptype = h("select", { id: "t-type", "aria-label": "Type of record to add" }, Object.entries(TYPES).map(([k, v]) => h("option", { value: k }, v)));
+  const addRec = (id, name, type) => { if (people.has(id)) return; people.set(id, name); kinds.set(id, type || ""); changed(true); };
   const results = h("ul", { class: "pickresults", hidden: true });
   const from = h("input", { id: "t-from", type: "date" }), to = h("input", { id: "t-to", type: "date" });
   let timer;
 
+  ptype.addEventListener("change", () => pick.dispatchEvent(new Event("input")));
   pick.addEventListener("input", () => {
     clearTimeout(timer);
     timer = setTimeout(async () => {
       const t = pick.value.trim();
       if (t.length < 2) { results.hidden = true; return; }
-      const d = await api.get("/api/entities" + qs({ q: t, type: "Person", limit: 8 }));
+      const d = await api.get("/api/entities" + qs({ q: t, type: ptype.value, limit: 8 }));
       results.replaceChildren(...d.rows.map((r) => {
-        const b = h("button", { class: "link", type: "button" }, `${r.name}${r.state_id ? " · " + r.state_id : ""}${r.birth ? " · b. " + r.birth : ""} (${r.fact_count} facts)`);
-        b.addEventListener("click", () => { people.set(r.id, r.name); results.hidden = true; pick.value = ""; changed(true); });
+        const b = h("button", { class: "link", type: "button" }, h("span", { class: "typetag" }, TYPE1[r.type] || r.type), ` ${r.name}${r.state_id ? " · " + r.state_id : ""}${r.birth ? " · b. " + r.birth : ""} (${r.fact_count} facts)`);
+        b.addEventListener("click", () => { results.hidden = true; pick.value = ""; addRec(r.id, r.name, r.type); });
         return h("li", {}, b);
-      }), d.rows.length ? "" : h("li", { class: "small" }, "Nobody matches."));
+      }), d.rows.length ? "" : h("li", { class: "small" }, "Nothing matches."));
       results.hidden = false;
     }, 250);
   });
@@ -62,40 +68,43 @@ export async function render(root, api, arg = "") {
   const quick = h("div", { class: "small quickpicks" });
   api.get("/api/timeline/suggest").then((rows) => {
     if (!rows.length) return;
-    quick.append("Most dated facts: ", ...rows.flatMap((r, i) => {
+    const groups = [...new Set(rows.map((r) => r.type))];
+    quick.append("Most dated facts: ", ...groups.flatMap((t, gi) => [gi ? " · " : "", h("span", { class: "quickgroup" }, h("span", { class: "typetag" }, TYPES[t] || t), " ", ...rows.filter((r) => r.type === t).flatMap((r, i) => {
       const b = h("button", { class: "link", type: "button", title: `${r.dated} dated facts` }, `${r.name} (${r.dated})`);
-      b.addEventListener("click", () => { if (!people.has(r.id)) { people.set(r.id, r.name); changed(true); } });
-      return [i ? " · " : "", b];
-    }));
+      b.addEventListener("click", () => addRec(r.id, r.name, r.type));
+      return [i ? ", " : "", b];
+    }))]));
   }).catch(() => {});
   root.append(h("h2", {}, "Timeline"),
-    h("p", { class: "small" }, "Add people, choose which dated facts to plot, and hover or click a mark for its source. Untick a row below to take one event off the chart."),
-    h("div", { class: "filters" }, h("div", { class: "pickwrap" }, h("label", { for: "t-q" }, "Entities"), pick, results), h("div", {}, h("label", { for: "t-from" }, "From"), from), h("div", {}, h("label", { for: "t-to" }, "To"), to), presets),
+    h("p", { class: "small" }, "Add people, businesses, addresses or social accounts, choose which dated facts to plot, and hover or click a mark for its source. Untick a row below to take one event off the chart."),
+    h("div", { class: "filters" }, h("div", {}, h("label", { for: "t-type" }, "Type"), ptype), h("div", { class: "pickwrap" }, h("label", { for: "t-q" }, "Records"), pick, results), h("div", {}, h("label", { for: "t-from" }, "From"), from), h("div", {}, h("label", { for: "t-to" }, "To"), to), presets),
     quick, chips, h("h2", { class: "gap" }, "Facts to plot"), fieldBox, status, legend, stage, tip,
     h("h2", { class: "gap" }, "Events"),
     h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Show", "Date", "Who", "What", "Detail", "Evidence"].map((c) => h("th", {}, c)))), table)));
 
   const ids = arg.split(",").filter((x) => /^[0-9a-f-]{36}$/.test(x));
-  for (const id of ids) { try { people.set(id, (await api.get("/api/entities/" + id)).entity.name); } catch { /* unknown id: skip */ } }
+  for (const id of ids) { try { const e = (await api.get("/api/entities/" + id)).entity; people.set(id, e.name); kinds.set(id, e.type); } catch { /* unknown id: skip */ } }
   await changed(true);
 
   async function changed(reloadFields) {
     location.replace("#timeline/" + [...people.keys()].join(","));
     chips.replaceChildren(...[...people].map(([id, name]) => {
       const x = h("button", { class: "link", type: "button", "aria-label": "Remove " + name }, " ×");
-      x.addEventListener("click", () => { people.delete(id); changed(true); });
-      return h("span", { class: "chip" }, h("a", { href: "#entities/" + id }, name), x);
+      x.addEventListener("click", () => { people.delete(id); kinds.delete(id); changed(true); });
+      return h("span", { class: "chip" }, kinds.get(id) && kinds.get(id) !== "Person" ? h("span", { class: "typetag" }, TYPE1[kinds.get(id)] || kinds.get(id)) : "", h("a", { href: "#entities/" + id }, name), x);
     }));
     if (!people.size) { fieldBox.replaceChildren(); data = null; draw(); return; }
     if (reloadFields) {
       allFields = await api.get("/api/timeline/fields" + qs({ entities: [...people.keys()].join(",") }));
       const keep = new Set([...chosen].filter((f) => allFields.some((a) => a.field === f)));
-      chosen = keep.size ? keep : new Set(allFields.filter((f) => f.count <= 300).map((f) => f.field));    // very large fields start unticked
+      // very large fields start unticked, and so do the case-history series (when evidence was collected, when connections were added) unless nothing else is dated
+      const real = allFields.filter((f) => !f.case_history);
+      chosen = keep.size ? keep : new Set((real.length ? real : allFields).filter((f) => f.count <= 300).map((f) => f.field));
       fieldBox.replaceChildren(...(allFields.length ? allFields.map((f) => {
         const box = h("input", { type: "checkbox", id: "tf-" + f.field, checked: chosen.has(f.field) });
         box.addEventListener("change", () => { if (box.checked) chosen.add(f.field); else chosen.delete(f.field); load(); });
-        return h("label", { class: "check", for: "tf-" + f.field }, box, `${f.label} (${f.count})`);
-      }) : [h("p", { class: "small" }, "These people have no dated facts yet.")]));
+        return h("label", { class: "check" + (f.case_history ? " casehist" : ""), for: "tf-" + f.field, title: f.case_history ? "Dates from the investigation itself, not from the events: when the case learned of it" : "" }, box, `${f.label} (${f.count})`);
+      }) : [h("p", { class: "small" }, "These records have nothing dated yet.")]));
     }
     await load();
   }
@@ -114,9 +123,9 @@ export async function render(root, api, arg = "") {
 
   function draw() {
     stage.replaceChildren(); legend.replaceChildren(); table.replaceChildren(); tip.hidden = true;
-    if (!data) { status.textContent = "Add one or more people to begin."; return; }
+    if (!data) { status.textContent = "Add one or more records to begin."; return; }
     const evs = visible();
-    status.textContent = `${evs.length} events plotted${data.undated ? `; ${data.undated} facts had a date that could not be read and are not shown` : ""}${data.truncated ? "; only the first 3,000 are loaded, narrow the facts or people" : ""}.`;
+    status.textContent = `${evs.length} events plotted${data.undated ? `; ${data.undated} facts had a date that could not be read and are not shown` : ""}${data.truncated ? "; only the first 3,000 are loaded, narrow the facts or records" : ""}.`;
     const series = [...new Set(data.events.map((e) => e.series))];
     legend.replaceChildren(...series.map((s, k) => h("span", { class: "legitem" }, svg("svg", { width: 16, height: 16, viewBox: "0 0 16 16", "aria-hidden": "true" }, mark(SHAPES[k % 6], 8, 8, "s" + (k % 6))), " " + s)));
     const lanes = data.lanes;
@@ -125,7 +134,7 @@ export async function render(root, api, arg = "") {
       const span = Math.max(d1 - d0, 30), pad = span * 0.04;
       const W = 1100, H = Math.max(MIN_H, TOP + lanes.length * LANE + 30);
       const x = (iso) => LEFT + ((day(iso) - (d0 - pad)) / (span + 2 * pad)) * (W - LEFT - RIGHT);
-      const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "tl", role: "img", "aria-label": "Timeline of selected events, one row per person" });
+      const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "tl", role: "img", "aria-label": "Timeline of selected events, one row per record" });
       // axis: yearly ticks, or monthly when the range is short
       const y0 = new Date((d0 - pad) * 86400000), y1 = new Date((d1 + pad) * 86400000);
       const monthly = span < 800;
@@ -144,6 +153,7 @@ export async function render(root, api, arg = "") {
         g.append(svg("line", { x1: LEFT, x2: W - RIGHT, y1: cy, y2: cy, class: "lane" }));
         const lab = svg("text", { x: 8, y: cy + 4, class: "lanelabel" }); lab.textContent = l.name.length > 28 ? l.name.slice(0, 27) + "…" : l.name;
         g.append(lab);
+        if (l.type && l.type !== "Person") { const tt = svg("text", { x: 8, y: cy + 18, class: "lanetype" }); tt.textContent = TYPE1[l.type] || l.type; g.append(tt); }   // a person is the usual case; other types are labeled
         const placed = [];
         for (const e of evs.filter((v) => v.lane === l.id)) {
           const px = x(e.sort);

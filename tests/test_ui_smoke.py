@@ -27,6 +27,7 @@ class Smoke(unittest.TestCase):
                "irs_revocation_date": "2011-11-15", "irs_revocation_posted": "2012-07-09", "irs_reinstatement_date": ""}
         bizflow._candidates(con, cls.case, cls.biz, "Example Club Inc", [(row, bizflow.SECONDARY)], "", "test")
         cls.biztask = con.execute("SELECT id FROM actions WHERE loaded_from='business-workflow'").fetchone()[0]
+        store.add_fact(con, cls.biz, "incorporated", "Example Club Inc", date="2019-05-01")      # a dated fact on a business, for the timeline
         for d in ("2024-03-01", "2025-06-15"):                               # dated facts, for the timeline
             store.add_fact(con, cls.person, "employment", "Riverton Water Board", date=d)
         from datastore import aiqueue, enrich                                 # one AI result waiting for review, with two verified changes
@@ -243,6 +244,21 @@ class Smoke(unittest.TestCase):
         b = r["#triage"]["after"]
         self.assertTrue(b["crt"]); self.assertTrue(b["gone"])
         self.assertNotEqual(self.q("SELECT status FROM actions WHERE id=?", b["id"].split("/")[-1])[0][0], "complete")
+
+    def test_the_timeline_takes_businesses_too(self):
+        js = """const ty = document.getElementById('t-type'); const types = [...ty.options].map((o) => o.value);
+                ty.value = 'Business'; const q = document.getElementById('t-q'); q.value = 'Example Club'; q.dispatchEvent(new Event('input'));
+                await new Promise((r) => setTimeout(r, 900));
+                const b = document.querySelector('.pickresults button'); const offered = b ? b.textContent : ''; b && b.click();
+                await new Promise((r) => setTimeout(r, 1500));
+                return {types, offered, chip: (document.querySelector('.chips .chip') || {}).textContent || '', lane: (document.querySelector('svg.tl .lanetype') || {}).textContent || '',
+                        marks: document.querySelectorAll('svg.tl .pt').length, groups: [...document.querySelectorAll('.quickpicks .quickgroup .typetag')].map((t) => t.textContent)};"""
+        r = self.visit([["#timeline", ["#t-type"], js]])["#timeline"]
+        self.assertEqual(r["errors"], []); a = r["after"]
+        self.assertEqual(a["types"], ["", "Person", "Business", "Address", "Social"])
+        self.assertTrue(a["offered"].startswith("Business Example Club Inc")); self.assertIn("Business", a["chip"])
+        self.assertEqual(a["lane"], "Business"); self.assertGreater(a["marks"], 0)
+        self.assertIn("Businesses", a["groups"]); self.assertIn("People", a["groups"])
 
     def test_an_irs_row_naming_a_business_is_placed_by_a_person(self):
         js = """const sel = document.querySelector('.cand-open select'); const opts = [...sel.options].map((o) => o.value);

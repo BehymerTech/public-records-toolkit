@@ -358,3 +358,8 @@ tr.rowgone td { background: color-mix(in srgb, var(--ok) 10%, transparent); padd
 @media (prefers-reduced-motion: reduce) { .leave-fade, .leave-slide, .leave-crt { animation: none; opacity: 0; } }
 .fxstage { min-height: 44px; margin-top: 10px; }
 .fxcard { display: inline-block; padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
+/* Timeline: records of any type. A small type label on non-person lanes, chips and search results; case-history series in muted text */
+svg.tl .lanetype { fill:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+.typetag { display:inline-block; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); border:1px solid var(--line); border-radius:4px; padding:0 4px; margin-right:4px; }
+.fieldchecks .casehist { color:var(--muted); font-style:italic; }
+.quickgroup { white-space:normal; }
