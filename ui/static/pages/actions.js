@@ -137,7 +137,7 @@ export async function render(root, api, arg = "") {
     let t;
     undo.addEventListener("click", async () => { clearTimeout(t); undo.disabled = true; try { await api.put(`/api/actions/${a.id}/status`, { status: was, why: "undo" }); } finally { load(); } });
     tr.classList.add("rowleaving");
-    setTimeout(() => { tr.replaceWith(gone); t = setTimeout(() => { gone.classList.add("rowleaving"); setTimeout(() => gone.remove(), 300); }, 8000); }, 250);
+    setTimeout(() => { tr.replaceWith(gone); blip(body); t = setTimeout(() => { gone.classList.add("rowleaving"); setTimeout(() => gone.remove(), 300); }, 8000); }, 250);
     load(false);                                                                  // tiles and counts catch up; the rest of the list stays where it is
   }
   // To, sent and due, one quiet line under the title (they were three narrow columns)
@@ -258,7 +258,9 @@ export async function render(root, api, arg = "") {
     return b;
   }
 
-  let loadSeq = 0;
+  let loadSeq = 0, loadedOnce = false;
+  // A short dip in opacity on the list (and the tiles) after a change, so you can see it refreshed. Not on the first load.
+  const blip = (...els) => els.forEach((el) => { el.classList.remove("blip"); void el.offsetWidth; el.classList.add("blip"); });
   async function load(redraw = true) {
     const mine = ++loadSeq;                                                         // answers can arrive out of order: only the newest request may draw
     const d = await api.get("/api/actions" + qs(f));
@@ -272,6 +274,8 @@ export async function render(root, api, arg = "") {
       tile("with the AI pass", d.owners.ai, { owner: "ai" }), tile("with an agency", d.owners.agency, { owner: "agency" }), tile("critical", d.tiles.critical, { urgency: "critical" }, d.tiles.critical ? "hot" : ""), tile("high", d.tiles.high, { urgency: "high" }));
     shownRows = 0;
     if (redraw) body.replaceChildren(...(d.rows.length ? d.rows.map(row) : [h("tr", {}, h("td", { colspan: 5, class: "empty" }, "No actions match these filters."))]));
+    if (loadedOnce) blip(...(redraw ? [body, tiles] : [tiles]));
+    loadedOnce = true;
   }
   await loadSaved();
   await load();

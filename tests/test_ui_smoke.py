@@ -211,13 +211,15 @@ class Smoke(unittest.TestCase):
                 const n0 = rows().length, tr = rows()[n0 - 1], ref = tr.querySelector('a.refl').textContent, id = tr.querySelector('a.refl').getAttribute('href');
                 const sel = tr.querySelector('select[aria-label^="Status of"]'); sel.value = 'complete'; sel.dispatchEvent(new Event('change'));
                 await new Promise((r) => setTimeout(r, 1200));
+                const blipped = document.querySelector('tbody').classList.contains('blip') && document.querySelector('.tiles').classList.contains('blip');
                 const gone = !rows().some((x) => x.querySelector('a.refl').getAttribute('href') === id), note = (document.querySelector('tr.rowgone') || {}).textContent || '', n1 = rows().length;
                 [...document.querySelectorAll('tr.rowgone button')].find((b) => b.textContent === 'Undo').click();
                 await new Promise((r) => setTimeout(r, 1200));
-                return {ref, n0, n1, gone, note, back: rows().some((x) => x.querySelector('a.refl').getAttribute('href') === id), id};"""
+                return {ref, n0, n1, gone, note, blipped, back: rows().some((x) => x.querySelector('a.refl').getAttribute('href') === id), id};"""
         r = self.visit([["#triage", ["table"], js]])["#triage"]
         self.assertEqual(r["errors"], []); a = r["after"]
         self.assertTrue(a["gone"]); self.assertEqual(a["n1"], a["n0"] - 1)
+        self.assertTrue(a["blipped"])                                                     # the list and tiles fade briefly to show they refreshed
         self.assertIn(a["ref"] + " marked complete", a["note"]); self.assertIn("Undo", a["note"])
         self.assertTrue(a["back"])                                                        # Undo put the old status back
         self.assertNotEqual(self.q("SELECT status FROM actions WHERE id=?", a["id"].split("/")[-1])[0][0], "complete")
