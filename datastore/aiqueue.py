@@ -81,8 +81,45 @@ def confirm_identity(con, entity_id, evidence=""):
                     next_step="Compare employer, role, dates and any ID on both records; say which facts agree and which do not. Do not merge.",
                     subject_entity_id=entity_id, source_evidence=evidence, ref=f"ID-{entity_id[:8]}")
 
-DOC_NEXT = ("Read the document text. List, each with the exact words or page that supports it: (1) proposed findings (who, category, issue); (2) facts to record on people or "
-            "organizations; (3) connections between named people, organizations, addresses or dates; (4) anything that contradicts what the case already holds. Say what is unclear. Do not merge anyone.")
+DOC_NEXT = ("Read the document text. Start with a short summary: what the document is, who and what it covers, and what in it is new to the case. Then list, each with the exact words "
+            "or page that supports it: (1) proposed findings (who, category, issue); (2) facts to record on people or organizations; (3) connections between named people, organizations, "
+            "addresses or dates; (4) anything that contradicts what the case already holds. Say what is unclear, and end with the next steps it points to (records to request, "
+            "people to check, questions to answer). Do not merge anyone.")
+_OLD_DOC_NEXT = "Read the document text. List, each with"
+
+def doc_task(con, ev_id):
+    """The AI review task for one evidence item (ref DOC-<ev_id>), or None."""
+    r = con.execute("SELECT id, ref, status, ai_state, review_state FROM actions WHERE loaded_from='ai-queue' AND ref=?", ("DOC-" + ev_id,)).fetchone()
+    return dict(zip(("id", "ref", "status", "ai_state", "review_state"), r)) if r else None
+
+def send_evidence(con, ev_id, note="", actor=""):
+    """Send to triage (the Evidence page): queue an evidence item for the AI pass, which writes a summary, the facts, findings and connections it supports, and next steps,
+    for a person to review. Adds the item's review task DOC-<ev_id>, or reopens and queues the existing one (the earlier write-up and every comment go with it). A note is
+    added as the investigator's comment, which the AI reads first. Never sends anything outside the case. Returns {"id", "ref", "state": added | queued | already}.
+    Raises LookupError for an unknown item. The caller commits."""
+    from . import triage
+    r = con.execute("SELECT title FROM evidence WHERE ev_id=?", (ev_id,)).fetchone()
+    if r is None:
+        raise LookupError(f"no evidence item {ev_id}")
+    t = doc_task(con, ev_id)
+    if t is None:
+        aid = add_task(con, f"Review {ev_id} for findings, facts and connections: {(r[0] or '')[:120]}", DOC_NEXT, source_evidence=ev_id, ref=f"DOC-{ev_id}")
+        triage.log(con, aid, "Sent to triage from the Evidence page", actor)
+        state = "added"
+    else:
+        aid = t["id"]
+        con.execute("UPDATE actions SET next_step=? WHERE id=? AND next_step LIKE ?", (DOC_NEXT, aid, _OLD_DOC_NEXT + "%"))      # older tasks get the summary and next-steps wording
+        if t["ai_state"] in ("queued", "working"):
+            state = "already"
+        else:
+            if t["status"] in ("complete", "on_hold"):
+                con.execute("UPDATE actions SET status='new', updated=? WHERE id=?", (store.today(), aid))
+                triage.log(con, aid, f"Reopened (was {t['status']}) to send to triage again", actor)
+            hand_off(con, aid, "ai", actor)
+            state = "queued"
+    if note.strip():
+        con.execute("INSERT INTO comments(id,target_type,target_id,body,author,created,kind) VALUES (?,?,?,?,?,?,?)", (store.new_id(), "action", aid, note.strip()[:8000], actor, store.today(), "human"))
+    return {"id": aid, "ref": "DOC-" + ev_id, "state": state}
 
 def generate(con, doc_days=3):
     """Add tasks the AI pass should work, without duplicating any: one document review per evidence item collected in the last `doc_days` days (older material is not swept

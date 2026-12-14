@@ -1,7 +1,7 @@
 """API for the Evidence page: list and search evidence items, open one with its files and what cites it, preview text, serve originals."""
 import json, mimetypes
 from pathlib import Path
-from datastore import ingest, store
+from datastore import aiqueue, ingest, store
 from ui.responses import Raw
 from . import _db
 from .. import who
@@ -42,8 +42,12 @@ def register(routes, ctx):
             order = _db.order_by(q, SORTS, "e.ev_id DESC", "e.ev_id DESC")
             rows = [dict(r) for r in con.execute(
                 f"""SELECT e.ev_id, e.title, e.type, ({tier_of('e.tier')}) AS tier, e.tier AS tier_text, e.collected, e.source_location, e.status,
-                           (SELECT COUNT(*) FROM evidence_files f WHERE f.ev_id=e.ev_id) AS file_count
+                           (SELECT COUNT(*) FROM evidence_files f WHERE f.ev_id=e.ev_id) AS file_count,
+                           (SELECT a.id || '|' || a.status || '|' || a.ai_state || '|' || a.review_state FROM actions a WHERE a.loaded_from='ai-queue' AND a.ref='DOC-' || e.ev_id) AS triage
                     FROM evidence e {w} {order} LIMIT ? OFFSET ?""", args + [limit, offset])]
+            for r in rows:      # the item's AI review task in Triage, if it has one
+                t = (r.pop("triage") or "").split("|")
+                r["triage"] = dict(zip(("id", "status", "ai_state", "review_state"), t)) if len(t) == 4 else None
             tiers = {k: v for k, v in con.execute(f"SELECT {tier_of('tier')} t, COUNT(*) FROM evidence GROUP BY t ORDER BY t")}
             return 200, {"datastore": True, "rows": rows, "total": total, "limit": limit, "offset": offset, "tiers": tiers}
         finally:
@@ -72,7 +76,7 @@ def register(routes, ctx):
                 "SELECT id, path, role, ext, size_bytes, sha256, text_of, (text_md IS NOT NULL) AS has_text FROM evidence_files WHERE ev_id=? ORDER BY role, path", (e["ev_id"],))]
             d = dict(e)
             custody = [{"at": r["at"], "action": r["action"], "detail": json.loads(r["detail"] or "{}")} for r in con.execute("SELECT at, action, detail FROM evidence_events WHERE ev_id=? ORDER BY at, rowid", (e["ev_id"],))]
-            return 200, {"evidence": d, "files": files, "custody": custody, "cited_by": cited(con, e["ev_id"])}
+            return 200, {"evidence": d, "files": files, "custody": custody, "cited_by": cited(con, e["ev_id"]), "triage": aiqueue.doc_task(con, e["ev_id"])}
         finally:
             con.close()
 
@@ -153,6 +157,23 @@ def register(routes, ctx):
         finally:
             con.close()
 
+    def to_triage(ctx, m, body, q=None):
+        """Send to triage: queue the item for the AI pass (summary, facts, next steps), for a person to review in Triage."""
+        u = who.user()
+        if u is not None and u["role"] == "viewer":
+            return 403, {"error": "viewers cannot send evidence to triage"}
+        con = _db.rw(ctx)
+        try:
+            try:
+                r = aiqueue.send_evidence(con, m.group(1), str((body or {}).get("note") or ""), who.name())
+            except LookupError as e:
+                return 404, {"error": str(e)}
+            con.commit()
+            return 200, r
+        finally:
+            con.close()
+
+    routes.add("POST", r"/api/evidence/(EV-\d{4})/triage", to_triage)
     routes.add("POST", r"/api/evidence/(EV-\d{4})/remove", remove)
     routes.add("GET", r"/api/evidence", listing)
     routes.add("GET", rf"/api/evidence/(EV-\d{{4}})/bundle", bundle)

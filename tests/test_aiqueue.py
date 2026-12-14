@@ -214,3 +214,39 @@ class HandOff(unittest.TestCase):
         self.assertFalse(q.hand_off(con, a, "ai"))                                                                                                      # already with the AI
         self.assertTrue(q.hand_off(con, a, "you"))
         self.assertEqual(con.execute("SELECT ai_class, ai_state FROM actions WHERE id=?", (a,)).fetchone(), ("human", ""))
+
+
+class SendToTriage(unittest.TestCase):
+    """Send to triage, from the Evidence page: one review task per item, reopened and queued again on a second send, with an optional note for the AI."""
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.con = c = store.connect(self.tmp / "datastore" / "case.db"); self.addCleanup(c.close)
+        c.execute("INSERT INTO evidence(ev_id,title,collected,content_md,folder) VALUES ('EV-0042','Old board packet','2020-01-01','s','x')")
+
+    def task(self):
+        return self.con.execute("SELECT status, ai_state, review_state, next_step FROM actions WHERE ref='DOC-EV-0042'").fetchone()
+
+    def test_send_adds_one_task_asking_for_a_summary_and_next_steps(self):
+        r = aiqueue.send_evidence(self.con, "EV-0042", "Check the 2019 vote", "joe")
+        self.assertEqual(r["state"], "added"); self.assertEqual(r["ref"], "DOC-EV-0042")
+        st, ai, rev, nxt = self.task()
+        self.assertEqual((st, ai, rev), ("new", "queued", ""))
+        self.assertIn("short summary", nxt); self.assertIn("next steps", nxt)
+        self.assertEqual(self.con.execute("SELECT body, kind FROM comments WHERE target_id=?", (r["id"],)).fetchall(), [("Check the 2019 vote", "human")])
+        self.assertEqual(aiqueue.send_evidence(self.con, "EV-0042")["state"], "already")             # queued: not added twice
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM actions WHERE ref='DOC-EV-0042'").fetchone()[0], 1)
+        self.assertEqual(aiqueue.claim(self.con)[0]["investigator_comments"][0]["text"], "Check the 2019 vote")   # the AI is shown the note
+
+    def test_a_reviewed_or_closed_task_is_reopened_and_queued_again(self):
+        aid = aiqueue.add_task(self.con, "Review EV-0042", "Read the document text. List, each with ...", source_evidence="EV-0042", ref="DOC-EV-0042")
+        self.con.execute("UPDATE actions SET status='complete', ai_state='done', review_state='accepted' WHERE id=?", (aid,))
+        r = aiqueue.send_evidence(self.con, "EV-0042", actor="joe")
+        self.assertEqual((r["id"], r["state"]), (aid, "queued"))
+        st, ai, rev, nxt = self.task()
+        self.assertEqual((st, ai, rev), ("new", "queued", ""))
+        self.assertIn("next steps", nxt)                                                            # older wording brought up to date
+        self.assertTrue(self.con.execute("SELECT COUNT(*) FROM action_events WHERE action_id=? AND summary LIKE 'Reopened%'", (aid,)).fetchone()[0])
+
+    def test_an_unknown_item_is_refused(self):
+        with self.assertRaises(LookupError):
+            aiqueue.send_evidence(self.con, "EV-9999")

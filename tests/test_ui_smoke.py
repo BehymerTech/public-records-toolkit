@@ -260,6 +260,23 @@ class Smoke(unittest.TestCase):
         self.assertEqual(a["lane"], "Business"); self.assertGreater(a["marks"], 0)
         self.assertIn("Businesses", a["groups"]); self.assertIn("People", a["groups"])
 
+    def test_evidence_can_be_sent_to_triage_for_the_ai_pass(self):
+        ev = self.q("SELECT ev_id FROM evidence WHERE 'DOC-' || ev_id NOT IN (SELECT ref FROM actions) ORDER BY ev_id DESC LIMIT 1")[0][0]
+        send = """const b = document.getElementById('tri-send'); const before = b.textContent;
+                  document.getElementById('tri-note').value = 'Look for the vote'; b.click();
+                  for (let i = 0; i < 40 && !/Sent/.test(document.querySelector('.triageblock [role=status]').textContent); i++) await new Promise((r) => setTimeout(r, 50));
+                  return {before, after: b.textContent, disabled: b.disabled, status: document.querySelector('.triageblock [role=status]').textContent,
+                          link: document.querySelector('.triageblock a').getAttribute('href')};"""
+        cell = f"""const row = [...document.querySelectorAll('tbody tr')].find((t) => t.textContent.includes('{ev}'));
+                  return {{cell: row ? row.querySelector('.triagecell').textContent : null}};"""
+        r = self.visit([[f"#evidence/{ev}", ["#tri-send"], send], ["#evidence", ["td.triagecell"], cell]])
+        self.assertEqual(r[f"#evidence/{ev}"]["errors"], []); self.assertEqual(r["#evidence"]["errors"], [])
+        a = r[f"#evidence/{ev}"]["after"]
+        self.assertEqual(a["before"], "Send to triage"); self.assertIn("Sent", a["status"]); self.assertTrue(a["disabled"]); self.assertEqual(a["after"], "Add note")
+        self.assertEqual(a["link"], f"#triage/ref:DOC-{ev}")
+        self.assertIn("Queued for the AI pass", r["#evidence"]["after"]["cell"])
+        self.assertEqual(self.q("SELECT c.body FROM comments c JOIN actions a ON a.id=c.target_id WHERE a.ref=?", "DOC-" + ev), [("Look for the vote",)])
+
     def test_card_width_is_set_in_settings_and_kept_on_every_page(self):
         pick = """const sel = document.getElementById('fx-width'); const opts = [...sel.options].map((o) => o.value);
                   const before = document.querySelector('main').getBoundingClientRect().width;

@@ -3,6 +3,22 @@ import { h, qs, evLinks, pager, sortHead, commentsPanel, md } from "/app.js";
 import { preview as filePreview, canPreview } from "/preview.js";
 
 const PAGE = 50;
+
+// Where an item's AI review task (DOC-<ev_id>) stands in Triage. busy: already queued or being worked, so sending again does nothing.
+function triageState(t) {
+  if (!t) return { text: "Not sent", busy: false };
+  if (t.ai_state === "queued") return { text: "Queued for the AI pass", busy: true };
+  if (t.ai_state === "working") return { text: "AI pass working on it", busy: true };
+  if (t.review_state === "needed") return { text: "Write-up ready for review", busy: false, ready: true };
+  if (t.ai_state === "failed") return { text: "AI pass failed", busy: false };
+  if (t.status === "complete") return { text: "Reviewed", busy: false };
+  return { text: "In triage", busy: false };
+}
+const triageLink = (ev, label) => h("a", { href: "#triage/ref:DOC-" + ev }, label);
+async function sendToTriage(api, ev, note = "") {
+  return api.post(`/api/evidence/${ev}/triage`, { note });
+}
+const SENT = { added: "Sent: added to Triage for the next AI pass.", queued: "Sent again: queued for the next AI pass.", already: "Already queued for the AI pass." };
 const size = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : b > 1024 ? Math.round(b / 1024) + " KB" : b + " B");
 
 export async function render(root, api, arg = "") {
@@ -20,17 +36,35 @@ export async function render(root, api, arg = "") {
   root.append(h("h2", {}, "Evidence"), summary,
     h("div", { class: "filters" }, h("div", {}, h("label", { for: "e-tier" }, "Tier"), tier), h("div", {}, h("label", { for: "e-q" }, "Search"), search),
       h("label", { class: "check", for: "e-text" }, inText, "also search inside file text")),
-    h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "ID", key: "ev_id" }, { label: "Title", key: "title" }, { label: "Type", key: "type" }, { label: "Tier", key: "tier" }, { label: "Collected", key: "collected" }, { label: "Files", key: "files" }], f, load), body)), pg);
+    h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "ID", key: "ev_id" }, { label: "Title", key: "title" }, { label: "Type", key: "type" }, { label: "Tier", key: "tier" }, { label: "Collected", key: "collected" }, { label: "Files", key: "files" }, { label: "Triage" }], f, load), body)), pg);
   let tiersDone = false;
 
   async function load() {
     const d = await api.get("/api/evidence" + qs({ ...f, limit: PAGE }));
-    if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 6, class: "empty" }, "No datastore in this case yet."))); return; }
+    if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 7, class: "empty" }, "No datastore in this case yet."))); return; }
     if (!tiersDone) { tier.append(...Object.keys(d.tiers).map((t) => h("option", { value: t, selected: t === f.tier }, `${t} (${d.tiers[t]})`))); tiersDone = true; }
     summary.textContent = `${d.total.toLocaleString()} match.`;
     body.replaceChildren(...(d.rows.length ? d.rows.map((r) => h("tr", {}, h("td", {}, h("a", { href: "#evidence/" + r.ev_id }, r.ev_id)), h("td", { class: "cell-title" }, r.title),
-      h("td", {}, r.type), h("td", {}, r.tier), h("td", {}, r.collected), h("td", { class: "num" }, r.file_count))) : [h("tr", {}, h("td", { colspan: 6, class: "empty" }, "No evidence matches."))]));
+      h("td", {}, r.type), h("td", {}, r.tier), h("td", {}, r.collected), h("td", { class: "num" }, r.file_count), triageCell(r))) : [h("tr", {}, h("td", { colspan: 7, class: "empty" }, "No evidence matches."))]));
     pager(pg, f, d.total, PAGE, load);
+  }
+  function triageCell(r) {
+    const td = h("td", { class: "small triagecell" });
+    const show = (t) => {
+      const st = triageState(t);
+      td.replaceChildren(t ? triageLink(r.ev_id, st.text) : st.text);
+      if (!st.busy && !st.ready) {          // a waiting write-up is reviewed in Triage first (the detail page can still send it again)
+        const b = h("button", { class: "link", type: "button", title: `Send ${r.ev_id} to the AI pass for a summary, facts and next steps` }, t ? "send again" : "send");
+        b.addEventListener("click", async () => {
+          b.disabled = true;
+          try { const res = await sendToTriage(api, r.ev_id); show({ id: res.id, status: "new", ai_state: "queued", review_state: "" }); }
+          catch (e) { b.disabled = false; td.title = e.message || String(e); b.textContent = "failed: retry"; }
+        });
+        td.append(" ", b);
+      }
+    };
+    show(r.triage);
+    return td;
   }
   await load();
 }
@@ -45,6 +79,7 @@ async function detail(root, api, id) {
     h("dl", { class: "kv" }, h("dt", {}, "Tier"), h("dd", {}, e.tier || "unrated"), h("dt", {}, "Type"), h("dd", {}, e.type), h("dt", {}, "Collected"), h("dd", {}, e.collected),
       h("dt", {}, "Source"), h("dd", {}, src), h("dt", {}, "Status"), h("dd", {}, e.status), h("dt", {}, "Original SHA-256"), h("dd", {}, e.original_sha256 || "not recorded"),
       h("dt", {}, "Folder"), h("dd", {}, e.folder)),
+    triageBlock(api, id, d.triage),
     h("h2", {}, "Summary"), e.content_md ? md(e.content_md) : h("p", { class: "small" }, "(no summary recorded)"),
     h("h2", { class: "gap" }, `Files (${d.files.length})`),
     h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["File", "Role", "Size", "SHA-256", ""].map((x) => h("th", {}, x)))), h("tbody", {}, d.files.map((fl) => {
@@ -91,4 +126,38 @@ function removeBlock(api, id) {
     catch (e) { msg.textContent = e.message || String(e); }
   });
   return h("div", {}, h("h2", { class: "gap" }, "Remove"), h("p", { class: "small" }, "Refused while a finding, claim, link, action or board note relies on it."), h("p", {}, reason, " ", go), h("p", { class: "small" }, task, h("label", { for: "rm-task" }, " Also delete this item's review task in Triage, with any comments on it")), msg);
+}
+
+// Send to triage: the AI pass reads the item and writes a summary, the facts, findings and connections it supports (each quoted), what conflicts with the case, and next
+// steps. Its proposals wait in Triage for a person to accept or dismiss; nothing is recorded or sent on its own. The sweep runs every 30 minutes.
+function triageBlock(api, id, task) {
+  const status = h("p", { class: "small", role: "status" });
+  const note = h("input", { id: "tri-note", type: "text", size: 50, placeholder: "optional: what to look for or check", "aria-label": "Note for the AI pass" });
+  const go = h("button", { type: "button", id: "tri-send", class: "secondary" });
+  let cur = task;
+  const label = () => {
+    const busy = triageState(cur).busy;
+    go.textContent = busy ? "Add note" : !cur ? "Send to triage" : triageState(cur).ready ? "Send again (replaces the waiting write-up)" : "Send to triage again";
+    go.title = triageState(cur).ready ? "A write-up is waiting in Triage. Review it there first, or add a note above so the next pass revises it." : "";
+    go.disabled = busy && !note.value.trim();          // already queued: only a note can be added
+  };
+  const show = (t, said = "") => {
+    cur = t;
+    status.replaceChildren(...(t ? [triageLink(id, `DOC-${id}`), `: ${triageState(t).text}.`] : ["Not sent to triage yet."]), said ? ` ${said}` : "");
+    label();
+  };
+  note.addEventListener("input", label);
+  go.addEventListener("click", async () => {
+    const hadNote = !!note.value.trim();
+    go.disabled = true;
+    try {
+      const r = await sendToTriage(api, id, note.value);
+      note.value = "";
+      show({ id: r.id, status: "new", ai_state: "queued", review_state: "" }, r.state === "already" && hadNote ? "Note added; the AI pass reads it first." : SENT[r.state] || "");
+    } catch (e) { label(); status.append(" ", e.message || String(e)); }
+  });
+  show(task);
+  return h("div", { class: "card gap triageblock" }, h("h2", {}, "Triage"),
+    h("p", { class: "small" }, "Send this item to the AI pass. It writes a summary of what is new, the facts, findings and connections the text supports (each with the exact words), anything that conflicts with the case, and next steps. Proposed changes wait in Triage for you to accept or dismiss. The pass runs every 30 minutes."),
+    h("p", {}, note, " ", go), status);
 }
