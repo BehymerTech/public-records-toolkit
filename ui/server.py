@@ -23,7 +23,7 @@ ROOT = HERE.parent
 STATIC = HERE / "static"
 MAX_BODY = 64 * 1024
 MAX_UPLOAD = 12 * 1024 * 1024                  # images attached to entities
-RAW_TYPES = ("image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf", "application/octet-stream", "image/tiff", "text/plain", "text/markdown")
+RAW_TYPES = ("image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf", "application/octet-stream", "image/tiff", "text/plain", "text/markdown", "application/zip", "application/x-zip-compressed")
 MAX_DROPBOX = 300 * 1024 * 1024                # one file dropped into the dropbox (PDF, scan, text)
 
 def reexec():

@@ -29,8 +29,8 @@ def register(routes, ctx):
         if not isinstance(body, dict) or "raw" not in body:
             return 400, {"error": "send the file as the request body"}
         name = (q or {}).get("name") or body.get("filename") or "file"
-        if not any(__import__("fnmatch").fnmatch(name.lower(), pat) for p in pipeline.load_all(ctx.case_dir) or [{"match": pipeline.DEFAULT_MATCH}] for pat in p["match"]):
-            return 400, {"error": "that kind of file is not handled by any pipeline (PDF, image, text)"}
+        if not pipeline.is_zip(name) and not any(__import__("fnmatch").fnmatch(name.lower(), pat) for p in pipeline.load_all(ctx.case_dir) or [{"match": pipeline.DEFAULT_MATCH}] for pat in p["match"]):
+            return 400, {"error": "that kind of file is not handled by any pipeline (PDF, image, text, or a zip of them)"}
         if not body["raw"]:
             return 400, {"error": "the file is empty"}
         source = None

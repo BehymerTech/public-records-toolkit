@@ -6,7 +6,7 @@ import { icon } from "/icons.js";
 import { captureForm } from "/capture.js";
 
 const STEP_ICON = { source: "search", manual: "person", dropbox: "dropbox", connector: "connectors", transform: "documents", evidence: "evidence", records: "entities", tags: "tag", backups: "folder" };
-const STATE_TEXT = { running: "working", done: "done", failed: "failed", duplicate: "already filed", edited: "changed" };
+const STATE_TEXT = { running: "working", done: "done", failed: "failed", duplicate: "already filed", edited: "changed", unpacked: "zip unpacked" };
 
 // Create, change or delete a dropbox workflow: which files it takes and the connectors it runs on each, in order. Saved to config/pipelines/<name>.yaml.
 async function workflowEditor(api, saved) {
@@ -92,9 +92,9 @@ async function renderMain(root, api) {
       await refresh();
     } catch (x) { msg.className = "msg err"; msg.textContent = `${file.name}: ${x.message}`; }
   }
-  const pick = h("input", { type: "file", multiple: true, accept: ".pdf,.png,.jpg,.jpeg,.tif,.tiff,.txt,.md", "aria-label": "Choose files for the dropbox" });
+  const pick = h("input", { type: "file", multiple: true, accept: ".pdf,.png,.jpg,.jpeg,.tif,.tiff,.txt,.md,.zip", "aria-label": "Choose files for the dropbox" });
   pick.addEventListener("change", async () => { for (const f of pick.files) await send(f); pick.value = ""; });
-  const drop = h("div", { class: "dropzone big", tabindex: 0 }, icon("dropbox", 22), " Drop PDFs, scans or text files here, paste them, or choose files: ", pick);
+  const drop = h("div", { class: "dropzone big", tabindex: 0 }, icon("dropbox", 22), " Drop PDFs, scans, text files or a zip of them here, paste them, or choose files: ", pick);
   drop.addEventListener("dragover", (ev) => { ev.preventDefault(); drop.classList.add("over"); });
   drop.addEventListener("dragleave", () => drop.classList.remove("over"));
   drop.addEventListener("drop", async (ev) => { ev.preventDefault(); drop.classList.remove("over"); for (const f of ev.dataTransfer.files) await send(f); });

@@ -91,6 +91,80 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(pipeline.run_all(self.case, CONN, log=lambda m: None), [])
         self.assertTrue((self.case / "dropbox" / "inbox" / name).exists())
 
+    def _zip(self, entries):
+        import io, zipfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for n, d in entries.items():
+                z.writestr(n, d)
+        return buf.getvalue()
+
+    def test_a_zip_is_unpacked_and_each_readable_file_is_filed_with_the_zip_in_its_custody(self):
+        memo = b"Board memo about the budget, long enough to be read as text."
+        pipeline.accept(self.case, "memo.txt", memo); pipeline.run_all(self.case, CONN, log=lambda m: None)   # one file is already filed
+        data = self._zip({"SUMMARY.md": "# Share", "MANIFEST.csv": "path\n", "originals/memo.txt": memo,
+                          "originals/notes.md": "# Notes on the levy vote, with enough words to read.", "originals/sheet.docx": "x",
+                          "originals/inner.zip": "x", "__MACOSX/._notes.md": "x"})
+        pipeline.accept(self.case, "bundle.zip", data)
+        res = pipeline.run_all(self.case, CONN, log=lambda m: None)
+        self.assertEqual(sorted((r["file"], r["status"]) for r in res), [("memo.txt", "duplicate"), ("notes.md", "done")])
+        unpacked = next(e for e in pipeline.events(self.case) if e["file"] == "bundle.zip" and e["status"] == "unpacked")
+        self.assertEqual(sorted(unpacked["files"]), ["memo.txt", "notes.md"])
+        self.assertEqual(sorted(s["entry"] for s in unpacked["skipped"]), ["MANIFEST.csv", "SUMMARY.md", "originals/inner.zip", "originals/sheet.docx"])
+        self.assertTrue((self.case / "dropbox" / "processed" / "bundle.zip").exists())                     # the zip is kept, not filed as evidence
+        self.assertEqual([p.name for p in (self.case / "dropbox" / "inbox").glob("*")], [])
+        ev = next(r["ev_id"] for r in res if r["file"] == "notes.md")
+        con = sqlite3.connect(self.case / "datastore" / "case.db")
+        try:
+            text = " ".join(r[0] for r in con.execute("SELECT content_md FROM evidence WHERE ev_id=?", (ev,))) + " ".join(
+                str(r) for r in con.execute("SELECT * FROM evidence_events WHERE ev_id=?", (ev,)))
+        finally:
+            con.close()
+        self.assertIn("unpacked from the zip bundle.zip", text)
+        self.assertIn("originals/notes.md", text)
+
+    def test_an_original_from_a_zip_is_stored_exactly_like_a_dropped_file(self):
+        import hashlib
+        body = b"%PDF-1.4 not parsed here; " + bytes(range(256)) * 4                        # binary content must survive unchanged
+        text = "Minutes of the levy committee, long enough to be read as a text layer.".encode()
+        pipeline.accept(self.case, "direct.txt", text + b" (dropped)")
+        pipeline.accept(self.case, "pack.zip", self._zip({"originals/From zip.txt": text, "originals/blob.json": b'{"k": "' + body.hex().encode() + b'"}'}))
+        res = {r["file"]: r for r in pipeline.run_all(self.case, CONN, log=lambda m: None)}
+        con = sqlite3.connect(self.case / "datastore" / "case.db")
+        try:
+            def stored(ev):
+                return con.execute("SELECT path, sha256, size_bytes FROM evidence_files WHERE ev_id=? AND role='original'", (ev,)).fetchall()
+            direct, zipped, blob = stored(res["direct.txt"]["ev_id"]), stored(res["From zip.txt"]["ev_id"]), stored(res["blob.json"]["ev_id"])
+        finally:
+            con.close()
+        self.assertEqual(len(zipped), 1); self.assertEqual(len(blob), 1)
+        for (path, sha, size), want, name in [(zipped[0], text, "From zip.txt"), (blob[0], b'{"k": "' + body.hex().encode() + b'"}', "blob.json")]:
+            self.assertEqual(Path(path).parent.name, "originals")                              # the same place a dropped file's original goes
+            self.assertEqual(Path(path).parent.parent.parent, Path(direct[0][0]).parent.parent.parent)
+            self.assertEqual(Path(path).name, name)                                            # the entry's own file name, not the zip's
+            got = (self.case / path).read_bytes()
+            self.assertEqual(got, want)                                                        # byte for byte
+            self.assertEqual((sha, size), (hashlib.sha256(want).hexdigest(), len(want)))
+        folder = (self.case / zipped[0][0]).parent.parent
+        self.assertEqual(ingest.verify_manifest(folder), [])
+
+    def test_unsafe_or_broken_zips_are_refused_whole(self):
+        import zipfile
+        for name, data, why in [("escape.zip", self._zip({"ok.txt": "fine text here", "../../evil.txt": "x"}), "outside"),
+                                ("broken.zip", b"PK not really a zip", "not a readable zip")]:
+            pipeline.accept(self.case, name, data)
+            res = pipeline.run_all(self.case, CONN, log=lambda m: None)
+            self.assertEqual([(r["file"], r["status"]) for r in res], [(name, "failed")])
+            self.assertIn(why, (self.case / "dropbox" / "failed" / (name + ".error.txt")).read_text())
+        self.assertEqual([p.name for p in (self.case / "dropbox" / "inbox").glob("*")], [])         # nothing from a refused zip is left behind
+        old = pipeline.ZIP_MAX_FILES
+        pipeline.ZIP_MAX_FILES = 2
+        try:
+            pipeline.accept(self.case, "many.zip", self._zip({"a.txt": "a", "b.txt": "b", "c.txt": "c"}))
+            self.assertEqual(pipeline.run_all(self.case, CONN, log=lambda m: None)[0]["status"], "failed")
+        finally:
+            pipeline.ZIP_MAX_FILES = old
+
     def test_copy_from_outside_the_dropbox_is_refused(self):
         outside = self.tmp / "secret.txt"; outside.write_text("x")
         spec = {"emits": {}, "_allowed_facts": set()}
@@ -169,3 +243,17 @@ class PipelineApi(unittest.TestCase):
     def test_uploads_of_other_kinds_or_empty_files_are_refused(self):
         self.assertEqual(self.call("POST", "/api/dropbox?name=run.exe", b"MZ", {"Content-Type": "application/octet-stream"})[0], 400)
         self.assertEqual(self.call("POST", "/api/dropbox?name=empty.pdf", b"", {"Content-Type": "application/pdf"})[0], 400)
+
+class ZipUploadApi(unittest.TestCase):
+    """Its own server and case, so the files it uploads cannot change the counts PipelineApi checks."""
+    setUpClass = classmethod(PipelineApi.setUpClass.__func__)
+    tearDownClass = classmethod(PipelineApi.tearDownClass.__func__)
+    call = PipelineApi.call
+
+    def test_a_zip_upload_is_accepted(self):
+        import io, zipfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("Note.txt", "A short note about the board meeting, long enough to read.")
+        s, d = self.call("POST", "/api/dropbox?name=Notes.zip", buf.getvalue(), {"Content-Type": "application/zip", "X-Filename": "Notes.zip"})
+        self.assertEqual((s, d.get("stored")), (200, "Notes.zip"))

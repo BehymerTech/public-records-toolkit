@@ -15,10 +15,13 @@ Folders under <case>/dropbox/:  inbox/ (drop files here)  processing/  processed
 duplicates/ (older runs only: a file with the same SHA-256 is no longer kept; the log records it)  work/ (each file's extracted text, kept).
 A stage is a connector. A `transform` connector writes working files to {work_dir}; a normal connector is run by the runner and records an
 evidence item. Placeholders in a stage's inputs: {file} (the file, inside the dropbox), {name}, {sha}, {work_dir}, {ev_id} (from an earlier stage).
+A .zip in the inbox is unpacked first (expand_zip): each file in it the dropbox reads goes through as if dropped on its own, remembering the zip in its
+chain of custody; other files, zips inside the zip and a share bundle's SUMMARY.md and MANIFEST.csv are skipped and listed in the log; a zip that is
+password-protected, too large, a likely zip bomb, or has entries pointing outside itself is refused whole and moved to failed/.
 Every step is appended to <case>/runs/pipeline.jsonl, which the Workflows page reads. run_all() is called by the web server's scheduler
 and right after an upload; processing is one file at a time.
 """
-import datetime, fnmatch, hashlib, json, re, shutil, sqlite3, threading
+import datetime, fnmatch, hashlib, json, re, shutil, sqlite3, threading, zipfile
 from pathlib import Path
 import yaml
 
@@ -262,7 +265,8 @@ def _process_stages(case, specs, pipe, path, sha, name):
         except ValueError:
             src = {}
         shutil.move(str(side), work / "source.json")
-    provided = f"captured by hand per connector {src['connector']} ({src.get('title', '')}); source page {src.get('url', '')}; {src.get('ref', '')}".strip(" ;") if src.get("connector") else ""
+    provided = f"captured by hand per connector {src['connector']} ({src.get('title', '')}); source page {src.get('url', '')}; {src.get('ref', '')}".strip(" ;") if src.get("connector") else \
+        f"unpacked from the zip {src['from_zip']} (SHA-256 {src.get('zip_sha', '')}), entry {src.get('zip_entry', '')}" if src.get("from_zip") else ""
     ctx = {"file": str(held), "name": name, "sha": sha, "work_dir": str(work), "ev_id": "", "provided_by": provided, "source_url": src.get("url", "")}
     event(case, pipeline=pipe["name"], file=name, sha=sha, stage="*", status="running")
     stage_id = "*"
@@ -297,12 +301,102 @@ def _process_stages(case, specs, pipe, path, sha, name):
         event(case, pipeline=pipe["name"], file=name, sha=sha, stage="*", status="failed", message=str(e)[:400])
         return {"status": "failed", "file": name, "error": str(e)[:400]}
 
+ZIP_MAX_FILES = 1000                          # entries in one zip
+ZIP_MAX_BYTES = 2 * 1024 * 1024 * 1024        # what one zip may unpack to, in all
+ZIP_MAX_RATIO = 200                           # unpacked size / packed size for one entry; above this it is treated as a zip bomb
+SHARE_EXTRAS = ("SUMMARY.md", "MANIFEST.csv")  # the toolkit's own share bundle: its summary and checksum list are not evidence
+
+def is_zip(name):
+    return str(name).lower().endswith(".zip")
+
+class ZipRefused(Exception):
+    pass
+
+def _zip_plan(zf, match):
+    """Which entries of a zip to unpack, and which to skip with the reason. Raises ZipRefused for a zip that is not unpacked at all."""
+    infos = [i for i in zf.infolist() if not i.is_dir()]
+    if len(infos) > ZIP_MAX_FILES:
+        raise ZipRefused(f"it holds {len(infos)} files; the limit is {ZIP_MAX_FILES}")
+    if any(i.flag_bits & 0x1 for i in infos):
+        raise ZipRefused("it is password-protected")
+    if sum(i.file_size for i in infos) > ZIP_MAX_BYTES:
+        raise ZipRefused(f"it would unpack to more than {ZIP_MAX_BYTES // 1073741824} GB")
+    paths = [i.filename.replace("\\", "/") for i in infos]
+    for p in paths:
+        parts = p.split("/")
+        if p.startswith("/") or ".." in parts or (parts[0][1:2] == ":"):
+            raise ZipRefused(f"an entry points outside the zip's own folder ({p[:80]})")
+    share = all(x in paths for x in SHARE_EXTRAS) and any(p.startswith("originals/") for p in paths)
+    take, skip = [], []
+    for i, p in zip(infos, paths):
+        parts = p.split("/")
+        base = parts[-1]
+        if base.startswith(".") or "__MACOSX" in parts or base.lower() in ("thumbs.db", "desktop.ini"):
+            continue                                                       # system clutter: not worth a line in the log
+        if share and p in SHARE_EXTRAS:
+            skip.append((p, "the share bundle's own summary"))
+        elif is_zip(base):
+            skip.append((p, "a zip inside a zip is not unpacked"))
+        elif not any(fnmatch.fnmatch(base.lower(), m) for m in match):
+            skip.append((p, "not a kind of file the dropbox reads"))
+        elif i.compress_size and i.file_size / i.compress_size > ZIP_MAX_RATIO and i.file_size > 10 * 1024 * 1024:
+            skip.append((p, "compressed too far to be an ordinary document"))
+        else:
+            take.append((i, p))
+    return take, skip
+
+def expand_zip(case, path, match):
+    """Unpack a zip from the inbox into the inbox. Each readable file goes through the dropbox as if uploaded on its own (duplicates are caught by
+    hash as usual) and remembers the zip it came from; the zip itself is kept in processed/ and is not an evidence item."""
+    name, sha = path.name, sha256(path)
+    path.with_name(name + ".source.json").unlink(missing_ok=True)
+    inbox = box(case) / "inbox"
+    written = []
+    try:
+        with zipfile.ZipFile(path) as zf:
+            take, skip = _zip_plan(zf, match)
+            for i, p in take:
+                dest = unique(inbox, safe_name(p.split("/")[-1]))
+                part = dest.with_name("." + dest.name + ".part")          # hidden while written, so a run in progress never picks up half a file
+                with zf.open(i) as src, open(part, "wb") as out:
+                    shutil.copyfileobj(src, out, 1 << 20)
+                if not part.stat().st_size:
+                    part.unlink(); skip.append((p, "empty")); continue
+                dest.with_name(dest.name + ".source.json").write_text(json.dumps({"from_zip": name, "zip_sha": sha, "zip_entry": p[:300]}))
+                part.rename(dest)
+                written.append(dest.name)
+    except (zipfile.BadZipFile, ZipRefused, RuntimeError, OSError, EOFError) as e:
+        for n in written:                                                  # all or nothing: take back what was already unpacked
+            (inbox / n).unlink(missing_ok=True); (inbox / (n + ".source.json")).unlink(missing_ok=True)
+        for p in inbox.glob(".*.part"):
+            p.unlink(missing_ok=True)
+        why = "not a readable zip file" if isinstance(e, zipfile.BadZipFile) else f"zip not unpacked: {e}"
+        dest = unique(box(case) / "failed", name)
+        shutil.move(str(path), dest)
+        dest.with_name(dest.name + ".error.txt").write_text(f"{now()}\n{why}\n")
+        event(case, pipeline="zip", file=name, sha=sha, stage="*", status="failed", message=why[:400])
+        return {"status": "failed", "file": name, "error": why}
+    shutil.move(str(path), unique(box(case) / "processed", name))
+    msg = f"{len(written)} file(s) unpacked" + (f"; skipped {len(skip)}: " + "; ".join(f"{p} ({why})" for p, why in skip[:20]) + (" …" if len(skip) > 20 else "") if skip else "")
+    event(case, pipeline="zip", file=name, sha=sha, stage="*", status="unpacked", message=msg[:1500], files=written, skipped=[{"entry": p, "why": w} for p, w in skip])
+    return {"status": "unpacked", "file": name, "files": written, "skipped": skip}
+
+def expand_zips(case, log=print):
+    """Unpack every zip waiting in the inbox (see expand_zip). Runs before the pipelines so the unpacked files are processed in the same run."""
+    inbox = box(case) / "inbox"
+    match = sorted({m for p in load_all(case) for m in p["match"]} or set(DEFAULT_MATCH))
+    out = []
+    for z in sorted(p for p in inbox.glob("*") if p.is_file() and is_zip(p.name)):
+        out.append(expand_zip(case, z, match))
+        log(f"dropbox zip: {out[-1]['status']} {z.name}")
+    return out
+
 def run_all(case, connectors_root, only=None, log=print):
     """Process everything waiting in every pipeline's inbox. Safe to call often: it does nothing when the inbox is empty."""
     if not (box(case) / "inbox").is_dir() or not PIPE_LOCK.acquire(blocking=False):
         return []
     try:
-        results = []
+        results = [r for r in expand_zips(case, log) if r["status"] == "failed"]
         for pipe in load_all(case):
             if only and pipe["name"] != only:
                 continue

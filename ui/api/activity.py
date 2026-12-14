@@ -30,7 +30,7 @@ def all_rows(ctx):
             rows.append({"when": j.get("finished") or j.get("started") or "", "kind": "Connector run", "what": j.get("config", ""), "status": j.get("status", ""),
                          "ev_id": ev, "detail": j.get("error") or what})
     for e in pipeline.events(ctx.case_dir, 5000):
-        if e.get("stage") == "*" and e.get("status") in ("done", "error", "failed", "duplicate"):
+        if e.get("stage") == "*" and e.get("status") in ("done", "error", "failed", "duplicate", "unpacked"):
             if e.get("ev_id"):
                 covered.add(e["ev_id"])
             rows.append({"when": e.get("ts", ""), "kind": "Dropbox", "what": e.get("file", ""), "status": e.get("status", ""), "ev_id": e.get("ev_id", ""), "detail": e.get("message", "")})
