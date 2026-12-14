@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """IRS Exempt Organizations Business Master File connector. stdin: {"state": "oh", "terms": "a, b", "fixture"?}; stdout: connector JSON.
 Reads the state's public CSV and keeps the rows whose NAME, ICO (care of) or SORT_NAME contain any term (case-insensitive), the same
-rule the case collection used. Saves the matching rows as a CSV original (header kept) plus the source file's date, size and SHA-256, and
-records one Business entity per match with its EIN, address, classification and the reported dollar amounts. Standard library only."""
+rule the case collection used. Saves every matching row as a CSV original (header kept) plus the source file's date, size and SHA-256.
+A matching row becomes a Business entity (EIN, address, classification, reported dollar amounts) only when it is plainly the organization
+asked for: its own name is the term, give or take "The" and trailing words like Inc, Foundation or Club, and it is in `near` when that is
+given (cities or ZIP prefixes); or its EIN is listed in `eins`. A word like "st peter" otherwise matches dozens of unrelated organizations
+across the state, and each would become a record and a Triage task. `record_all: true` restores recording every hit. The evidence says,
+row by row, whether it was recorded and why. Standard library only."""
 import csv, datetime as dt, hashlib, io, json, re, sys, time, urllib.request
 
 UA = "public-records-toolkit connector us-irs-eo-bmf"
@@ -25,7 +29,43 @@ def collect(a):
     raw, modified, url = download(state)
     return raw, modified, url, state
 
-def build(raw, modified, url, state, terms):
+GENERIC = {"THE", "INC", "INCORPORATED", "CORP", "CORPORATION", "CO", "COMPANY", "LLC", "LTD", "LIMITED", "FOUNDATION", "FUND", "ASSOCIATION", "ASSN",
+           "CLUB", "BOOSTERS", "BOOSTER", "SOCIETY", "ORGANIZATION", "ORG", "NFP", "NONPROFIT"}
+
+def core(name):
+    """A name without punctuation, a leading "The" and trailing generic words: "The Harbor Note Club, Inc." -> HARBORNOTE."""
+    toks = re.findall(r"[A-Z0-9]+", str(name).upper().replace("&", " AND "))
+    if toks and toks[0] == "THE":
+        toks = toks[1:]
+    while toks and toks[-1] in GENERIC:
+        toks.pop()
+    return "".join(toks)
+
+def is_close(name, term):
+    c = core(term)
+    return bool(c) and core(name) == c
+
+def places(near):
+    """`near`: cities and ZIP prefixes, comma-separated ("Riverton, Lakeside, 454")."""
+    items = [x.strip().upper() for x in re.split(r"[,\n;]", str(near or "")) if x.strip()]
+    return {x for x in items if not x.isdigit()}, tuple(x for x in items if x.isdigit())
+
+def decide(r, terms, eins, near, record_all):
+    """(recorded?, why) for one matching row."""
+    if r.get("EIN", "") in eins:
+        return True, "EIN asked for"
+    if record_all:
+        return True, "every match recorded (record_all)"
+    names = [r.get("NAME", ""), r.get("SORT_NAME", "")]
+    term = next((t for t in terms for n in names if n and is_close(n, t)), None)
+    if not term:
+        return False, "not recorded: the name only partly matches (or only the care-of line does)"
+    cities, zips = near
+    if (cities or zips) and r.get("CITY", "").strip().upper() not in cities and not r.get("ZIP", "").strip().startswith(zips or ("\0",)):
+        return False, f"not recorded: same name as \"{term}\" but in {r.get('CITY', '').strip() or 'an unlisted city'}, outside the places given"
+    return True, f"name is \"{term}\"" + (" in a place given" if cities or zips else "")
+
+def build(raw, modified, url, state, terms, eins=(), near="", record_all=False):
     text = raw.decode("utf-8", "replace")
     rows = list(csv.DictReader(io.StringIO(text)))
     want = [t.strip().upper() for t in terms if t.strip()]
@@ -40,8 +80,13 @@ def build(raw, modified, url, state, terms):
     w.writeheader(); w.writerows(hits)
     today = dt.date.today().isoformat()
     sha = hashlib.sha256(raw).hexdigest()
-    facts = []
+    facts, why = [], {}
+    eins = {re.sub(r"\D", "", e) for e in eins}
+    near = places(near)
     for r in hits:
+        ok, why[r["EIN"]] = decide(r, terms, eins, near, record_all)
+        if not ok:
+            continue
         name = " ".join(r["NAME"].split())
         def add(field, value, note=""):
             if str(value).strip():
@@ -54,8 +99,11 @@ def build(raw, modified, url, state, terms):
         add("address", ", ".join(x for x in (r.get("STREET", "").strip(), r.get("CITY", "").strip(), (r.get("STATE", "").strip() + " " + r.get("ZIP", "").strip()).strip()) if x))
     md = [f"# IRS Exempt Organizations Business Master File: {state.upper()}", "",
           f"Source: {url} (public IRS file). Collected {today}. Server last modified: {modified or 'not reported'}. File: {len(raw):,} bytes, {len(rows):,} organizations, SHA-256 {sha}.", "",
-          f"Searched NAME, care-of and sort name for: {', '.join(terms)}. {len(hits)} match(es).", "", "| EIN | Name | City | NTEE | Ruling | Assets | Income |", "|---|---|---|---|---|---|---|"]
-    md += [f"| {r['EIN']} | {r['NAME']} | {r['CITY']} | {r.get('NTEE_CD', '')} | {r.get('RULING', '')} | {r.get('ASSET_AMT', '')} | {r.get('INCOME_AMT', '')} |" for r in hits]
+          f"Searched NAME, care-of and sort name for: {', '.join(terms)}. {len(hits)} match(es); {sum(why[r['EIN']].startswith(('name', 'EIN', 'every')) for r in hits)} recorded as a business in the case."
+          + (f" Places: {', '.join(sorted(near[0]) + list(near[1]))}." if near[0] or near[1] else "") + (f" EINs asked for: {', '.join(sorted(eins))}." if eins else ""), "",
+          "A match is recorded only when its own name is a term (or its EIN was asked for); the rest are listed here for reference. To add one, run again with its EIN in `eins`.", "",
+          "| EIN | Name | City | NTEE | Ruling | Assets | Income | Recorded |", "|---|---|---|---|---|---|---|---|"]
+    md += [f"| {r['EIN']} | {r['NAME']} | {r['CITY']} | {r.get('NTEE_CD', '')} | {r.get('RULING', '')} | {r.get('ASSET_AMT', '')} | {r.get('INCOME_AMT', '')} | {why[r['EIN']]} |" for r in hits]
     return {"evidence": {"title": f"IRS EO BMF {state.upper()}: {', '.join(terms)}"[:150], "type": "records-api", "tier": "T1", "source_location": url, "collected": today, "content_md": "\n".join(md) + "\n",
                          "originals": [{"filename": f"eo_{state}-matches-{today}.csv", "text": out.getvalue()}]}, "facts": facts}
 
@@ -64,8 +112,10 @@ def main():
     terms = [t.strip() for t in re.split(r"[,\n]", str(a.get("terms", ""))) if t.strip()]
     if not terms:
         raise SystemExit("give at least one term to look for")
+    eins = [e for e in re.split(r"[,\s]+", str(a.get("eins") or "")) if re.sub(r"\D", "", e)]
+    record_all = str(a.get("record_all", "")).lower() in ("true", "1", "yes")
     raw, modified, url, state = collect(a)
-    print(json.dumps(build(raw, modified, url, state, terms)))
+    print(json.dumps(build(raw, modified, url, state, terms, eins, a.get("near", ""), record_all)))
 
 if __name__ == "__main__":
     main()

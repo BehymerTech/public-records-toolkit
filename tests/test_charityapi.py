@@ -44,6 +44,21 @@ class CharityApi(unittest.TestCase):
         self.assertIn("address: was 1 N MAIN ST", md); self.assertIn("assets: was 5000, now 9000", md)
         self.assertEqual(self.q("SELECT COUNT(*) FROM entities WHERE type='Business' AND name='HARBOR NOTE CLUB INC'")[0][0], 1)   # matched by EIN, not duplicated
 
+    def test_a_broad_name_search_records_only_the_organization_named_or_an_ein_asked_for(self):
+        out = runner.run(CA, self.case, {"terms": "st peter", "fixture": str(FX)})
+        biz = lambda: {r[0] for r in self.q("SELECT name FROM entities WHERE type='Business' AND name LIKE '%PETER%'")}
+        self.assertEqual(biz(), {"The St. Peter Foundation, Inc."})                                # its own name is the term; the Baptist church only contains it
+        md = self.q("SELECT content_md FROM evidence WHERE ev_id=?", out["ev_id"])[0][0]
+        self.assertIn("## Listed, not recorded", md); self.assertIn("ST PETERS EXAMPLE CHURCH (EIN 99-1111111)", md)
+        runner.run(CA, self.case, {"terms": "st peter", "eins": "99-1111111", "fixture": str(FX)})
+        self.assertEqual(biz(), {"The St. Peter Foundation, Inc.", "ST PETERS EXAMPLE CHURCH"})  # asked for by EIN
+
+    def test_the_name_rule_is_the_same_as_the_irs_file_connectors(self):
+        spec = importlib.util.spec_from_file_location("bmf_fetch", IRS / "fetch.py"); bmf = importlib.util.module_from_spec(spec); spec.loader.exec_module(bmf)
+        self.assertEqual(ca.GENERIC, bmf.GENERIC)
+        for n in ("The Harbor Note Club, Inc.", "ST PETERS EXAMPLE CHURCH", "Echoes of Brass Foundation", "K J BR 417 ST PETER & PAUL SOC"):
+            self.assertEqual(ca.core(n), bmf.core(n))
+
     def test_no_results_files_nothing_and_says_so(self):
         out = runner.run(CA, self.case, {"terms": "nothing here", "fixture": str(FX)})
         self.assertTrue(out["unchanged"]); self.assertIn("No matching records", out["summary"])

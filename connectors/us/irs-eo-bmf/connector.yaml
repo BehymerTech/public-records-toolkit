@@ -9,6 +9,9 @@ fetch: python3 fetch.py
 inputs:
   - {name: state, type: string, required: true, note: "two-letter state code, e.g. oh (the IRS publishes one file per state)"}
   - {name: terms, type: string, required: true, note: "comma-separated name fragments to look for in NAME, care-of and sort name, e.g. 'example club, sample foundation'"}
+  - {name: near, type: string, required: false, note: "cities or ZIP prefixes the organization should be in, comma-separated, e.g. 'Riverton, Lakeside, 454'; a same-name organization elsewhere is listed but not recorded"}
+  - {name: eins, type: string, required: false, note: "EINs to record whatever their name or place (comma-separated): how to add a listed match that the name rule left out"}
+  - {name: record_all, type: string, required: false, note: "true to record every match as a business, as before; normally only an exact-name match (or an EIN asked for) is recorded"}
   - {name: fixture, type: path, required: false, note: "offline CSV in the IRS layout; used by tests"}
 emits:
   evidence: {type: records-api}

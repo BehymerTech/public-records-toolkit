@@ -11,6 +11,7 @@ inputs:
   - {name: state, type: string, required: false, note: "optional two-letter state code that narrows the name search, e.g. oh"}
   - {name: city, type: string, required: false, note: "optional city that narrows the name search"}
   - {name: canary, type: boolean, required: false, note: "default true: first look up a known organization (Mozilla Foundation) and stop with an error if the answer is not what it should be, so a broken key or a changed API is never mistaken for 'no results'"}
+  - {name: record_all, type: string, required: false, note: "true to record every name-search result; normally only a result whose own name is the term (or one already in the case, or asked for by EIN) is recorded"}
   - {name: fixture, type: path, required: false, note: "offline JSON; used by tests (no network call is made)"}
 secrets:
   - {name: CHARITYAPI_KEY, label: CharityAPI.org API key (the live key, starting live-), help_url: "https://www.charityapi.org/signup", required: true}

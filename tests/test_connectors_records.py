@@ -85,10 +85,35 @@ class RecordConnectors(unittest.TestCase):
         out = runner.run(IRS, self.case, {"state": "zz", "terms": "example club, sample foundation", "fixture": str(IRS / "fixtures" / "eo_zz.csv")})
         self.assertEqual(ingest.verify_manifest(out["folder"]), [])
         names = {r[0] for r in self.q("SELECT name FROM entities WHERE type='Business' AND name IN ('SAMPLE FOUNDATION','UNRELATED GARDEN SOCIETY','NOBODY IN PARTICULAR','EXAMPLE COMMUNITY CLUB INC')")}
-        self.assertEqual(names, {"SAMPLE FOUNDATION", "UNRELATED GARDEN SOCIETY"})            # the second matched on the care-of line, the fourth did not match
+        self.assertEqual(names, {"SAMPLE FOUNDATION"})            # UNRELATED GARDEN SOCIETY matched only on its care-of line: listed, not recorded
         v = lambda f: self.q("SELECT value FROM facts WHERE field=? AND entity_id=(SELECT id FROM entities WHERE name='SAMPLE FOUNDATION')", f)
         self.assertEqual((v("ein"), v("ntee_code"), v("irs_income_amount"), v("address")), ([("990000002",)], [("T20",)], [("12000",)], [("2 TEST RD, TESTTOWN, ZZ 00002",)]))
         self.assertEqual(v("irs_revenue_amount"), [])                                           # blank values are not recorded
+        md = evhelp.read(out["folder"], "content.md")
+        self.assertIn("2 match(es); 1 recorded", md)
+        self.assertIn("| 990000003 | UNRELATED GARDEN SOCIETY | ELSEWHERE | C20 | 199001 | 5000 | 2000 | not recorded: the name only partly matches", md)
+        self.assertIn("990000003", next(Path(out["folder"], "originals").glob("*.csv")).read_text())   # every match is still kept in the original
+
+    def test_irs_a_broad_word_records_only_the_organization_named_in_the_places_given_or_an_ein_asked_for(self):
+        biz = lambda: {r[0] for r in self.q("SELECT name FROM entities WHERE type='Business' AND name IN ('SAMPLE FOUNDATION','UNRELATED GARDEN SOCIETY','NOBODY IN PARTICULAR','EXAMPLE COMMUNITY CLUB INC')")}
+        fx = str(IRS / "fixtures" / "eo_zz.csv")
+        out = runner.run(IRS, self.case, {"state": "zz", "terms": "example, sample, nobody", "near": "Elsewhere, 0009", "fixture": fx})
+        self.assertEqual(biz(), set())                                                           # "sample" is SAMPLE FOUNDATION's name, but it is in Testtown
+        self.assertIn('same name as "sample" but in TESTTOWN, outside the places given', evhelp.read(out["folder"], "content.md"))
+        runner.run(IRS, self.case, {"state": "zz", "terms": "sample, example", "near": "testtown", "eins": "99-0000003", "fixture": fx})
+        self.assertEqual(biz(), {"SAMPLE FOUNDATION", "UNRELATED GARDEN SOCIETY"})               # a name match in the place given, and the EIN asked for
+        runner.run(IRS, self.case, {"state": "zz", "terms": "example", "record_all": "true", "fixture": fx})
+        self.assertIn("EXAMPLE COMMUNITY CLUB INC", biz())                                       # the old behaviour, only when asked
+
+    def test_irs_name_rule(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("bmf", IRS / "fetch.py"); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+        self.assertTrue(m.is_close("THE HARBOR NOTE CLUB INC", "Harbor Note Club"))
+        self.assertTrue(m.is_close("ECHOES OF BRASS FOUNDATION", "echoes of brass"))
+        self.assertTrue(m.is_close("RIVERTON ARTS GUILD", "Riverton Arts Guild"))
+        for name in ("SAINT PETERS LUTHERAN CHURCH", "ST PETERS EXAMPLE CHURCH", "KJ BR 102 ST PETER THE APOSTLE SOC"):
+            self.assertFalse(m.is_close(name, "st peter"), name)
+        self.assertFalse(m.is_close("ANYTHING", "inc"))                                          # a term that is only generic words matches nothing
 
 if __name__ == "__main__":
     unittest.main()

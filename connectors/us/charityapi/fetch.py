@@ -4,6 +4,8 @@ GET /api/organizations/search/:term (optional state, city) and GET /api/organiza
 already holds for that EIN, supplied by the runner): a record that is new to the case or differs from it is filed, with the differences listed; when nothing differs the
 output is {"unchanged": "..."} and nothing is filed. A check on a known organization (Mozilla Foundation) runs first so a bad key, a test key (it returns made-up data) or a
 changed API stops the run with an error rather than looking like "no results". Facts use the same fields and value formats as us-irs-eo-bmf, so the two are interchangeable.
+As there, a name-search result is recorded only when its own name is the term (give or take "The" and trailing words like Inc, Foundation or Club), or when it is
+already in the case or was asked for by EIN; other results are listed in the evidence and not recorded (`record_all: true` records them all).
 Standard library only."""
 import datetime as dt, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 
@@ -57,6 +59,18 @@ def digits(x):
 
 def squash(x):
     return re.sub(r"[^A-Z0-9]", "", str(x or "").upper())
+
+GENERIC = {"THE", "INC", "INCORPORATED", "CORP", "CORPORATION", "CO", "COMPANY", "LLC", "LTD", "LIMITED", "FOUNDATION", "FUND", "ASSOCIATION", "ASSN",
+           "CLUB", "BOOSTERS", "BOOSTER", "SOCIETY", "ORGANIZATION", "ORG", "NFP", "NONPROFIT"}
+
+def core(name):
+    """The same name rule as us-irs-eo-bmf: no punctuation, no leading "The", no trailing generic words."""
+    toks = re.findall(r"[A-Z0-9]+", str(name).upper().replace("&", " AND "))
+    if toks and toks[0] == "THE":
+        toks = toks[1:]
+    while toks and toks[-1] in GENERIC:
+        toks.pop()
+    return "".join(toks)
 
 def money(v):
     return "" if v in (None, "") else str(int(v)) if str(v).lstrip("-").isdigit() else str(v)
@@ -112,13 +126,15 @@ def run(a, key):
             canary(api)
         elif "canary" in fx:                                           # an offline fixture checks only when it carries the canary's answer
             canary(Api(key, {"orgs": {CANARY_EIN: fx["canary"]}}))
-    found, notes = {}, []
+    found, notes, by_term = {}, [], set()
+    record_all = str(a.get("record_all", "")).lower() in ("true", "1", "yes")
     params = {k: v for k, v in (("state", str(a.get("state") or "").upper()[:2]), ("city", str(a.get("city") or "").strip())) if v}
     for t in terms:
         rows = [r for r in ((api.get("/api/organizations/search/" + urllib.parse.quote(t, safe=""), params) or {}).get("data") or []) if isinstance(r, dict) and r.get("ein")]
         notes.append(f"{t}: {len(rows)} result{'s' if len(rows) != 1 else ''}")
         for r in rows:
             found.setdefault(digits(r["ein"]), r)
+            by_term.add((digits(r["ein"]), t))
     gone = []
     for e in eins:
         r = (api.get("/api/organizations/" + e) or {}).get("data")
@@ -129,14 +145,22 @@ def run(a, key):
             notes.append(f"EIN {e}: not listed as a current nonprofit (never listed, or its exemption was revoked or ended; the IRS revocation list and ProPublica Nonprofit Explorer show past status)")
             if e in known:
                 gone.append(e)
+    asked = set(eins)
+    def wanted(e, r):
+        if e in asked or e in known or record_all:
+            return True
+        return any(core(r.get("name") or "") == core(t) and core(t) for ee, t in by_term if ee == e)
+    skipped = [normalize(r) for e, r in found.items() if not wanted(e, r)]
+    found = {e: r for e, r in found.items() if wanted(e, r)}
     new, changed = [], []
     for e, r in found.items():
         n = normalize(r)
         d = differences(n, known)
         (new if d is None else changed if d else []).append((n, r, d))
     today = dt.date.today().isoformat()
+    skipped_note = f" {len(skipped)} other result(s) only partly match a name and were not recorded." if skipped else ""
     if not (new or changed or gone):
-        return {"unchanged": f"checked {today}: " + "; ".join(notes) + ". " + (f"{len(found)} matching record(s), all identical to the case." if found else "No matching records.")}
+        return {"unchanged": f"checked {today}: " + "; ".join(notes) + ". " + (f"{len(found)} matching record(s), all identical to the case." if found else "No matching records.") + skipped_note}
     md = [f"# CharityAPI.org: {len(new)} new, {len(changed)} changed, {len(gone)} no longer listed", "", f"Source: {BASE} (IRS Business Master File, monthly). Collected {today}. Searched: " + "; ".join(notes) + ".", ""]
     facts = []
     for label, rows in (("New to the case", new), ("Different from the case", changed)):
@@ -148,6 +172,9 @@ def run(a, key):
                 if n[f]:
                     facts.append({"entity_type": "Business", "name": n["name"], "field": f, "value": n[f], "record_ref": f"ein:{n['ein']}", "match": {"field": "ein", "value": n["ein"]},
                                   "note": (f"IRS code {n['irs_status']}: {n['_status_note']}" if f == "irs_status" and n["_status_note"] else "")})
+    if skipped:
+        md += ["## Listed, not recorded", "", "These results only partly match a name searched for, so they were not added to the case. To add one, run again with its EIN in `eins`.", ""]
+        md += [f"- {n['name']} (EIN {n['ein'][:2]}-{n['ein'][2:]}), {n['address'] or 'no address'}" for n in skipped] + [""]
     for e in gone:
         md += [f"## No longer listed: {known[e].get('_name', e)} (EIN {e[:2]}-{e[2:]})", "- The EIN lookup returned no current nonprofit; the case still holds the earlier record.", ""]
     title = f"CharityAPI: {', '.join(terms + eins)}"[:150]
