@@ -1,5 +1,6 @@
 // Settings: what is running, and a restart button that needs no terminal and no root password.
 import { h, tabs } from "/app.js";
+import { EFFECTS, removeEffect, setRemoveEffect, leave } from "/effects.js";
 
 const fmtUp = (s) => s < 90 ? `${s} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : s < 172800 ? `${(s / 3600).toFixed(1)} hours` : `${Math.round(s / 86400)} days`;
 
@@ -69,9 +70,29 @@ async function renderMain(root, api) {
       h("p", { class: "small" }, "Restarts the server process in place after you update the code or change settings. It needs no terminal and no password: the server starts a fresh copy of itself. It first checks that the new code loads, and it waits if a connector is mid-run."),
       s.restart_enabled ? "" : h("p", { class: "notice" }, "Restart is turned off on this server (PRT_ALLOW_RESTART=0)."),
       restart, confirm, msg),
+    appearanceCard(),
     h("div", { class: "card gap" }, h("h2", {}, "Other settings"),
       h("ul", { class: "runs" }, h("li", {}, "Theme: the picker in the page header."), h("li", {}, h("a", { href: "#workflows/connectors" }, "Connector schedules"), ": set on each saved connector."),
         h("li", {}, "Server options (port, allowed host names, scheduler on or off) are set when it starts: see Run at boot in the ", h("a", { href: "#help" }, "README"), "."))));
+}
+
+// Appearance, for this browser only (like the theme): how a Triage card leaves the list when it is marked complete, with a preview.
+function appearanceCard() {
+  const sel = h("select", { id: "fx-remove" }, Object.entries(EFFECTS).map(([k, v]) => h("option", { value: k, selected: k === removeEffect() }, v)));
+  const stage = h("div", { class: "fxstage" });
+  const preview = async () => {
+    const card = h("div", { class: "fxcard" }, h("span", { class: "badge complete" }, "Done"), " A sample Triage task");
+    stage.replaceChildren(card);
+    await new Promise((r) => setTimeout(r, 350));
+    await leave(card, sel.value); card.style.visibility = "hidden";
+    setTimeout(() => stage.replaceChildren(), 400);
+  };
+  sel.addEventListener("change", () => { setRemoveEffect(sel.value); preview(); });
+  const again = h("button", { type: "button", class: "secondary" }, "Preview");
+  again.addEventListener("click", preview);
+  return h("div", { class: "card gap" }, h("h2", {}, "Appearance"),
+    h("p", { class: "small" }, "Saved in this browser only, like the theme. If your system asks for reduced motion, cards are removed without an effect."),
+    h("label", { for: "fx-remove" }, "When a Triage card is marked complete"), h("div", {}, sel, " ", again), stage);
 }
 
 async function usersTab(root, api) {

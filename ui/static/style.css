@@ -340,3 +340,21 @@ tr.rowgone td { background: color-mix(in srgb, var(--ok) 10%, transparent); padd
 .blip { animation: blip .32s ease-in-out; }
 @keyframes blip { 0% { opacity: 1; } 40% { opacity: .55; } 100% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .blip { animation: none; } }
+/* How a completed Triage card leaves (static/effects.js; chosen under Settings > Appearance) */
+.leave-fade { animation: leave-fade .25s ease-out forwards; }
+@keyframes leave-fade { to { opacity: 0; } }
+.leave-slide { animation: leave-slide .3s ease-in forwards; }
+@keyframes leave-slide { to { transform: translateX(48px); opacity: 0; } }
+/* an old TV switching off: the picture squeezes to a bright line, the line to a dot, and the dot goes out */
+.leave-crt { animation: leave-crt .56s cubic-bezier(.55,0,.45,1) forwards; transform-origin: 50% 50%; }
+@keyframes leave-crt {
+  0%   { transform: scale(1, 1);      filter: brightness(1);                opacity: 1; }
+  38%  { transform: scale(1, .06);    filter: brightness(2.2) saturate(0);  opacity: 1; background-color: transparent; }
+  50%  { transform: scale(1, .03);    filter: brightness(3) saturate(0);    opacity: 1; background-color: var(--fg); }
+  78%  { transform: scale(.03, .03);  filter: brightness(4) saturate(0);    opacity: 1; background-color: var(--fg); }
+  100% { transform: scale(0, 0);      filter: brightness(5);                opacity: 0; background-color: var(--fg); }
+}
+
+@media (prefers-reduced-motion: reduce) { .leave-fade, .leave-slide, .leave-crt { animation: none; opacity: 0; } }
+.fxstage { min-height: 44px; margin-top: 10px; }
+.fxcard { display: inline-block; padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }

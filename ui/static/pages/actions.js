@@ -1,4 +1,5 @@
 // Actions page: records requests, outreach, drafts and follow-ups. Statuses are guesses until a person confirms them.
+import { leave } from "/effects.js";
 import { icon } from "/icons.js";
 import { h, qs, evLinks, sortHead, commentsPanel, md } from "/app.js";
 
@@ -136,8 +137,7 @@ export async function render(root, api, arg = "") {
     const gone = h("tr", { class: "rowgone", "data-ref": a.ref }, h("td", { colspan: 5, class: "small" }, h("span", { class: "badge complete" }, "Done"), ` ${a.ref} marked complete and taken off this list. `, undo));
     let t;
     undo.addEventListener("click", async () => { clearTimeout(t); undo.disabled = true; try { await api.put(`/api/actions/${a.id}/status`, { status: was, why: "undo" }); } finally { load(); } });
-    tr.classList.add("rowleaving");
-    setTimeout(() => { tr.replaceWith(gone); blip(body); t = setTimeout(() => { gone.classList.add("rowleaving"); setTimeout(() => gone.remove(), 300); }, 8000); }, 250);
+    leave(tr).then(() => { tr.replaceWith(gone); blip(body); t = setTimeout(() => { gone.classList.add("rowleaving"); setTimeout(() => gone.remove(), 300); }, 8000); });   // the effect is chosen in Settings > Appearance
     load(false);                                                                  // tiles and counts catch up; the rest of the list stays where it is
   }
   // To, sent and due, one quiet line under the title (they were three narrow columns)

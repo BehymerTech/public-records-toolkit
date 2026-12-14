@@ -224,6 +224,26 @@ class Smoke(unittest.TestCase):
         self.assertTrue(a["back"])                                                        # Undo put the old status back
         self.assertNotEqual(self.q("SELECT status FROM actions WHERE id=?", a["id"].split("/")[-1])[0][0], "complete")
 
+    def test_the_completion_effect_is_chosen_in_settings_and_used_in_triage(self):
+        pick = """const sel = document.getElementById('fx-remove'); const opts = [...sel.options].map((o) => o.value);
+                  sel.value = 'crt'; sel.dispatchEvent(new Event('change')); await new Promise((r) => setTimeout(r, 450));
+                  return {opts, saved: localStorage.getItem('prt-remove-effect'), previewed: !!document.querySelector('.fxcard.leave-crt')};"""
+        use = """const rows = () => [...document.querySelectorAll('tbody tr:not(.commentrow):not(.rowgone)')];
+                 const tr = rows()[rows().length - 1], id = tr.querySelector('a.refl').getAttribute('href'), was = tr.querySelector('select[aria-label^="Status of"]').value;
+                 const sel = tr.querySelector('select[aria-label^="Status of"]'); sel.value = 'complete'; sel.dispatchEvent(new Event('change'));
+                 await new Promise((r) => setTimeout(r, 250)); const crt = tr.classList.contains('leave-crt');
+                 await new Promise((r) => setTimeout(r, 1000)); const gone = !tr.isConnected;
+                 [...document.querySelectorAll('tr.rowgone button')].find((b) => b.textContent === 'Undo').click(); await new Promise((r) => setTimeout(r, 1000));
+                 localStorage.removeItem('prt-remove-effect');
+                 return {crt, gone, id};"""
+        r = self.visit([["#settings", ["#fx-remove"], pick], ["#triage", ["table"], use]])
+        self.assertEqual(r["#settings"]["errors"], []); self.assertEqual(r["#triage"]["errors"], [])
+        a = r["#settings"]["after"]
+        self.assertEqual(a["opts"], ["fade", "crt", "slide", "none"]); self.assertEqual(a["saved"], "crt"); self.assertTrue(a["previewed"])
+        b = r["#triage"]["after"]
+        self.assertTrue(b["crt"]); self.assertTrue(b["gone"])
+        self.assertNotEqual(self.q("SELECT status FROM actions WHERE id=?", b["id"].split("/")[-1])[0][0], "complete")
+
     def test_an_irs_row_naming_a_business_is_placed_by_a_person(self):
         js = """const sel = document.querySelector('.cand-open select'); const opts = [...sel.options].map((o) => o.value);
                 sel.value = 'unrelated'; sel.dispatchEvent(new Event('change'));
