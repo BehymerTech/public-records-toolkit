@@ -5,8 +5,8 @@ import { ICON } from "/icons.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const svg = (tag, attrs = {}, ...kids) => { const el = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); el.append(...kids); return el; };
-const STATUS = { confirmed: { label: "Confirmed", w: 3.6, dash: "", help: "a public record or primary document" }, self_reported: { label: "Self-reported", w: 2.2, dash: "", help: "the subject's own résumé or posts" }, unverified: { label: "Unverified", w: 1.6, dash: "6 5", help: "one secondary source, or only named in the same evidence" } };
-const SW = { confirmed: 3, self_reported: 2, unverified: 1 };
+const STATUS = { confirmed: { label: "Confirmed", w: 3.6, dash: "", help: "a public record or primary document" }, self_reported: { label: "Self-reported", w: 2.2, dash: "", help: "the subject's own résumé or posts" }, unverified: { label: "Unverified", w: 1.6, dash: "6 5", help: "one secondary source, or only named in the same evidence" }, rumored: { label: "Rumored", w: 1.2, dash: "2 4", help: "hearsay: someone's account of what others say or have seen; no record shows it" } };
+const SW = { confirmed: 3, self_reported: 2, unverified: 1, rumored: 0.5 };
 const KINDS = { relation: "Relationship in a record", link: "Recorded connection", action: "Request or outreach", evidence: "Named in the same evidence" };
 function iconOf(n) {
   const t = (n.map_type || "").toLowerCase(), nm = n.name.toLowerCase();

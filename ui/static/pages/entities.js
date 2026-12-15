@@ -411,7 +411,7 @@ function historyBlock(api, id) {
   return box;
 }
 
-const STATUS_TEXT = { confirmed: "confirmed", self_reported: "self-reported", unverified: "unverified" };
+const STATUS_TEXT = { confirmed: "confirmed", self_reported: "self-reported", unverified: "unverified", rumored: "rumored" };
 
 // On a Social entity: who owns the account, each with how well that is known; add or remove owners.
 function ownersBlock(api, id, owners, refresh) {
@@ -421,7 +421,7 @@ function ownersBlock(api, id, owners, refresh) {
     rm.addEventListener("click", async () => { await api.del(`/api/social/${id}/owners/${o.id}`); refresh(); });
     return h("li", {}, h("a", { href: "#entities/" + o.id }, o.name), ` (${o.type}, ${STATUS_TEXT[o.status]}) `, o.basis ? h("span", { class: "small" }, o.basis + " ") : "", rm);
   })) : h("p", { class: "small" }, "No owner recorded yet."));
-  const pick = ownerPicker(api, null), status = h("select", { "aria-label": "How well is the owner known" }, Object.entries(STATUS_TEXT).reverse().map(([v, t]) => h("option", { value: v }, t)));
+  const pick = ownerPicker(api, null), status = h("select", { "aria-label": "How well is the owner known" }, Object.entries(STATUS_TEXT).filter(([v]) => v !== "rumored").reverse().map(([v, t]) => h("option", { value: v }, t)));
   const basis = h("input", { size: 36, placeholder: "what shows it (optional)", "aria-label": "Basis" }), add = h("button", { class: "secondary", type: "button" }, "Add owner"), msg = h("p", { class: "msg", role: "status" });
   add.addEventListener("click", async () => {
     try { const o = pick.get(); if (!o) throw new Error("search and choose an owner first"); await api.post(`/api/social/${id}/owners`, { owner_id: o.id, status: status.value, basis: basis.value }); refresh(); }
@@ -434,7 +434,7 @@ function ownersBlock(api, id, owners, refresh) {
 // Attach a social account that is already recorded (found by handle, platform or address) to this person or business.
 function existingAccountForm(api, e, refresh) {
   const q = h("input", { type: "search", size: 30, placeholder: "search handles, e.g. @name or a platform", "aria-label": "Search accounts", autocomplete: "off" }), hits = h("ul", { class: "runs" });
-  const status = h("select", { "aria-label": "How well is the owner known" }, Object.entries(STATUS_TEXT).reverse().map(([v, t]) => h("option", { value: v }, t)));
+  const status = h("select", { "aria-label": "How well is the owner known" }, Object.entries(STATUS_TEXT).filter(([v]) => v !== "rumored").reverse().map(([v, t]) => h("option", { value: v }, t)));
   const basis = h("input", { size: 36, placeholder: "what shows it (optional)", "aria-label": "Basis" }), msg = h("p", { class: "msg", role: "status" });
   let timer;
   q.addEventListener("input", () => {

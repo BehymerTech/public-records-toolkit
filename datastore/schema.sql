@@ -240,13 +240,14 @@ CREATE TABLE IF NOT EXISTS data_tables (
 );
 
 -- Links: relationships a person records between two entities (employer, relative, associate, same address...), with how well each is documented.
--- status is the weight: confirmed (public record or primary document) 3, self_reported (the subject's own résumé or posts) 2, unverified (one secondary source) 1.
+-- status is the weight: confirmed (public record or primary document) 3, self_reported (the subject's own résumé or posts) 2, unverified (one secondary source) 1,
+-- rumored (hearsay: someone's account of what others say or have seen, no record) 0.5.
 CREATE TABLE IF NOT EXISTS links (
   id              TEXT PRIMARY KEY,                         -- uuid4
   a_entity_id     TEXT NOT NULL REFERENCES entities(id),
   b_entity_id     TEXT NOT NULL REFERENCES entities(id),
   kind            TEXT NOT NULL DEFAULT 'associated',       -- short label shown on the line: "Band teacher, hired 2022"
-  status          TEXT NOT NULL DEFAULT 'unverified' CHECK (status IN ('confirmed','self_reported','unverified')),
+  status          TEXT NOT NULL DEFAULT 'unverified' CHECK (status IN ('confirmed','self_reported','unverified','rumored')),
   basis           TEXT NOT NULL DEFAULT '',                 -- what supports it: the document, the quote, the reasoning
   urls            TEXT NOT NULL DEFAULT '',                 -- source pages, one per line (http or https)
   note            TEXT NOT NULL DEFAULT '',

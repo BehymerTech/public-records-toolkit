@@ -154,6 +154,23 @@ class LinksMigration(unittest.TestCase):
         self.assertNotIn("confidence", [r[1] for r in c.execute("PRAGMA table_info(links)")])
 
 
+    def test_a_links_table_that_refuses_rumored_is_upgraded_and_keeps_its_rows(self):
+        import sqlite3, tempfile, shutil
+        from datastore import store
+        d = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, d)
+        c = store.connect(d / "case.db")
+        c.execute("INSERT INTO entities(id,type,name) VALUES ('a','Person','A'),('b','Person','B')")
+        sql = c.execute("SELECT sql FROM sqlite_master WHERE name='links'").fetchone()[0].replace(",'rumored'", "")   # the table as an older version made it
+        c.execute("PRAGMA foreign_keys=OFF"); c.execute("DROP TABLE links"); c.execute(sql)
+        c.execute("INSERT INTO links(id,a_entity_id,b_entity_id,kind,status,basis) VALUES ('1','a','b','knows','confirmed','a record')"); c.commit()
+        with self.assertRaises(sqlite3.IntegrityError):
+            c.execute("INSERT INTO links(id,a_entity_id,b_entity_id,status) VALUES ('2','a','b','rumored')")
+        c.close()
+        c = store.connect(d / "case.db"); self.addCleanup(c.close)
+        c.execute("INSERT INTO links(id,a_entity_id,b_entity_id,status,basis) VALUES ('2','a','b','rumored','a coworker said so')")
+        self.assertEqual(dict(c.execute("SELECT id, status FROM links")), {"1": "confirmed", "2": "rumored"})
+        self.assertEqual(c.execute("SELECT kind, basis FROM links WHERE id='1'").fetchone(), ("knows", "a record"))
+
 class GuardAllowlist(unittest.TestCase):
     def test_allowed_strings_are_excused_but_nothing_else_on_the_line(self):
         sys.path.insert(0, str(ROOT / "tools"))

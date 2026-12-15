@@ -78,8 +78,8 @@ def _clause(tid, c):
             spec = {**spec, "to": [str(x).strip() for x in to if str(x).strip()]}
             if not spec["to"]:
                 raise RuleError(f"{tid}: link to needs an entity name")
-        if spec.get("status") not in (None, "confirmed", "self_reported", "unverified"):
-            raise RuleError(f"{tid}: link status must be confirmed, self_reported or unverified")
+        if spec.get("status") not in (None, "confirmed", "self_reported", "unverified", "rumored"):
+            raise RuleError(f"{tid}: link status must be confirmed, self_reported, unverified or rumored")
     elif kind == "tag":
         if not SLUG.match(str(spec)):
             raise RuleError(f"{tid}: tag clause needs another tag's id")

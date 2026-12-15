@@ -565,6 +565,9 @@ class Graph(Base):
         self.assertEqual({n["id"] for n in g["nodes"]}, {doe, poe})
         self.assertEqual(self.put(f"/api/links/{d['id']}", {"status": "confirmed", "basis": "deed, EV-0003"})[0], 200)
         self.assertEqual(self.get(f"/api/graph?seeds={poe}&via=link")[1]["edges"][0]["status"], "confirmed")
+        self.assertEqual(self.put(f"/api/links/{d['id']}", {"status": "rumored", "basis": "a coworker's account"})[0], 200)       # hearsay: kept, at the lowest weight
+        e = self.get(f"/api/graph?seeds={poe}&via=link")[1]["edges"][0]
+        self.assertEqual((e["status"], e["weight"]), ("rumored", 0.5))
         self.assertEqual(self.put(f"/api/links/{d['id']}", {"status": "bogus"})[0], 400)
         self.assertEqual(self.put(f"/api/links/{uuid.uuid4()}", {"status": "confirmed"})[0], 404)
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)

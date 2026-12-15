@@ -47,6 +47,34 @@ def _allow_social(con):
     finally:
         con.execute("PRAGMA foreign_keys=ON")
 
+def _allow_rumored(con):
+    """Databases made before the rumored link status have a CHECK that refuses it: rebuild the links table the same way (new table, copy, drop, rename)."""
+    row = con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='links'").fetchone()
+    if not row or "'rumored'" in row[0] or "'unverified')" not in row[0]:
+        return
+    new_sql, n = re.subn(r"CREATE TABLE (IF NOT EXISTS )?[\"`\[]?links[\"`\]]?", "CREATE TABLE links_new", row[0], count=1)
+    new_sql = new_sql.replace("'unverified')", "'unverified','rumored')", 1)
+    if n != 1:
+        raise RuntimeError("cannot upgrade the links table: unexpected definition")
+    cols = ",".join(r[1] for r in con.execute("PRAGMA table_info(links)"))
+    con.commit()
+    con.execute("PRAGMA foreign_keys=OFF")
+    try:
+        con.execute("BEGIN")
+        con.execute("DROP TABLE IF EXISTS links_new")
+        con.execute(new_sql)
+        con.execute(f"INSERT INTO links_new({cols}) SELECT {cols} FROM links")
+        con.execute("DROP TABLE links")
+        con.execute("ALTER TABLE links_new RENAME TO links")
+        if con.execute("PRAGMA foreign_key_check").fetchall():
+            raise RuntimeError("upgrading the links table broke references; nothing was changed")
+        con.execute("COMMIT")
+    except Exception:
+        con.execute("ROLLBACK")
+        raise
+    finally:
+        con.execute("PRAGMA foreign_keys=ON")
+
 def _allow_on_hold(con):
     """Databases made before the On hold status have a CHECK that refuses it: rebuild the actions table the same way (new table, copy, drop, rename)."""
     row = con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='actions'").fetchone()
@@ -152,6 +180,7 @@ def _migrate(con):
         con.execute("UPDATE links SET status=CASE confidence WHEN 'high' THEN 'confirmed' WHEN 'medium' THEN 'self_reported' ELSE 'unverified' END")
         con.execute("UPDATE links SET basis=note WHERE basis='' AND note!=''")
         con.execute("ALTER TABLE links DROP COLUMN confidence")
+    _allow_rumored(con)
     fresh_fts = con.execute("SELECT 1 FROM sqlite_master WHERE name='evidence_fts'").fetchone() is None
     con.execute("CREATE VIRTUAL TABLE IF NOT EXISTS evidence_fts USING fts5(text_md, content='evidence_files', tokenize='unicode61 remove_diacritics 2')")
     # aliases made by an earlier version of join were stored as facts; they now live in entity_aliases

@@ -167,7 +167,7 @@ button.chip[aria-pressed="false"] { opacity:.45; text-decoration:line-through; }
 .cwrap:fullscreen { grid-template-columns:minmax(0,1fr) 380px; background:var(--surface); padding:8px; height:100vh; box-sizing:border-box; } .cwrap:fullscreen svg.cm { height:calc(100vh - 20px); } .cwrap:fullscreen .cmap { height:calc(100vh - 20px); } .cwrap:fullscreen .cside { max-height:calc(100vh - 20px); }
 @media (max-width: 1100px) { .cwrap:fullscreen { grid-template-columns:1fr; } .cside { position:static; max-height:none; } }
 .clist { list-style:none; margin:10px 0; padding:0; } .clist li { break-inside:avoid; margin:0 0 12px; } .basis { color:var(--muted); }
-.st { font-size:12px; font-weight:700; padding:1px 8px; border-radius:999px; border:1px solid var(--line); } .st.confirmed { border-color:var(--ok); } .st.unverified { border-color:var(--warn); border-style:dashed; }
+.st { font-size:12px; font-weight:700; padding:1px 8px; border-radius:999px; border:1px solid var(--line); } .st.confirmed { border-color:var(--ok); } .st.unverified { border-color:var(--warn); border-style:dashed; } .st.rumored { border-color:var(--err); border-style:dotted; font-style:italic; }
 a.button { display:inline-block; padding:6px 12px; border:1px solid var(--line); border-radius:var(--radius); text-decoration:none; } a.button.primary { background:var(--btn-bg); color:var(--btn-fg); border-color:var(--btn-bg); font-weight:600; }
 tr.selrow { background:var(--surface-2); }
 

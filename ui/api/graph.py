@@ -15,7 +15,7 @@ from datastore import store
 from . import _db
 
 KINDS = ("relation", "link", "action", "evidence")
-STATUS = {"confirmed": 3, "self_reported": 2, "unverified": 1}
+STATUS = {"confirmed": 3, "self_reported": 2, "unverified": 1, "rumored": 0.5}
 MAX_SEEDS, MAX_NODES, MAX_SHARED = 12, 400, 25
 EV = re.compile(r"EV-\d{4}")
 UUID = re.compile(r"[0-9a-f-]{36}")
@@ -136,7 +136,7 @@ def register(routes, ctx):
         if "status" in b or not partial:
             out["status"] = b.get("status", "unverified")
             if out["status"] not in STATUS:
-                return None, "status must be confirmed, self_reported or unverified"
+                return None, "status must be confirmed, self_reported, unverified or rumored"
         if "basis" in b or not partial:
             out["basis"] = str(b.get("basis", ""))[:4000]
         if "urls" in b or not partial:
