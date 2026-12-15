@@ -121,10 +121,26 @@ const textLen = (cell) => {
 const words = (cell) => Math.min(24, Math.max(0, ...cell.textContent.split(/\s+/).map((w) => w.length)));
 const SAVED = "prt-cols:";
 const keyOf = (t, head) => SAVED + location.hash.slice(1).split("/")[0] + ":" + head.map((th) => th.textContent.trim().slice(0, 20)).join("|");
-export function autoSizeTables(scope) {
+// On a phone a wide table becomes a list of cards: one card per row, each value under its column's name (taken from the heading). Tables marked
+// data-nostack, heat maps and tables without a heading stay tables (they scroll sideways).
+const PHONE = matchMedia("(max-width: 700px)");
+function stack(t, head) {
+  t.classList.add("stack"); t.classList.remove("autosized"); t.style.minWidth = ""; t.style.tableLayout = "";
+  t.querySelector(":scope > colgroup[data-auto]")?.remove(); t.dataset.autosig = "";
+  const names = head.map((th) => (th.firstChild?.nodeType === 3 ? th.firstChild.textContent : th.textContent).replace(/[▲▼↑↓]/g, "").trim());
+  for (const body of t.tBodies) for (const r of body.rows) {
+    if (r.cells.length !== head.length) { r.classList.add("full"); continue; }
+    [...r.cells].forEach((c, i) => { if (names[i]) c.dataset.label = names[i]; else c.removeAttribute("data-label"); });
+  }
+}
+export function autoSizeTables(scope, redo = false) {
   for (const t of scope.querySelectorAll("table")) {
-    if (t.hasAttribute("data-noauto") || !t.tHead || !t.tBodies.length) continue;
+    if (!t.tHead || !t.tBodies.length) continue;
     const head = [...t.tHead.rows[t.tHead.rows.length - 1].cells];
+    if (PHONE.matches && head.length > 2 && !t.hasAttribute("data-nostack") && !t.classList.contains("heatmap")) { stack(t, head); continue; }
+    if (t.classList.contains("stack")) { t.classList.remove("stack"); redo = true; }
+    if (redo) t.dataset.autosig = "";
+    if (t.hasAttribute("data-noauto")) continue;
     const rows = [...t.tBodies[0].rows].slice(0, 80);
     if (head.length < 2 || !rows.length || rows.some((r) => r.cells.length !== head.length)) { if (head.length > 1 && rows.length) addGrips(t, head); continue; }    // unequal rows (colspans, empty-state rows): sized by the browser, still resizable
     const sig = rows.length + ":" + rows.reduce((a, r) => a + r.textContent.length, 0) + ":" + head.length;
@@ -201,9 +217,50 @@ function addGrips(t, head) {
     th.append(g);
   });
 }
+// Small screens: the menu (pages, theme, sign out) folds into a tray behind a menu button; it closes on a page change, the shade, or Escape.
+const NARROW = matchMedia("(max-width: 820px)");
+function closeTray() {
+  const b = document.getElementById("navtoggle");
+  if (!b) return;
+  document.body.classList.remove("navopen"); b.setAttribute("aria-expanded", "false"); b.setAttribute("aria-label", "Open the menu");
+  b.replaceChildren(icon("menu", 22)); document.getElementById("navshade").hidden = true;
+}
+function navTray() {
+  const b = document.getElementById("navtoggle"), shade = document.getElementById("navshade");
+  if (!b) return;
+  b.replaceChildren(icon("menu", 22));
+  b.addEventListener("click", () => {
+    if (document.body.classList.contains("navopen")) { closeTray(); return; }
+    document.body.classList.add("navopen"); b.setAttribute("aria-expanded", "true"); b.setAttribute("aria-label", "Close the menu");
+    b.replaceChildren(icon("close", 22)); shade.hidden = false;
+    document.querySelector('#nav a[aria-current="page"]')?.focus();
+  });
+  shade.addEventListener("click", closeTray);
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("navopen")) { closeTray(); b.focus(); } });
+  NARROW.addEventListener("change", () => { closeTray(); autoSizeTables(document.getElementById("page"), true); });
+}
+
+// On a phone a page's filter bar folds behind one button, so the list starts on the first screen. The button says how many filters are set.
+function foldFilters(root) {
+  for (const f of root.querySelectorAll(".filters")) {
+    if (f.previousElementSibling?.classList.contains("filtertoggle")) continue;
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "secondary filtertoggle"; b.setAttribute("aria-expanded", "false");
+    const fields = () => [...f.querySelectorAll("select, input")].filter((x) => x.type !== "button" && x.type !== "submit");
+    const val = (x) => (x.type === "checkbox" || x.type === "radio" ? x.checked : x.value);
+    const start = new Map(fields().map((x) => [x, val(x)]));                // the page's own starting filters do not count as "set"
+    const label = () => {
+      const set = fields().filter((x) => start.has(x) && val(x) !== start.get(x)).length;
+      b.textContent = (f.classList.contains("unfolded") ? "Hide filters" : "Filters") + (set ? ` (${set} changed)` : "");
+    };
+    b.addEventListener("click", () => { const open = f.classList.toggle("unfolded"); b.setAttribute("aria-expanded", String(open)); label(); });
+    f.addEventListener("change", label);
+    f.before(b); label();
+  }
+}
 function watchTables(root) {
   let timer;
-  new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(() => autoSizeTables(root), 60); }).observe(root, { childList: true, subtree: true });
+  new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(() => { autoSizeTables(root); foldFilters(root); }, 60); }).observe(root, { childList: true, subtree: true });
 }
 
 export const api = {
@@ -264,6 +321,7 @@ async function main() {
     slot.before(h("span", { class: "whoami small", title: window.PRT_USER.role }, window.PRT_USER.display || window.PRT_USER.username, " · ", out));
   }
   watchTables(document.getElementById("page"));
+  navTray();
   const pages = await (await fetch("/pages.json")).json();
   const nav = document.getElementById("nav");
   const root = document.getElementById("page");
@@ -286,6 +344,8 @@ async function main() {
       else items.push(p.group ? h("div", { class: "navgroup", role: "group", "aria-label": p.group, "data-group": p.group }, h("span", { class: "navgrouplabel", "aria-hidden": "true" }, p.group), link(p)) : link(p));
     }
     nav.replaceChildren(...items);
+    document.getElementById("navcurrent").replaceChildren(icon(page.icon || page.id, 16), " " + page.title);
+    closeTray();
     root.replaceChildren(h("p", { class: "small" }, "Loading…"));
     try {
       const mod = await import(page.module);

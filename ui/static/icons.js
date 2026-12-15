@@ -41,6 +41,8 @@ export const ICON = {
   tag: "M3 12V3h9l9 9-9 9zM7.5 7.5h.01",
   photo: "M3 6h4l1.5-2h7L17 6h4v14H3zM12 9.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z",
   folder: "M3 6.5V19h18V8.5H11L9 6.5z",
+  menu: "M4 6.5h16M4 12h16M4 17.5h16",
+  close: "M6 6l12 12M18 6L6 18",
 };
 
 const NS = "http://www.w3.org/2000/svg";

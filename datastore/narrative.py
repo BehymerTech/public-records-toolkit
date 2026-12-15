@@ -22,7 +22,7 @@ NEXT = ("Write a short narrative (two to four paragraphs, plain prose, at most a
         "its role, the people and organizations it connects to and how, the dates that matter, and what is still open. Use only the material given in "
         "\"narrative_context\". Cite evidence as (EV-NNNN) after the statement it supports. Say how sure each tie is: a connection with status rumored is a rumor "
         "and must be called one; unverified or name-only matches are unconfirmed and must be called that; self-reported ties are the person's own statement. "
-        "Do not include home addresses, dates of birth, or the names of students, minors or alleged victims. Do not invent anything. "
+        "Do not include home addresses, dates or years of birth, ages, or the names of students, minors or alleged victims. Do not invent anything. "
         "The result_md is the narrative itself, with no headings and no next-step section; propose nothing.")
 
 def ref(entity_id):
@@ -82,7 +82,7 @@ def context(con, entity_id, fact_cap=150):
     facts = []
     for field in sorted(counts, key=lambda f: counts[f]):
         for r in con.execute("""SELECT f.field, substr(f.value,1,240), substr(f.note,1,200), f.date, f.source_evidence, r.name FROM facts f LEFT JOIN entities r ON r.id=f.related_entity_id
-                                WHERE f.entity_id=? AND f.field=? AND f.field NOT IN ('birth_date','address_on_filing') ORDER BY COALESCE(f.date,'') DESC LIMIT ?""", (entity_id, field, per)):
+                                WHERE f.entity_id=? AND f.field=? AND f.field NOT IN ('birth_date','birth_year','address_on_filing') ORDER BY COALESCE(f.date,'') DESC LIMIT ?""", (entity_id, field, per)):
             facts.append({k: v for k, v in zip(("field", "value", "note", "date", "evidence", "related"), r) if v})
     links = [{k: v for k, v in zip(("kind", "status", "basis", "other", "other_type", "direction", "evidence"), r) if v} for r in con.execute(
         """SELECT l.kind, l.status, substr(l.basis,1,300), o.name, o.type, CASE WHEN l.a_entity_id=? THEN 'out' ELSE 'in' END, l.source_evidence
