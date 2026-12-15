@@ -99,6 +99,11 @@ class AccountChrome(unittest.TestCase):
         text, _ = accountchrome.scrub_text(page, "facebook")
         self.assertTrue(text.startswith("Club Page\n383\nfollowers"), text[:60])
         self.assertNotIn("Dee Requester", text)
+        ig = "\n".join(["somebody", "1,443", "posts", "934", "followers", "This profile is private", "Follow to see their photos and videos.",
+                        "pal.one", "Pat Pal", "Follow", "kin_two", "Kim Kin", "Follow", "solo3", "Follow", "Meta", "About"])
+        text, n = accountchrome.scrub_text(ig, "instagram")
+        self.assertEqual(n, 8); self.assertNotIn("Pat Pal", text); self.assertNotIn("solo3", text)
+        self.assertIn("934\nfollowers", text); self.assertIn("Meta", text)
 
     def test_a_crawl_blocks_chat_scrubs_the_wacz_and_keeps_its_hashes_right(self):
         import hashlib

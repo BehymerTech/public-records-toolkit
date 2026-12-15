@@ -84,8 +84,34 @@ def scrub_text(text, platform):
             i = last + 1
         else:
             i += 1
+    if platform == "instagram":
+        _ig_suggestions(lines, keep)
     out = [l for l, k in zip(lines, keep) if k]
     return "\n".join(out), keep.count(False)
+
+_HANDLE = re.compile(r"^[A-Za-z0-9._]{2,30}$")
+
+def _ig_suggestions(lines, keep):
+    """Instagram lists accounts it suggests to the signed-in account (often its own contacts) with no heading, below a private profile
+    or a post: runs of `handle` / `Display Name` / `Follow` (the name line may be missing). Two or more in a row are removed."""
+    n, i = len(lines), 0
+    while i < n:
+        run, j = [], i
+        while j < n:
+            h = lines[j].strip()
+            if _HANDLE.match(h) and h != "Follow":
+                if j + 2 < n and lines[j + 2].strip() == "Follow" and lines[j + 1].strip() != "Follow":
+                    run.append((j, j + 3)); j += 3; continue
+                if j + 1 < n and lines[j + 1].strip() == "Follow":
+                    run.append((j, j + 2)); j += 2; continue
+            break
+        if len(run) >= 2:
+            for a, b in run:
+                for k in range(a, b):
+                    keep[k] = False
+            i = j
+        else:
+            i += 1
 
 def leaks(text):
     """The distinct phrases in `text` that still point at the signed-in account (empty when none)."""
