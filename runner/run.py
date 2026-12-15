@@ -88,10 +88,13 @@ def run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None, 
 def entity_index(con):
     """Names a document may be matched against: people and businesses whose name belongs to exactly one record (a name shared by two records is never matched,
     because the document could mean either), at least two words and six characters long. [{"n": name, "t": type, "id": entity id}]."""
+    from datastore import intake
+    from datastore.names import not_a_person_name
     out = []
+    waiting = intake.proposed(con)                                 # a record nobody has kept yet is not looked for in documents
     dup = {r[0] for r in con.execute("SELECT name_key FROM entities WHERE type='Person' AND name_key!='' GROUP BY name_key HAVING COUNT(*)>1")}
     for eid, t, name, key in con.execute("SELECT id, type, name, name_key FROM entities WHERE type IN ('Person','Business')"):
-        if len(name) < 6 or len(name.split()) < 2 or (t == "Person" and key in dup):
+        if len(name) < 6 or len(name.split()) < 2 or (t == "Person" and key in dup) or eid in waiting or (t == "Person" and not_a_person_name(name)):
             continue
         if t == "Business" and con.execute("SELECT COUNT(*) FROM entities WHERE type='Business' AND name=?", (name,)).fetchone()[0] > 1:
             continue
@@ -206,8 +209,15 @@ def _run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None,
     loaded_from = f"connector:{spec['id']}"
     n = 0
     new_people = []
+    from datastore import intake
+    from datastore.names import not_a_person_name
+    before = intake.mark(con)
+    not_names = set()
     for f in doc.get("facts") or []:
         if f["entity_type"] == "Person":
+            if not f.get("state_id") and not_a_person_name(f["name"]) and not store.persons_named(con, f["name"]):
+                not_names.add(f["name"])                   # "Riverton, OH" read as a person by a "Last, First" table reader: never a new person
+                continue
             eid, basis = store.person(con, f["name"], f.get("state_id", ""), ev_id, "", loaded_from)
             if basis == "name-only-new" and eid not in new_people:
                 new_people.append(eid)
@@ -222,9 +232,11 @@ def _run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None,
                        url=doc["evidence"].get("source_location", ""), tier=doc["evidence"].get("tier") or spec["tier"],
                        record_ref=f.get("record_ref", ""), match_basis=basis, loaded_from=loaded_from)
         n += 1
+    held = intake.note_created(con, before, spec["id"], ev_id)    # new records wait in one Triage list (NEW-RECORDS) for a person to keep or remove
+    waiting = intake.proposed(con)
     try:                                                           # a name that matched nobody exactly but is close to someone: one identity-check task (never a merge)
-        from datastore import aiqueue
-        for eid in new_people:
+        from datastore import aiqueue                              # (a held record gets its check when a person keeps it)
+        for eid in [e for e in new_people if e not in waiting]:
             aiqueue.confirm_identity(con, eid, ev_id)
     except Exception:
         pass
@@ -252,7 +264,8 @@ def _run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None,
         tag_note = f"tags not updated: {e}"[:300]
     con.commit()
     con.close()
-    return {"ev_id": ev_id, "folder": str(folder), "facts": n, "board_notes": notes, **({"selected": selected} if selected else {}), **({"tag_problems": tag_note} if tag_note else {})}
+    return {"ev_id": ev_id, "folder": str(folder), "facts": n, "board_notes": notes, **({"selected": selected} if selected else {}), **({"tag_problems": tag_note} if tag_note else {}),
+            **({"new_records": held} if held else {}), **({"not_names": sorted(not_names)} if not_names else {})}
 
 def run_transform(connector_dir, case_dir, inputs, timeout=None):
     """Run a `kind: transform` connector (a pipeline step that turns a file into text or other working files). It writes its results to the

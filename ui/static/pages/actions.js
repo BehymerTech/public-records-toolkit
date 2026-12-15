@@ -384,6 +384,7 @@ async function detail(root, api, id) {
     }).catch(() => {});
     load();
   }
+  if (a.ref === "NEW-RECORDS") import("/newrecords.js").then(({ newRecordsBlock }) => picks.replaceChildren(newRecordsBlock(api))).catch(() => {});
   root.replaceChildren(h("a", { class: "back", href: "#triage" }, "← Triage"), h("h2", {}, `${a.ref}: ${a.title}`), review, picks,
     h("dl", { class: "kv" }, h("dt", {}, "Kind"), h("dd", {}, KINDS[a.kind] || a.kind), h("dt", {}, "To"), h("dd", {}, a.to_name || ""), h("dt", {}, "Sent"), h("dd", {}, (a.sent_date || "") + (a.age_days != null ? ` (${a.age_days} days ago)` : "")),
       h("dt", {}, "Status"), h("dd", {}, sel, " ", h("span", { class: "guess" }, a.status_basis === "manual" ? "confirmed" : "guessed from wording"), a.status_text ? h("div", { class: "small" }, a.status_text) : ""),

@@ -85,6 +85,54 @@ class Pipeline(unittest.TestCase):
             con.close()
         self.assertEqual(rows, [("Alex Poe", "$31,000.00", "2021-12-14"), ("Jane Roe", "$426.52", "2021-12-14"), ("Sam Doe", "$9.65", "2021-12-14")])
 
+    def test_new_people_from_a_list_wait_in_one_review_and_place_names_are_never_people(self):
+        from datastore import intake, store
+        hr = ("Human Resources Report, December 14, 2021\n"
+              "C17 Roe, Jane Teacher Supplemental 8/18/21 - 5/31/22 001 Example Elementary Student Council Advisor $426.52\n"
+              "C18 Riverton, OH Supplemental Contract 8/18/21 Example Building $1,500.00\n"
+              "C19 Analyst, Human Resources Hourly Step 3 $26.88\n")
+        pipeline.accept(self.case, "HR_12-14-2021.txt", hr.encode())
+        res = pipeline.run_all(self.case, CONN, log=lambda m: None)
+        self.assertEqual([r["status"] for r in res], ["done"])
+        con = store.connect(self.case / "datastore" / "case.db")
+        try:
+            names = {n for n, in con.execute("SELECT name FROM entities WHERE type='Person'")}
+            self.assertIn("Jane Roe", names)
+            self.assertFalse({"Oh Riverton", "Human Analyst"} & names)                    # a place or a job title read as "Last, First" never becomes a person
+            rows = intake.pending(con)
+            self.assertEqual([r["name"] for r in rows], ["Jane Roe"])
+            self.assertEqual(rows[0]["source"], "tool-file-evidence")
+            task = con.execute("SELECT id, title, status FROM actions WHERE ref='NEW-RECORDS'").fetchone()
+            self.assertEqual(task[1:], ("Review 1 new record added automatically", "new"))
+            from runner import run as r
+            self.assertNotIn("Jane Roe", [x["n"] for x in r.entity_index(con)])          # not looked for in documents until kept
+            jane = rows[0]["id"]
+            self.assertEqual(intake.decide(con, [jane], "keep", "tester"), {"kept": 1, "removed": 0, "refused": []})
+            self.assertIn("Jane Roe", [x["n"] for x in r.entity_index(con)])
+            self.assertEqual(con.execute("SELECT status FROM actions WHERE id=?", (task[0],)).fetchone()[0], "complete")
+        finally:
+            con.close()
+
+    def test_a_held_record_can_be_removed_with_its_facts_unless_something_depends_on_it(self):
+        from datastore import intake, store
+        con = store.connect(self.case / "datastore" / "case.db")
+        try:
+            before = intake.mark(con)
+            a = store.add_entity(con, "Business", "Example Look-Alike Foundation"); store.add_fact(con, a, "ein", "991234567", loaded_from="connector:x")
+            b = store.add_entity(con, "Business", "Example Cited Org")
+            c = store.person(con, "Pat Example", state_id="TEST-ID-1")[0]                    # found by an official ID: never held
+            self.assertEqual(intake.note_created(con, before, "x", ""), 2)
+            con.execute("INSERT INTO actions(id,ref,kind,title,subject_entity_id,status) VALUES ('t1','T-1','follow_up','about it',?,'new')", (b,))
+            rep = intake.decide(con, [a, b], "remove", "tester")
+            self.assertEqual((rep["removed"], [x["name"] for x in rep["refused"]]), (1, ["Example Cited Org"]))
+            self.assertIsNone(con.execute("SELECT 1 FROM entities WHERE id=?", (a,)).fetchone())
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM facts WHERE entity_id=?", (a,)).fetchone()[0], 0)
+            self.assertTrue(con.execute("SELECT 1 FROM entity_edits WHERE entity_id=? AND action='delete_entity'", (a,)).fetchone())
+            self.assertEqual([r["id"] for r in intake.pending(con)], [b])
+            self.assertNotIn(c, intake.proposed(con))
+        finally:
+            con.close()
+
     def test_files_that_do_not_match_are_left_alone_and_names_are_made_safe(self):
         name = pipeline.accept(self.case, "../../etc/evil name?.exe", b"x")
         self.assertEqual(Path(name).parent, Path("."))

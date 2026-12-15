@@ -148,9 +148,15 @@ class Step(unittest.TestCase):
         self.run_step(GROUPED)
         (case / "dropbox" / "processing").mkdir(parents=True, exist_ok=True); png = case / "dropbox" / "processing" / NAME; png.write_bytes(b"\x89PNG\r\n")
         runner.run(FE, case, {"file": str(png), "work_dir": str(self.work)})
-        con = sqlite3.connect(case / "datastore" / "case.db")
+        from datastore import intake
+        con = store.connect(case / "datastore" / "case.db")
         try:
-            tasks = con.execute("SELECT title FROM actions WHERE loaded_from='ai-queue' AND ref LIKE 'ID-%'").fetchall()
+            ids = lambda: con.execute("SELECT title FROM actions WHERE loaded_from='ai-queue' AND ref LIKE 'ID-%'").fetchall()
+            self.assertEqual(ids(), [])                                                 # the new record waits in the new-records review, which names its neighbour
+            held = [r for r in intake.pending(con) if r["name"] == "Pat Example"]
+            self.assertTrue(any("close to Pat A. Example" in x for x in held[0]["hints"]))
+            intake.decide(con, [held[0]["id"]], "keep"); con.commit()                  # kept: now the one identity check opens
+            tasks = ids()
             self.assertEqual(len(tasks), 1); self.assertIn("Pat A. Example", tasks[0][0])
         finally:
             con.close()

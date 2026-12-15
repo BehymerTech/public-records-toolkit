@@ -177,3 +177,12 @@ class Normalize(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NotAPersonName(unittest.TestCase):
+    def test_places_titles_and_dates_are_not_people_but_month_first_names_are(self):
+        from datastore.names import not_a_person_name as f
+        for bad in ("Oh Riverton", "Human Analyst", "Executive Pryce", "May Wednesday", "August July", "Inc Tyler Technologies", "Llc Examplesoft", "Teacher Anderson"):
+            self.assertTrue(f(bad), bad)
+        for ok in ("April Lindqvist", "June Carter", "Zebulon General", "Ysolde Pryce", "May Wong"):
+            self.assertEqual(f(ok), "", ok)

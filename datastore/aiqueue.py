@@ -136,7 +136,9 @@ def generate(con, doc_days=3):
     unless a person queues it), and one re-check per claim whose support has moved. Returns {"documents": n, "claims": n}."""
     out = {"documents": 0, "claims": 0}
     since = (datetime.date.today() - datetime.timedelta(days=doc_days)).isoformat()
-    for ev, title in con.execute("SELECT ev_id, title FROM evidence WHERE collected>=? ORDER BY ev_id", (since,)).fetchall():
+    own_task = ('%"connector": "workflow-business-exemption"%',)        # a tax-exempt lookup: its BIZ task already holds what it found
+    for ev, title in con.execute("SELECT ev_id, title FROM evidence v WHERE collected>=? AND NOT EXISTS (SELECT 1 FROM evidence_events x WHERE x.ev_id=v.ev_id AND x.detail LIKE ?) ORDER BY ev_id",
+                                 (since,) + own_task).fetchall():
         out["documents"] += add_task(con, f"Review {ev} for findings, facts and connections: {title[:120]}", DOC_NEXT, source_evidence=ev, ref=f"DOC-{ev}") is not None
     for cid, ref, claim, status, ev, upd in con.execute("SELECT id, ref, claim, status, source_evidence, COALESCE(updated,'') FROM claims WHERE status IN ('draft','supported')").fetchall():
         problems = claim_problems(con, cid, ev, upd)

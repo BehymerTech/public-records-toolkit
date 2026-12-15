@@ -399,7 +399,9 @@ def auto(con, case_dir, limit=AUTO_LIMIT, download=None, api=None):
     if download is None and ("unittest" in sys.modules or os.environ.get("PRT_OFFLINE")):
         return {"off": True}                                          # a test run (or an offline install) never reaches the IRS unless a test supplies its own download
     _ensure(con)
-    todo = [r[0] for r in con.execute("SELECT id FROM entities WHERE type='Business' AND id NOT IN (SELECT entity_id FROM business_workflow) ORDER BY name")]
+    from . import intake
+    held = intake.proposed(con)                                       # a record a source added on its own waits until a person keeps it
+    todo = [r[0] for r in con.execute("SELECT id FROM entities WHERE type='Business' AND id NOT IN (SELECT entity_id FROM business_workflow) ORDER BY name") if r[0] not in held]
     out = {"ran": 0, "matched": 0, "waiting": len(todo)}
     if todo:
         batch = todo[:limit]

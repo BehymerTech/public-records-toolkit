@@ -39,11 +39,14 @@ def remove(con, case_dir, ev_id, reason, actor="", with_review_task=False):
     row = con.execute("SELECT folder, title FROM evidence WHERE ev_id=?", (ev_id,)).fetchone()
     if row is None:
         raise LookupError(f"no such evidence item {ev_id}")
+    con.execute("SAVEPOINT ev_remove")                             # a refusal leaves everything as it was, the review task included
     if with_review_task:
         drop_review_task(con, ev_id)
     b = blockers(con, ev_id)
     if b:
+        con.execute("ROLLBACK TO ev_remove"); con.execute("RELEASE ev_remove")
         raise ValueError(f"{ev_id} is cited by " + ", ".join(f"{n} {w}" for w, n in b) + ": deal with those first")
+    con.execute("RELEASE ev_remove")
     case = Path(case_dir)
     n_facts = con.execute("DELETE FROM facts WHERE source_evidence=? AND ((field='captured_page' AND loaded_from='web-capture') OR (field='mention' AND loaded_from='connector:tool-file-evidence'))", (ev_id,)).rowcount
     con.execute("DELETE FROM actions WHERE id IN (" + _UNTOUCHED + ") AND (source_evidence LIKE ? OR title LIKE ?)", (f"%{ev_id}%", f"%{ev_id}%"))

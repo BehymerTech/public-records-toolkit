@@ -67,3 +67,24 @@ def name_key(display):
     s = re.sub(r"[.'’`\"]", "", s)
     s = re.sub(r"[-_/]", " ", s)
     return re.sub(r"\s+", " ", s).strip()
+
+# Words that are never part of a person's name in the lists this toolkit reads: a two-letter state, a weekday, a job title, a company ending, a
+# table heading. A "Last, First" reader that meets "Riverton, OH" or "Analyst, Human Resources" would otherwise make a person called "Oh Riverton".
+NOT_NAME_WORDS = {"oh", "ohio", "pa", "ky", "mi", "tn", "usa",
+                  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+                  "analyst", "advisor", "adviser", "assistant", "coordinator", "director", "executive", "manager", "principal", "secretary", "specialist",
+                  "supervisor", "teacher", "clerk", "student", "human", "resources", "emis", "admin", "services", "school", "schools", "district",
+                  "inc", "llc", "ltd", "corp", "nte", "step", "fund", "funds", "after-school", "program", "review", "recognition"}
+MONTH_WORDS = {"january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+               "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec"}
+
+def not_a_person_name(name):
+    """Why `name` cannot be a person's name ('' when it can): it holds a word from NOT_NAME_WORDS, or is made only of month names.
+    A single month is fine ("April Lindqvist", "June Carter"); "May Wednesday" and "August July" are not people."""
+    toks = re.findall(r"[a-z][a-z'\-]*", (name or "").lower())
+    bad = [t for t in toks if t in NOT_NAME_WORDS]
+    if bad:
+        return f"'{bad[0]}' is not part of a person's name"
+    if len(toks) >= 2 and sum(t in MONTH_WORDS for t in toks) >= 2:
+        return "only month names"
+    return ""

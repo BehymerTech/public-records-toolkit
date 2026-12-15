@@ -49,5 +49,20 @@ class Remove(unittest.TestCase):
         self.assertEqual(con.execute("SELECT COUNT(*) FROM actions WHERE ref='DOC-EV-9001'").fetchone()[0], 0)
         self.assertEqual(con.execute("SELECT COUNT(*) FROM comments WHERE id='c1'").fetchone()[0], 0)
 
+    def test_a_refused_removal_keeps_the_review_task_it_was_told_to_drop(self):
+        tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp)
+        case = tmp / "case"; shutil.copytree(ROOT / "examples" / "sample-case", case)
+        ingest.build(case, case / "datastore" / "case.db")
+        con = store.connect(case / "datastore" / "case.db")
+        folder = "investigation/evidence/items/EV-9002-x"; (case / folder).mkdir(parents=True)
+        con.execute("INSERT INTO evidence(ev_id,title,folder,content_md) VALUES ('EV-9002','x',?, '')", (folder,))
+        from datastore import aiqueue
+        aiqueue.add_task(con, "Review EV-9002", source_evidence="EV-9002", ref="DOC-EV-9002")
+        con.execute("INSERT INTO actions(id,ref,kind,title,source_evidence,status) VALUES ('b1','BIZ-1','follow_up','a check','EV-9002','complete')"); con.commit()
+        with self.assertRaises(ValueError):                                                            # another task cites it
+            evidence_remove.remove(con, case, "EV-9002", "bad", with_review_task=True)
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM actions WHERE ref='DOC-EV-9002'").fetchone()[0], 1)
+        self.assertTrue((case / folder).exists())
+
 if __name__ == "__main__":
     unittest.main()

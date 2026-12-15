@@ -31,6 +31,14 @@ class Queue(unittest.TestCase):
     def row(self, ref):
         return self.con.execute("SELECT ai_class, ai_state, review_state, status FROM actions WHERE ref=?", (ref,)).fetchone()
 
+    def test_a_tax_exempt_lookup_gets_no_document_review_its_biz_task_holds_it(self):
+        today = store.today()
+        for ev, title, conn in (("EV-0001", "Tax-exempt status lookup: Example Club", "workflow-business-exemption"), ("EV-0002", "Board minutes", "tool-file-evidence")):
+            self.con.execute("INSERT INTO evidence(ev_id,slug,title,type,collected,folder) VALUES (?,?,?,?,?,?)", (ev, ev.lower(), title, "document", today, ev))
+            self.con.execute("INSERT INTO evidence_events(id,ev_id,at,action,detail) VALUES (?,?,?,?,?)", (store.new_id(), ev, today, "collected", json.dumps({"connector": conn})))
+        aiqueue.generate(self.con)
+        self.assertEqual([r for r, in self.con.execute("SELECT ref FROM actions WHERE ref LIKE 'DOC-%'")], ["DOC-EV-0002"])
+
     def test_classify_queues_open_ai_tasks_only_and_is_idempotent(self):
         r = aiqueue.classify_all(self.con)
         self.assertEqual((r["ai"], r["human"], r["queued"]), (2, 1, 1))

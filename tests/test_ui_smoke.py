@@ -27,6 +27,11 @@ class Smoke(unittest.TestCase):
                "irs_revocation_date": "2011-11-15", "irs_revocation_posted": "2012-07-09", "irs_reinstatement_date": ""}
         bizflow._candidates(con, cls.case, cls.biz, "Example Club Inc", [(row, bizflow.SECONDARY)], "", "test")
         cls.biztask = con.execute("SELECT id FROM actions WHERE loaded_from='business-workflow'").fetchone()[0]
+        from datastore import intake                                          # two records a source added on its own, waiting in the new-records review
+        before = intake.mark(con)
+        cls.held = [store.add_entity(con, "Business", "Example Look-Alike Society"), store.add_entity(con, "Business", "Example Neighbourhood Fund")]
+        intake.note_created(con, before, "test-connector")
+        cls.newtask = con.execute("SELECT id FROM actions WHERE ref='NEW-RECORDS'").fetchone()[0]
         store.add_fact(con, cls.biz, "incorporated", "Example Club Inc", date="2019-05-01")      # a dated fact on a business, for the timeline
         for d in ("2024-03-01", "2025-06-15"):                               # dated facts, for the timeline
             store.add_fact(con, cls.person, "employment", "Riverton Water Board", date=d)
@@ -310,6 +315,19 @@ class Smoke(unittest.TestCase):
         self.assertEqual(a["opts"], ["", "same", "new", "existing", "unrelated"]); self.assertTrue(a["done"])
         self.assertEqual(self.q("SELECT status FROM business_candidates WHERE entity_id=?", self.biz)[0][0], "unrelated")
         self.assertEqual(self.q("SELECT status FROM actions WHERE id=?", self.biztask)[0][0], "complete")
+
+    def test_new_records_are_kept_or_removed_from_one_list(self):
+        js = """const rows = [...document.querySelectorAll('.new-records tbody tr')];
+                const names = rows.map((r) => r.querySelector('a').textContent);
+                rows.find((r) => r.textContent.includes('Look-Alike')).querySelector('input').checked = true;
+                [...document.querySelectorAll('.new-records button')].find((b) => b.textContent === 'Remove checked').click();
+                await new Promise((r) => setTimeout(r, 1500));
+                return {names, left: document.querySelectorAll('.new-records tbody tr').length};"""
+        r = self.visit([[f"#triage/{self.newtask}", [".new-records table"], js]])[f"#triage/{self.newtask}"]
+        self.assertEqual(r["errors"] + r["missing"], [])
+        self.assertEqual(sorted(r["after"]["names"]), ["Example Look-Alike Society", "Example Neighbourhood Fund"]); self.assertEqual(r["after"]["left"], 1)
+        self.assertEqual(self.q("SELECT COUNT(*) FROM entities WHERE id=?", self.held[0])[0][0], 0)
+        self.assertEqual(self.q("SELECT status FROM new_records WHERE entity_id=?", self.held[1])[0][0], "proposed")
 
     def test_a_broken_page_is_caught(self):                                   # the test itself works: a thrown error is reported
         r = self.visit([["#dashboard", ["#no-such-thing"], "setTimeout(() => { throw new Error('boom'); }, 0); return 1;"]])["#dashboard"]
