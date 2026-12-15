@@ -181,28 +181,31 @@ def run(case_dir, url, entity_id="", title="", connectors_root=None, render="aut
     def rejected(final, why, status):
         """Nothing is filed. A page that is down to a login is handed to the AI pass (Triage task CAP-n, the social-capture skill) for a full capture in a signed-in browser."""
         from . import socialcap as social
-        hand = {}
-        if social.needs_login(url, why, status):
-            hand = social.queue_capture(con, url, why, entity_id or None)
-        tail = (f". Handed to the AI pass as {hand['ref']} ({'new Triage task' if hand['new'] else 'already open'}) for a full capture in a signed-in browser" if hand
-                else ". Capture it by hand while logged in, or upload a saved copy")
-        r = record("rejected", final_url=final, note=REJECTED, warning=why, summary=f"{url}: {REJECTED} ({why}). Nothing was filed{tail}")
-        if hand:
-            r["task"] = hand["ref"]
-            r = browser_capture(r, hand["ref"]) or r
+        if not social.needs_login(url, why, status):
+            return record("rejected", final_url=final, note=REJECTED, warning=why, summary=f"{url}: {REJECTED} ({why}). Nothing was filed. Capture it by hand while logged in, or upload a saved copy")
+        # a saved login captures it now; a Triage task (CAP-n) is opened only when that cannot happen, because then a person has something to do
+        done, problem = browser_capture()
+        if done:
+            return done
+        hand = social.queue_capture(con, url, why + (f"; the browser service could not capture it: {problem}" if problem else ""), entity_id or None)
+        r = record("rejected", final_url=final, note=REJECTED, warning=why, summary=f"{url}: {REJECTED} ({why}). Nothing was filed"
+                   + (f". The browser service could not capture it: {problem}" if problem else ". No saved login for this site (Workflows > Browser capture)")
+                   + f". Triage task {hand['ref']} ({'new' if hand['new'] else 'already open'}) holds it until the page can be captured")
+        r["task"] = hand["ref"]
         return r
-    def browser_capture(r, task_ref):
-        """When the browser service holds a saved login for this site, capture the page with it now (the full .wacz) instead of waiting for a person."""
+    def browser_capture():
+        """When the browser service holds a saved login for this site, capture the page with it now (the full .wacz). Returns (result, problem)."""
         from . import browsersvc, socialcap
         try:
             if not browsersvc.ready(case, url):
-                return None
+                return None, ""
             wacz = browsersvc.crawl(case, browsersvc.profile_for(case, url), url)
-            f = socialcap.ingest_wacz(case, url, wacz, entity_id=entity_id, task_ref=task_ref, connectors_root=root)
-            return {"status": "filed", "ev_id": f["ev_id"], "task": task_ref, "warning": "", "summary": f"{url}: the plain capture was refused, so the browser service captured it with the saved login: {f['summary']}. Triage task {task_ref} will propose what the page shows"}
+            open_task = socialcap.open_task(con, url) or ""
+            f = socialcap.ingest_wacz(case, url, wacz, entity_id=entity_id, task_ref=open_task, connectors_root=root)
+            return {"status": "filed", "ev_id": f["ev_id"], "task": open_task, "warning": f.get("warning", ""),
+                    "summary": f"{url}: captured with the browser service's saved login: {f['summary']}. Its review is DOC-{f['ev_id']}"}, ""
         except (ValueError, OSError) as e:
-            r["summary"] += f". The browser service could not capture it either: {e}"
-            return None
+            return None, str(e)
     try:
         if entity_id and not con.execute("SELECT 1 FROM entities WHERE id=?", (entity_id,)).fetchone():
             raise ValueError("no such record to tie the capture to")

@@ -87,11 +87,11 @@ def queue_capture(con, url, why, entity_id=None):
     n = con.execute("SELECT COUNT(*) FROM actions WHERE ref LIKE 'CAP-%'").fetchone()[0] + 1
     while con.execute("SELECT 1 FROM actions WHERE ref=?", (f"CAP-{n}",)).fetchone():
         n += 1
-    last = last_capture(con, url)
-    step = (f"Read the browser service's capture of {url} (the evidence this task names) for followers, friends, tagged people and family statements"
-            + (f", what changed since {last['date']}, the last capture" if last else " (a first capture: everything visible)")
-            + f", and propose links (social-capture skill). No capture yet: sign in to the site on Workflows > Browser capture, then capture the page again. Why: {why}")
+    step = (f"Sign in to {platform(url) or host(url)} on Workflows > Browser capture (or test the saved login), then capture the page again from the record's Web capture box. "
+            f"The capture closes this task and is reviewed as its evidence item (DOC-EV-n). Why it was not captured: {why}")
     aid = aiqueue.add_task(con, f"Capture a page that needs a login ({platform(url) or host(url)}): {url}", step, subject_entity_id=entity_id or None, ref=f"CAP-{n}")
+    if aid:                                                              # only a person can sign in: the AI pass has nothing to read until the page is captured
+        con.execute("UPDATE actions SET ai_class='human', ai_class_basis='auto: needs a sign-in', ai_state='' WHERE id=?", (aid,))
     con.commit()
     return {"ref": f"CAP-{n}", "new": bool(aid), "action_id": aid}
 
@@ -339,9 +339,18 @@ def ingest_wacz(case_dir, url, wacz, entity_id="", task_ref="", connectors_root=
                     (store.new_id(), url, url, entity_id, ev, "duplicate" if res["status"] == "duplicate" else "filed", warn, how + ("; first capture" if not last else f"; since {last['date']}"), "", now))
         if entity_id and ev:
             store.add_fact(con, entity_id, "captured_page", url, note=f"captured {now[:10]} signed in ({ev})" + (f", since {last['date']}" if last else ""), date=now[:10], evidence=ev, tier="T3", record_ref=ev, loaded_from="web-capture")
+        if ev and res["status"] != "duplicate":
+            # one review per capture: the evidence item's own DOC review reads the page (it carries the social-capture plan); the CAP task only asked for the capture, so it closes
+            from . import aiqueue, triage
+            aiqueue.add_task(con, f"Review {ev} for findings, facts and connections: {title(url, label, 'full capture', now[:10])[:120]}", aiqueue.DOC_NEXT,
+                             subject_entity_id=entity_id or None, source_evidence=ev, ref=f"DOC-{ev}")
         if task_ref and ev:
-            con.execute("UPDATE actions SET source_evidence=?, ai_state='queued', next_step=?, updated=? WHERE ref=? AND status!='complete'",
-                        (ev, f"The page was captured ({ev}). Read its text for followers, following, friends, people tagged in posts and family relationships stated in posts, and propose links to records the case holds.", store.today(), task_ref))
+            row = con.execute("SELECT id FROM actions WHERE ref=? AND status!='complete'", (task_ref,)).fetchone()
+            if row:
+                con.execute("UPDATE actions SET source_evidence=?, status='complete', ai_state='done', closed_date=?, status_text=?, next_step='', updated=? WHERE id=?",
+                            (ev, store.today(), f"Captured as {ev}; the page is reviewed under DOC-{ev}", store.today(), row[0]))
+                from . import triage
+                triage.log(con, row[0], f"Closed: the page was captured as {ev}; its review is DOC-{ev}", "browser-service")
         con.commit()
         return {"ev_id": ev, "since": last["date"] if last else "", "warning": warn,
                 "summary": f"captured {url} as {ev} ({how})" + (f"; changes since {last['date']} are in the new capture" if last else "") + (f". WARNING: {warn}" if warn else "")}

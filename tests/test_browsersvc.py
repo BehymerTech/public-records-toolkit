@@ -65,11 +65,18 @@ class Browser(unittest.TestCase):
         (Path(browsersvc.settings(self.case)["home"]) / "profiles" / "facebook.tar.gz").write_bytes(b"x")
         browsersvc.run_cmd = Fake("Riverton Club. 12 followers. Thanks to my sister Roe Casey. " * 5)
         r = capture.run(self.case, url, entity_id=acc)
-        self.assertEqual(r["status"], "filed"); self.assertTrue(r["ev_id"]); self.assertEqual(r["task"], r0["task"])
+        self.assertEqual(r["status"], "filed"); self.assertTrue(r["ev_id"]); self.assertEqual(r["task"], r0["task"])     # the open task is the one closed
         con = store.connect(self.case / "datastore" / "case.db")
         self.assertEqual(socialcap.last_capture(con, url)["ev_id"], r["ev_id"])
-        row = con.execute("SELECT source_evidence, ai_state FROM actions WHERE ref=?", (r0["task"],)).fetchone()
-        self.assertEqual(row, (r["ev_id"], "queued"))                                                                # the AI pass reads the page text from the evidence
+        row = con.execute("SELECT source_evidence, status, ai_state FROM actions WHERE ref=?", (r0["task"],)).fetchone()
+        self.assertEqual(row, (r["ev_id"], "complete", "done"))                                                      # the CAP task only asked for the capture: it closes
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM actions WHERE ref LIKE 'CAP-%'").fetchone()[0], 1)
+        doc = con.execute("SELECT id, ai_state FROM actions WHERE ref=?", ("DOC-" + r["ev_id"],)).fetchone()         # one review, and it reads the page as a social capture
+        self.assertEqual(doc[1], "queued")
+        from datastore import aiqueue
+        row = con.execute("SELECT id, ref, kind, title, status, status_text, next_step, source_evidence, subject_entity_id FROM actions WHERE id=?", (doc[0],)).fetchone()
+        self.assertEqual(aiqueue.context(con, row)["social_capture"]["platform"], "Facebook")
+        r2 = capture.run(self.case, url, entity_id=acc)                                                              # the same page again: still one review per capture, no new CAP
         self.assertEqual(con.execute("SELECT COUNT(*) FROM actions WHERE ref LIKE 'CAP-%'").fetchone()[0], 1)
 
 if __name__ == "__main__":

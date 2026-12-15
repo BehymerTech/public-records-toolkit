@@ -204,6 +204,12 @@ def context(con, row):
         row = con.execute("PRAGMA database_list").fetchone()
         if m and row and row[2]:
             a["social_capture"] = social.plan(con, Path(row[2]).parent.parent, m.group(0))
+    if evs and a["ref"].startswith("DOC-"):                             # a captured social page: its review also reads it as the CAP task used to
+        from . import socialcap as social
+        w = con.execute("SELECT url FROM web_captures WHERE ev_id=? AND status='filed' ORDER BY captured DESC LIMIT 1", (evs[0],)).fetchone()
+        row = con.execute("PRAGMA database_list").fetchone()
+        if w and social.platform(w[0]) and row and row[2]:
+            a["social_capture"] = social.plan(con, Path(row[2]).parent.parent, w[0])
     if evs and a["ref"].startswith(("DOC-", "ID-", "CLM-", "CAP-")):
         a["evidence"] = evidence_text(con, evs)
         a["county_parcel_records"] = _county_records(con, [e["ev_id"] for e in a["evidence"]])

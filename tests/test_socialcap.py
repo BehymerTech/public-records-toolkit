@@ -33,16 +33,18 @@ class Social(unittest.TestCase):
         self.assertFalse(social.needs_login("https://example.org/", "the page is empty or nearly empty", 200))
         self.assertEqual(social.key("https://www.Facebook.com/RiverClub/?ref=x#y"), social.key("http://facebook.com/riverclub"))
 
-    def test_a_failed_capture_of_a_login_site_opens_one_ai_task_and_reruns_do_not_add_more(self):
+    def test_a_failed_capture_of_a_login_site_opens_one_task_for_a_person_and_reruns_do_not_add_more(self):
         r = capture.run(self.case, "https://www.facebook.com/RiverClub", entity_id=self.acc)
-        self.assertEqual(r["status"], "rejected"); self.assertTrue(r["task"].startswith("CAP-")); self.assertIn("Handed to the AI pass", r["summary"])
+        self.assertEqual(r["status"], "rejected"); self.assertTrue(r["task"].startswith("CAP-")); self.assertIn("No saved login", r["summary"])
         r2 = capture.run(self.case, "https://facebook.com/riverclub/", entity_id=self.acc)
         self.assertEqual(r2["task"], r["task"]); self.assertIn("already open", r2["summary"])
         con = store.connect(self.case / "datastore" / "case.db")
         self.assertEqual(con.execute("SELECT COUNT(*) FROM actions WHERE ref LIKE 'CAP-%'").fetchone()[0], 1)
         row = con.execute("SELECT ai_class, ai_state, subject_entity_id FROM actions WHERE ref=?", (r["task"],)).fetchone()
-        self.assertEqual(row, ("ai", "queued", self.acc))
+        self.assertEqual(row, ("human", "", self.acc))                                                    # only a person can sign in: nothing for the AI pass yet
         self.assertEqual(con.execute("SELECT COUNT(*) FROM evidence WHERE title LIKE '%facebook%'").fetchone()[0], 0)       # nothing filed
+        self.assertEqual(aiqueue.claim(con, 5), [])
+        aiqueue.hand_off(con, con.execute("SELECT id FROM actions WHERE ref=?", (r["task"],)).fetchone()[0], "ai")   # a person may still send it to the AI pass
         task = aiqueue.claim(con, 5)[0]
         self.assertEqual(task["social_capture"]["mode"], "full"); self.assertEqual(task["social_capture"]["skill"], "social-capture")
 
