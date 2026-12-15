@@ -11,11 +11,11 @@ export function newRecordsBlock(api, onDone = () => {}) {
     const checks = new Map();
     const msg = h("span", { class: "small", role: "status" });
     const flagged = rows.filter((r) => r.hints.some((x) => x.startsWith("probably not") || x.startsWith("same name")));
-    const pickFlagged = h("button", { type: "button" }, `Check the ${flagged.length} flagged`);
-    const pickAll = h("button", { type: "button" }, "Check all");
+    const pickFlagged = h("button", { type: "button" }, `Select the ${flagged.length} flagged`);
+    const pickAll = h("button", { type: "button" }, "Select all");
     const pickNone = h("button", { type: "button" }, "Clear");
-    const keep = h("button", { type: "button", class: "primary" }, "Keep checked");
-    const remove = h("button", { type: "button" }, "Remove checked");
+    const keep = h("button", { type: "button", class: "primary" }, "Keep selected");
+    const remove = h("button", { type: "button" }, "Remove selected");
     const set = (pred) => { for (const [r, c] of checks) c.checked = pred(r); };
     pickFlagged.addEventListener("click", () => set((r) => flagged.includes(r)));
     pickAll.addEventListener("click", () => set(() => true));
@@ -23,7 +23,7 @@ export function newRecordsBlock(api, onDone = () => {}) {
     pickFlagged.disabled = !flagged.length;
     const act = async (decision) => {
       const ids = [...checks].filter(([, c]) => c.checked).map(([r]) => r.id);
-      if (!ids.length) { msg.textContent = "Check one or more records first."; return; }
+      if (!ids.length) { msg.textContent = "Select one or more records first."; return; }
       keep.disabled = remove.disabled = true; msg.textContent = "saving…";
       try {
         const r = await api.post("/api/new-records", { ids, decision });
@@ -47,7 +47,7 @@ export function newRecordsBlock(api, onDone = () => {}) {
     box.replaceChildren(
       h("h3", {}, `${rows.length} new record${rows.length === 1 ? "" : "s"} waiting`),
       h("p", { class: "small" }, "Sources added these on their own. Until you keep one it is not checked against the IRS lists or looked for in new documents. Removing deletes the record with its own facts (logged in its edit history); a record something else now depends on is not removed."),
-      h("div", { class: "filters" }, pickFlagged, pickAll, pickNone, keep, remove, msg),
+      h("div", { class: "nr-bar" }, pickFlagged, pickAll, pickNone, keep, remove, msg),
       h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, ""), h("th", {}, "Record"), h("th", {}, "From"), h("th", {}, "Facts"), h("th", {}, "Worth a look"))), h("tbody", {}, body))));
   };
   load();

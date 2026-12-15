@@ -154,16 +154,24 @@ REFS = (("facts from other entities that point at it", "SELECT COUNT(*) FROM fac
         ("actions", "SELECT COUNT(*) FROM actions WHERE subject_entity_id=?1 OR to_entity_id=?1"),
         ("board notes", "SELECT COUNT(*) FROM board_notes WHERE entity_id=?1"),
         ("findings", "SELECT COUNT(*) FROM findings WHERE entity_id=?1"),
-        ("claims", "SELECT COUNT(*) FROM claims WHERE subject_entity_id=?1"))
+        ("claims", "SELECT COUNT(*) FROM claims WHERE subject_entity_id=?1"),
+        ("photos", "SELECT COUNT(*) FROM entity_photos WHERE entity_id=?1"),
+        ("board bands", "SELECT COUNT(*) FROM board_bands WHERE board_id=?1"))
+REF_TABLES = {"photos": "entity_photos", "board bands": "board_bands"}     # tables an older case may not have yet
 
 def references(con, eid):
     """What still depends on an entity: a name -> count map, only for non-zero entries."""
     out = {}
     for label, sql in REFS:
+        if label in REF_TABLES and not _has(con, REF_TABLES[label]):
+            continue
         n = con.execute(sql, (eid,)).fetchone()[0]
         if n:
             out[label] = n
     return out
+
+def _has(con, table):
+    return con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone() is not None
 
 def delete_entity(con, eid):
     """Delete an entity nothing else depends on, with its own facts and aliases. Its facts are written to the log first."""
@@ -172,9 +180,11 @@ def delete_entity(con, eid):
     if refs:
         raise ValueError("cannot delete: " + ", ".join(f"{n} {k}" for k, n in refs.items()) + ". Join it into another entity, or remove those first")
     facts = [list(r) for r in con.execute("SELECT field, value, note, date, source_evidence FROM facts WHERE entity_id=?", (eid,))]
-    log(con, eid, "delete_entity", entity=e, facts=facts)
-    for t in ("facts", "entity_aliases", "entity_groups"):
-        con.execute(f"DELETE FROM {t} WHERE entity_id=?", (eid,))
+    tags = [r[0] for r in con.execute("SELECT t.label FROM entity_tags x JOIN tag_defs t ON t.id=x.tag_id WHERE x.entity_id=?", (eid,))] if _has(con, "tag_defs") else []
+    log(con, eid, "delete_entity", entity=e, facts=facts, tags=tags)
+    for t in ("facts", "entity_aliases", "entity_groups", "entity_tags", "address_workflow"):     # its own rows; tags and the address workflow are derived from them
+        if _has(con, t):
+            con.execute(f"DELETE FROM {t} WHERE entity_id=?", (eid,))
     con.execute("DELETE FROM comments WHERE target_type='entity' AND target_id=?", (eid,))
     con.execute("DELETE FROM entities WHERE id=?", (eid,))
     return {"deleted": e["name"], "facts": len(facts)}

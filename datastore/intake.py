@@ -10,6 +10,7 @@ Kept: it becomes an ordinary record. Removed: it is deleted with its own facts (
 record gave it goes with it; a record anything else now depends on (a finding, a link a person made, a task) is refused and stays for a person to sort out.
 
 A record found by an official identifier (a state educator ID) is never held: the identifier says who it is."""
+import sqlite3
 from . import store
 
 REF = "NEW-RECORDS"
@@ -114,7 +115,7 @@ def decide(con, ids, decision, actor=""):
         con.execute("SAVEPOINT nr")
         try:
             _remove_one(con, eid)
-        except (ValueError, LookupError) as e:
+        except (ValueError, LookupError, sqlite3.Error) as e:           # one record that cannot go never stops the rest
             con.execute("ROLLBACK TO nr"); con.execute("RELEASE nr")
             out["refused"].append({"name": r[0], "why": str(e)})
             continue

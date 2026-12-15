@@ -119,6 +119,7 @@ class Pipeline(unittest.TestCase):
         try:
             before = intake.mark(con)
             a = store.add_entity(con, "Business", "Example Look-Alike Foundation"); store.add_fact(con, a, "ein", "991234567", loaded_from="connector:x")
+            con.execute("INSERT INTO tag_defs(id,label) VALUES ('t-x','Example tag')"); con.execute("INSERT INTO entity_tags(entity_id,tag_id,source) VALUES (?, 't-x', 'rule')", (a,))   # a derived tag goes with it
             b = store.add_entity(con, "Business", "Example Cited Org")
             c = store.person(con, "Pat Example", state_id="TEST-ID-1")[0]                    # found by an official ID: never held
             self.assertEqual(intake.note_created(con, before, "x", ""), 2)

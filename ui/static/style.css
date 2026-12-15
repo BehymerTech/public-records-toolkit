@@ -377,3 +377,7 @@ svg.tl .lanetype { fill:var(--muted); font-size:12px; text-transform:uppercase; 
 .goghrow .gmeta { font-size: 12px; }
 .goghrow .sws { display: flex; gap: 4px; }
 .goghrow .sw { width: 18px; height: 18px; border-radius: 4px; border: 1px solid rgb(127 127 127 / 40%); }
+
+/* the new-records review: one row of buttons, the primary one level with the rest */
+.nr-bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:8px 0 16px; }
+.nr-bar button.primary { margin-top:0; }
