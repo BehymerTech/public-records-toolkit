@@ -14,8 +14,8 @@ export function newRecordsBlock(api, onDone = () => {}) {
     const pickFlagged = h("button", { type: "button" }, `Select the ${flagged.length} flagged`);
     const pickAll = h("button", { type: "button" }, "Select all");
     const pickNone = h("button", { type: "button" }, "Clear");
-    const keep = h("button", { type: "button", class: "primary" }, "Keep selected");
-    const remove = h("button", { type: "button" }, "Remove selected");
+    const keep = h("button", { type: "button", class: "nr-act nr-keep" }, "Keep selected");
+    const remove = h("button", { type: "button", class: "nr-act nr-remove" }, "Remove selected");
     const set = (pred) => { for (const [r, c] of checks) c.checked = pred(r); };
     pickFlagged.addEventListener("click", () => set((r) => flagged.includes(r)));
     pickAll.addEventListener("click", () => set(() => true));

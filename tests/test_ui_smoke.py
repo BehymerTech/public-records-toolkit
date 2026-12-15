@@ -320,15 +320,19 @@ class Smoke(unittest.TestCase):
         js = """const rows = [...document.querySelectorAll('.new-records tbody tr')];
                 const names = rows.map((r) => r.querySelector('a').textContent);
                 const btn = (t) => [...document.querySelectorAll('.new-records button')].find((b) => b.textContent === t).getBoundingClientRect();
+                const kb = [...document.querySelectorAll('.new-records button')].find((b) => b.textContent === 'Keep selected'), rb = [...document.querySelectorAll('.new-records button')].find((b) => b.textContent === 'Remove selected');
+                const same = Math.abs(kb.offsetWidth - rb.offsetWidth) + Math.abs(kb.offsetHeight - rb.offsetHeight);
+                const tint = [getComputedStyle(kb).borderTopColor, getComputedStyle(rb).borderTopColor, getComputedStyle(document.documentElement).getPropertyValue('--ok').trim(), getComputedStyle(document.documentElement).getPropertyValue('--err').trim()];
                 const level = Math.abs(btn('Keep selected').top + btn('Keep selected').height / 2 - (btn('Select all').top + btn('Select all').height / 2));
                 rows.find((r) => r.textContent.includes('Look-Alike')).querySelector('input').checked = true;
                 [...document.querySelectorAll('.new-records button')].find((b) => b.textContent === 'Remove selected').click();
                 await new Promise((r) => setTimeout(r, 1500));
-                return {names, level, left: document.querySelectorAll('.new-records tbody tr').length};"""
+                return {names, level, same, tint, left: document.querySelectorAll('.new-records tbody tr').length};"""
         r = self.visit([[f"#triage/{self.newtask}", [".new-records table"], js]])[f"#triage/{self.newtask}"]
         self.assertEqual(r["errors"] + r["missing"], [])
         self.assertEqual(sorted(r["after"]["names"]), ["Example Look-Alike Society", "Example Neighbourhood Fund"]); self.assertEqual(r["after"]["left"], 1)
-        self.assertLess(r["after"]["level"], 2)                                                   # the primary button sits in the same row as the others
+        self.assertLess(r["after"]["level"], 2); self.assertLess(r["after"]["same"], 2)                       # Keep and Remove are the same size
+        kb, rb, ok, err = r["after"]["tint"]; self.assertNotEqual(kb, rb); self.assertTrue(ok and err)              # green and red from the theme                                                   # the primary button sits in the same row as the others
         self.assertEqual(self.q("SELECT COUNT(*) FROM entities WHERE id=?", self.held[0])[0][0], 0)
         self.assertEqual(self.q("SELECT status FROM new_records WHERE entity_id=?", self.held[1])[0][0], "proposed")
 

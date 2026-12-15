@@ -380,4 +380,8 @@ svg.tl .lanetype { fill:var(--muted); font-size:12px; text-transform:uppercase; 
 
 /* the new-records review: one row of buttons, the primary one level with the rest */
 .nr-bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:8px 0 16px; }
-.nr-bar button.primary { margin-top:0; }
+.nr-bar button.nr-act { width:12em; box-sizing:border-box; padding:7px 12px; text-align:center; border-radius:8px; font:inherit; font-weight:650; cursor:pointer; color:var(--fg); border:1px solid; }
+.nr-bar button.nr-keep { border-color:var(--ok); background:color-mix(in srgb, var(--ok) 24%, var(--surface, transparent)); }
+.nr-bar button.nr-remove { border-color:var(--err); background:color-mix(in srgb, var(--err) 24%, var(--surface, transparent)); }
+.nr-bar button.nr-act:hover:not(:disabled) { filter:brightness(1.12); }
+.nr-bar button.nr-act:disabled { opacity:.5; cursor:default; }
