@@ -94,6 +94,11 @@ class AccountChrome(unittest.TestCase):
         self.assertEqual(accountchrome.leaks(text), [])
         self.assertEqual(accountchrome.scrub_text(self.PAGE, "")[1], 0)          # other sites: unchanged
         self.assertEqual(accountchrome.leaks(self.PAGE)[:1], ["mutual friends"])
+        # a page whose follower count is a whole number keeps its name and count
+        page = self.PAGE.replace("Target Person\n6.1K", "Club Page\n383")
+        text, _ = accountchrome.scrub_text(page, "facebook")
+        self.assertTrue(text.startswith("Club Page\n383\nfollowers"), text[:60])
+        self.assertNotIn("Dee Requester", text)
 
     def test_a_crawl_blocks_chat_scrubs_the_wacz_and_keeps_its_hashes_right(self):
         import hashlib

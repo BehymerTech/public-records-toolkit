@@ -71,6 +71,10 @@ def scrub_text(text, platform):
                 else:
                     gap += 1
                 j += 1
+            # stopped at a split page header ("Page Name" / "383" / "followers"): the name and count lines are the page's, never the panel's
+            if j < len(lines) and re.match(r"^\s*(followers|following|friends|likes|members)\b", lines[j], re.I) \
+                    and j - 1 > i and re.match(r"^\s*\d[\d.,]*\s?[KM]?\s*$", lines[j - 1], re.I):
+                last = min(last, j - 3)
             # a quoted snippet ("Call me CVS because...") right after a panel line belongs to it
             while last + 1 < len(lines) and re.match(r'^\s*["“].*["”]\.?\s*$', lines[last + 1]):
                 last += 1
