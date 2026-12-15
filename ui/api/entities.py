@@ -1,7 +1,8 @@
 """API for the People page: search entities (people, businesses, addresses) and open one with its facts, grouped by field."""
-from datastore import careers, duplicates as dups, merge, photos, query, store, tags
+from datastore import careers, duplicates as dups, merge, narrative, photos, query, store, tags
 import re
 from . import _db
+from .. import who
 
 EV_RE = re.compile(r"EV-\d{4}")
 
@@ -119,7 +120,7 @@ def register(routes, ctx):
                     board.append({"board_id": bid, "board": bname, "roll_calls": r[0] or 0, "moved": r[1] or 0, "seconded": r[2] or 0, "first": r[3], "last": r[4]})
             return 200, {"entity": dict(e), "aliases": aliases, "facts": groups, "connections": connections, "findings": findings, "claims": claims, "evidence_cited": evidence, "board_activity": board, "incoming": incoming, "actions": actions, "board_notes": notes,
                          "owners": owners, "accounts": accounts, "tags": tags.of_entities(con, [e["id"]])[e["id"]],
-                         "photos": photos.of_entities(con, [e["id"]])[e["id"]]}
+                         "photos": photos.of_entities(con, [e["id"]])[e["id"]], "narrative_task": narrative.task(con, e["id"])}
         finally:
             con.close()
 
@@ -286,6 +287,23 @@ def register(routes, ctx):
 
     if _db.path(ctx).exists():                        # bring an older database up to the current schema once, at start
         store.connect(_db.path(ctx)).close()
+    def narrate(ctx, m, body, q=None):
+        """Generate narrative: queue the record for the AI pass, which writes how it ties into the case into its description (marked as AI-written)."""
+        u = who.user()
+        if u is not None and u["role"] == "viewer":
+            return 403, {"error": "viewers cannot ask for a narrative"}
+        con = _db.rw(ctx)
+        try:
+            try:
+                r = narrative.send(con, m.group(1), str((body or {}).get("note") or ""), who.name())
+            except LookupError as e:
+                return 404, {"error": str(e)}
+            con.commit()
+            return 200, r
+        finally:
+            con.close()
+
+    routes.add("POST", r"/api/entities/([0-9a-f-]{36})/narrative", narrate)
     routes.add("GET", r"/api/entities", listing)
     routes.add("POST", r"/api/entities/merge-check", merge_check)
     routes.add("POST", r"/api/entities/merge", merge_do)

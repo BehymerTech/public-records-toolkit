@@ -275,7 +275,7 @@ async function detail(root, api, id, all = false, tab = "") {
   if (tab === "lookups" && !hasLookups) tab = "";
   root.replaceChildren(h("a", { class: "back", href: "#entities" }, "← Entities"), h("h2", {}, main ? h("img", { class: "avatar", src: "/api/photos/" + main.id, alt: "Photo of " + e.name, loading: "lazy" }) : h("span", { class: "avatar ph", title: e.type }, typeIcon(e.type, 30, e.name)), e.name, " ", h("span", { class: "badge pending" }, e.type)),
     h("p", { class: "small" }, h("a", { href: "#timeline/" + id }, "Plot on timeline"), " · ", h("a", { href: "#connections/@" + id }, "Show connections"), " · ", h("a", { href: "#share/" + id }, "Share")),
-    e.description ? h("p", { class: "small" }, e.description) : "",
+    descriptionBlock(api, e, d.narrative_task),
     tagsBlock(api, e, d.tags || [], again),
     tabs("#entities/" + id, [["", "Facts"], ["connections", `Connections and findings${nConn ? ` (${nConn})` : ""}`], ...(hasLookups ? [["lookups", "Lookups"]] : []), ["edit", "Edit"]], tab, "Record sections"));
   if (tab === "connections") {
@@ -319,6 +319,35 @@ async function detail(root, api, id, all = false, tab = "") {
     root.append(addFactForm(api, e, again));
   }
   root.append(commentsPanel(api, "entity", id));
+}
+
+// The description, with the AI narrative (if any) shown apart: the AI icon and the date it was written. "Generate narrative" queues the record for the AI pass
+// (task NAR-...), which writes how the record ties into the case; the narrative replaces an earlier one, and rejecting it in Triage takes it out again.
+const NARR = /\n*\[AI narrative (\d{4}-\d{2}-\d{2})\]\n([\s\S]*)$/;
+function narrState(t) {
+  if (!t) return "";
+  if (t.ai_state === "queued") return "queued for the AI pass";
+  if (t.ai_state === "working") return "being written now";
+  if (t.review_state === "needed") return "written; review it in Triage";
+  return "";
+}
+function descriptionBlock(api, e, task) {
+  const m = NARR.exec(e.description || "");
+  const human = (m ? (e.description || "").slice(0, m.index) : e.description || "").trim();
+  const status = h("span", { class: "small", role: "status" });
+  const show = (t) => { const s = narrState(t); status.replaceChildren(...(t && s ? [" ", h("a", { href: "#triage/ref:" + t.ref }, t.ref), ": " + s] : [])); go.disabled = !!t && ["queued", "working"].includes(t.ai_state); };
+  const go = h("button", { type: "button", class: "link narrbtn", title: "Send this record to the AI pass. It writes a narrative of the record's ties to the case into this description, marked as AI-written; you review it in Triage (rejecting it takes it out). The pass runs every 30 minutes." },
+    icon("robot"), m ? " Regenerate narrative" : " Generate narrative");
+  go.addEventListener("click", async () => {
+    go.disabled = true;
+    try { const r = await api.post(`/api/entities/${e.id}/narrative`, {}); show({ id: r.id, ref: r.ref, ai_state: "queued", review_state: "" }); }
+    catch (x) { go.disabled = false; status.replaceChildren(" " + (x.message || String(x))); }
+  });
+  show(task);
+  return h("div", { class: "descblock" },
+    human ? h("p", { class: "small" }, human) : "",
+    m ? h("div", { class: "narrative small" }, h("div", { class: "narrhead" }, icon("robot"), ` AI narrative · ${m[1]}`), ...m[2].trim().split(/\n{2,}/).map((p) => h("p", {}, p))) : "",
+    h("p", { class: "small" }, go, status));
 }
 
 // Edit this entity: name, description, type; accounts edit platform and handle; delete (blocked while anything depends on it).

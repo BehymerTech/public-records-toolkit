@@ -210,6 +210,11 @@ def context(con, row):
         row = con.execute("PRAGMA database_list").fetchone()
         if w and social.platform(w[0]) and row and row[2]:
             a["social_capture"] = social.plan(con, Path(row[2]).parent.parent, w[0])
+    if a["ref"].startswith("NAR-") and a.get("subject"):                 # a narrative: everything the case holds on the record
+        from . import narrative
+        sid = con.execute("SELECT subject_entity_id FROM actions WHERE id=?", (a["id"],)).fetchone()[0]
+        a["narrative_context"] = narrative.context(con, sid)
+        a.pop("subject_facts", None)
     if evs and a["ref"].startswith(("DOC-", "ID-", "CLM-", "CAP-")):
         a["evidence"] = evidence_text(con, evs)
         a["county_parcel_records"] = _county_records(con, [e["ev_id"] for e in a["evidence"]])
@@ -245,9 +250,14 @@ def submit(con, action_id, result_md, failed=False, proposals=None, cfg=None):
     state = "failed" if failed else "done"
     cur = con.execute("UPDATE actions SET ai_state=?, ai_result=?, ai_at=?, review_state=?, updated=? WHERE id=? AND ai_state='working'",
                       (state, str(result_md)[:20000], now(), "needed", store.today(), action_id))
-    if cur.rowcount == 1 and proposals and not failed:
-        from . import enrich
-        enrich.process(con, action_id, proposals, cfg)
+    if cur.rowcount == 1 and not failed:
+        r = con.execute("SELECT ref, subject_entity_id FROM actions WHERE id=?", (action_id,)).fetchone()
+        if r[0].startswith("NAR-") and r[1]:                           # a narrative goes into the record's description at once; rejecting it in Triage takes it out
+            from . import narrative
+            narrative.apply(con, r[1], result_md, action_id=action_id)
+        elif proposals:
+            from . import enrich
+            enrich.process(con, action_id, proposals, cfg)
     return cur.rowcount == 1
 
 def review(con, action_id, accepted, actor="", comment="", then=""):
@@ -273,10 +283,12 @@ def review(con, action_id, accepted, actor="", comment="", then=""):
         con.execute("UPDATE actions SET review_state='rejected', ai_class='human', ai_class_basis='manual', ai_state='', updated=? WHERE id=?", (store.today(), action_id))
         if comment.strip():
             con.execute("INSERT INTO comments(id,target_type,target_id,body,author,created,kind) VALUES (?,?,?,?,?,?,?)", (store.new_id(), "action", action_id, comment.strip()[:8000], actor, store.today(), "human"))
-        from . import enrich
+        from . import enrich, narrative
         undone = [r[0] for r in con.execute("SELECT id FROM ai_enrichments WHERE action_id=? AND status='applied' AND decided_by='ai'", (action_id,)).fetchall()]
         for i in undone:
             enrich.undo(con, i, actor)
+        if narrative.withdraw(con, action_id, actor):
+            undone.append("narrative")
         triage.log(con, action_id, "Rejected the AI result; now a human task" + (f" ({len(undone)} automatic change{'s' if len(undone) != 1 else ''} undone)" if undone else ""), actor)
     return "accepted" if accepted else "rejected"
 

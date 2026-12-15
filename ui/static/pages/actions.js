@@ -17,6 +17,7 @@ export const REF_HELP = {
   DOC: "review a newly filed evidence item (AI pass)", CAP: "capture a page that needs a login (browser service, then AI pass)",
   ADDR: "address workflow: county owner records to accept", BIZ: "tax-exempt status change for a business (IRS lists)",
   ID: "confirm whether two records are the same person (AI pass)", CLM: "re-check a claim whose evidence changed (AI pass)",
+  NAR: "write a narrative of a record's ties to the case into its description (AI pass)",
 };
 export const refHelp = (ref) => REF_HELP[String(ref || "").split("-")[0]] || "";
 

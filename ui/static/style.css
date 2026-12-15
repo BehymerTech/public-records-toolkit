@@ -385,3 +385,10 @@ svg.tl .lanetype { fill:var(--muted); font-size:12px; text-transform:uppercase; 
 .nr-bar button.nr-remove { border-color:var(--err); background:color-mix(in srgb, var(--err) 24%, var(--surface, transparent)); }
 .nr-bar button.nr-act:hover:not(:disabled) { filter:brightness(1.12); }
 .nr-bar button.nr-act:disabled { opacity:.5; cursor:default; }
+
+/* entity description: the AI narrative block and its button */
+.descblock .narrative { border-left:3px solid var(--accent); padding:.3rem .6rem; background:color-mix(in srgb, var(--accent) 7%, transparent); margin:.4rem 0; }
+.descblock .narrative p { margin:.3rem 0; }
+.descblock .narrhead { font-weight:600; }
+.descblock svg { width:1.1em; height:1.1em; vertical-align:-0.2em; }
+.descblock .narrbtn { font-size:.85em; }
