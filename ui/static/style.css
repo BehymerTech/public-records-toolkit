@@ -201,7 +201,7 @@ svg.cm .elabel { font-size:14px; }
   nav { flex-basis:100%; order:3; flex-wrap:nowrap; overflow-x:auto; white-space:nowrap; -webkit-overflow-scrolling:touch; padding-bottom:2px; }
   nav a { padding:10px 12px; flex:none; }
   main { padding-left:10px; padding-right:10px; }
-  .filters { gap:8px; } .filters > div { flex:1 1 100%; } .filters input, .filters select { max-width:100%; width:100%; }
+  .filters { gap:8px; } .filters > div { flex:1 1 100%; } .filters input:not([type=checkbox]):not([type=radio]), .filters select { max-width:100%; width:100%; }
 }
 
 .dsearch { display:flex; gap:8px; margin:0 0 14px; } .dsearch input { flex:1; min-width:0; font-size:16px; padding:9px 12px; } .dsearch button { min-height:40px; }
@@ -436,4 +436,12 @@ svg.tl .lanetype { fill:var(--muted); font-size:12px; text-transform:uppercase; 
   .filtertoggle { display:block; width:100%; margin:0 0 10px; min-height:44px; }
   .filters:not(.unfolded) { display:none; }
   main select, main input:not([type=checkbox]):not([type=radio]), main textarea { max-width:100%; box-sizing:border-box; }
+}
+@media (max-width: 700px) {
+  /* a multi-choice filter (Status) opens in place, inside its own box, instead of floating over the fields below */
+  .filters details.multi > summary { max-width:none; }
+  .filters details.multi .multipanel { position:static; box-shadow:none; margin-top:4px; min-width:0; }
+  .multipanel label { display:flex; align-items:center; gap:10px; min-height:40px; white-space:normal; }
+  .filters input[type=checkbox], .filters input[type=radio] { width:auto; flex:none; margin:0; }
+  .filters label:has(> input[type=checkbox]) { display:flex; align-items:center; gap:10px; }
 }
