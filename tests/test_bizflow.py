@@ -113,6 +113,21 @@ class Biz(unittest.TestCase):
         r = bizflow.auto(self.con, self.case, download=down, api=FakeApi())
         self.assertIn("problem", r); self.assertEqual(self.con.execute("SELECT COUNT(*) FROM business_workflow").fetchone()[0], 0)
 
+    def test_a_business_with_no_address_is_compared_only_with_the_cases_home_state(self):
+        lst = (b"800287510|MONTGOMERY COUNTY ||107 S WOODSWAY ST W|CONROE|TX|77301-1390|US|04|15-NOV-2021|14-MAR-2022|\n"
+               b"521038832|ALTRUSA INTERNATIONAL INC|MONTGOMERY COUNTY|7609 KILLBARRON DR|LAUREL|MD|20707-6872|US|04|15-MAY-2012|11-FEB-2013|\n"
+               b"311082584|OHIO STATE UNIVERSITY ALUMNI ASSOCIATION INC|MONTGOMERY COUNTY|2360 W DOROTHY LN|MORAINE|OH|45439-1858|US|04|15-NOV-2017|12-MAR-2018|\n")
+        dl = lambda cache: (lst, "", "test list")
+        self.assertEqual(bizflow.home_state(self.case), "")                                        # no county sources: no home state, as before
+        (self.case / "config" / "county-sources.yaml").write_text("sources:\n  - {id: montgomery-oh, county: Montgomery, state: OH, type: csv, file: x.zip}\n")
+        self.assertEqual(bizflow.home_state(self.case), "OH")
+        county = store.named(self.con, "Business", "Montgomery County"); self.con.commit()
+        r = bizflow.run(self.con, self.case, county, download=dl, api=FakeApi())
+        self.assertEqual(r["status"], "none")                                                         # the Texas organization of that name is not it
+        self.assertEqual([c["row"]["name"] for c in bizflow.candidates(self.con, county)], ["OHIO STATE UNIVERSITY ALUMNI ASSOCIATION INC"])   # the Maryland chapter is not offered
+        (self.case / "config" / "county-sources.yaml").write_text("sources:\n  - {id: a, state: OH}\n  - {id: b, state: KY}\n")
+        self.assertEqual(bizflow.home_state(self.case), "")                                        # several states: no single home
+
     def test_a_chapter_operating_at_an_organization_is_not_taken_for_it_and_a_person_places_it(self):
         lst = (b"521538575|PSI CHI THE NATIONAL HONOR SOCIETY|RIVERTON STATE UNIVERSITY|1400 BRUSH ROW RD BOX 1004|WILBERFORCE|OH|45384-5800|US|03|15-NOV-2011|09-JUL-2012|\n"
                b"310749885|RIVERTON STATE UNIVERSITY FOUNDATION ||PO BOX 64|RIVERTON|OH|45401-0064|US|03|15-NOV-2024|10-MAR-2025|\n"

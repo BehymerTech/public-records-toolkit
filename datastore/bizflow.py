@@ -57,6 +57,19 @@ def _info(con, eid):
     st = re.findall(r",\s*([A-Z]{2})\b\s*\d{5}", addr) or re.findall(r"\b([A-Z]{2})\s+\d{5}", addr)
     return (re.sub(r"\D", "", ein[0]) if ein else ""), (st[-1] if st else "")
 
+def home_state(case_dir):
+    """The case's home state: the one state its county sources (config/county-sources.yaml) are in, or '' when there are none or several.
+    A business with no address on file is compared with list rows from this state only: without it, "Montgomery County" (Ohio) matched an
+    organization of that name in Texas, and every chapter in the country that names it in its care-of line became a candidate."""
+    import yaml
+    f = Path(case_dir) / "config" / "county-sources.yaml"
+    try:
+        srcs = (yaml.safe_load(f.read_text()) or {}).get("sources") or [] if f.exists() else []
+    except (OSError, yaml.YAMLError):
+        return ""
+    states = {str(x.get("state") or "").strip().upper() for x in srcs if isinstance(x, dict) and x.get("state")}
+    return states.pop() if len(states) == 1 else ""
+
 SECONDARY = "named only in the IRS secondary (care-of) name: usually a chapter, branch or group operating at or named after it"
 CONTAINS = "the IRS name contains this business's whole name: a related organization (a foundation, alumni group, booster club)"
 MIN_CONTAINS = 10                                                    # a short name ("ABC") is inside too many others to be a useful lead
@@ -171,13 +184,13 @@ def run(con, case_dir, entity_id, actor="", manual=False, download=None, api=Non
 
 def _run_many(con, case_dir, ids, actor="", manual=False, download=None, api=None, names=True):
     _ensure(con)
-    targets = []
+    targets, home = [], home_state(case_dir)
     for eid in ids:
         r = con.execute("SELECT name, type FROM entities WHERE id=?", (eid,)).fetchone()
         if r is None or r[1] != "Business":
             raise ValueError("the tax-exempt workflow runs on a Business record")
         ein, st = _info(con, eid)
-        targets.append((eid, r[0], ein, st))
+        targets.append((eid, r[0], ein, st or home))
     rev, modified, note, cands = revocations(case_dir, targets, download)
     etag = _etag(case_dir)
     asked = [t for t in targets if names or t[2]]                      # a name search for every business would spend the API's hourly allowance
