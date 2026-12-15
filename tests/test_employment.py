@@ -91,3 +91,20 @@ class Employment(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Exclude(unittest.TestCase):
+    def test_a_board_seat_listed_as_a_job_is_not_employment(self):
+        tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp)
+        con = store.connect(tmp / "case.db"); self.addCleanup(con.close)
+        a, b = store.person(con, "Gil Member")[0], store.person(con, "Hal Teacher")[0]
+        store.add_fact(con, a, "employment", "School Board Member, Example City Schools (Jan 2022 \u2013 present)", date="2022-01-01", loaded_from="t")
+        store.add_fact(con, b, "employment", "Teacher, Example City Schools (Jan 2022 \u2013 present)", date="2022-01-01", loaded_from="t")
+        rules = {"employers": [{"entity": "Example City Schools", "signals": [{"field": "employment", "matches": "Example City", "span": True,
+                                                                              "self_reported": True, "exclude": "Board Member"}]}]}
+        employment.apply(con, employment.validate(rules), TODAY)
+        k = lambda p: [r[0] for r in con.execute("SELECT kind FROM links WHERE a_entity_id=? AND note=?", (p, employment.AUTO))]
+        self.assertEqual((k(a), k(b)), ([], ["employed by"]))
+        with self.assertRaises(employment.RuleError):
+            employment.validate({"employers": [{"entity": "X", "signals": [{"field": "employment", "exclude": "("}]}]})
+

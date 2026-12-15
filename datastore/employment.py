@@ -8,12 +8,13 @@
             signals:                              # what counts as evidence that a person works for it
               - {field: pay_event}                                   # a pay record (its date)
               - {field: assignment, matches: 'Example City', date_from_text: '\\((\\d{4})\\)'}   # a state assignment; the year in the text
-              - {field: employment, matches: 'Example City', span: true, self_reported: true}     # a job a person listed for themselves (LinkedIn, a resume)
+              - {field: employment, matches: 'Example City', span: true, self_reported: true,      # a job a person listed for themselves (LinkedIn, a resume)
+                 exclude: 'Board Member|Trustee'}                    # ...but not a seat on the organization's board: that is not employment
         boards:
           - entity: Example School Board          # a board entity; members are the names on its recorded roll calls
             current_within_days: 400
 
-A signal with `span: true` reads the date from a value that ends "(Jul 2026 – present)" or "(Feb 2017 – Oct 2024)": the end month, or today for "present". A signal with
+A signal with `exclude` skips records whose text matches it (e.g. a board seat a person listed as a job). A signal with `span: true` reads the date from a value that ends "(Jul 2026 – present)" or "(Feb 2017 – Oct 2024)": the end month, or today for "present". A signal with
 `self_reported: true` is what a person said about themselves: the link is marked self_reported unless a signal that is not self-reported agrees (current or former).
 
 For each person with a signal this writes one link: `employed by` (latest evidence within the window) or `formerly employed by` (older), from the
@@ -55,13 +56,13 @@ def validate(d):
         for s in e.get("signals") or []:
             if not isinstance(s, dict) or not s.get("field"):
                 raise RuleError(f"{e['entity']}: each signal needs a field")
-            for k in ("matches", "date_from_text"):
+            for k in ("matches", "date_from_text", "exclude"):
                 if k in s:
                     try:
                         re.compile(str(s[k]))
                     except re.error as x:
                         raise RuleError(f"{e['entity']}: bad pattern in {k}: {x}")
-            sigs.append({**{k: s[k] for k in ("field", "matches", "date_from_text") if k in s}, **{k: bool(s[k]) for k in ("span", "self_reported") if k in s}})
+            sigs.append({**{k: s[k] for k in ("field", "matches", "date_from_text", "exclude") if k in s}, **{k: bool(s[k]) for k in ("span", "self_reported") if k in s}})
         if not sigs:
             raise RuleError(f"{e['entity']}: give at least one signal")
         out["employers"].append({"entity": str(e["entity"]).strip(), "aliases": [str(a).strip() for a in e.get("aliases") or [] if str(a).strip()],
@@ -146,6 +147,8 @@ def apply(con, rules, today=None):
             q, args = "SELECT f.entity_id, f.value, f.date FROM facts f JOIN entities p ON p.id=f.entity_id WHERE p.type='Person' AND f.field=?", [s["field"]]
             if "matches" in s:
                 q += " AND regexp(?, f.value)"; args.append(s["matches"])
+            if "exclude" in s:
+                q += " AND NOT regexp(?, f.value)"; args.append(s["exclude"])
             for pid, value, fdate in con.execute(q, args).fetchall():
                 d = (_span_end(value, today) if s.get("span") else None) or _date(value, fdate, s.get("date_from_text"))
                 if d and (pid not in last or d > last[pid]):

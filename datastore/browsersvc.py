@@ -247,8 +247,10 @@ def crawl(case, profile, url, name=None, behavior_timeout=None, timeout=None):
         raise ValueError(f"no saved login named {n}: sign in to the site first (Workflows > Browser capture)")
     s = settings(case); home = Path(s["home"])
     out = name or time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + re.sub(r"[^A-Za-z0-9]+", "-", re.sub(r"^https?://", "", url))[:40]
+    (home / "crawls").mkdir(parents=True, exist_ok=True)
+    (home / "crawls" / "prt-block-rules.yaml").write_text(block_rules_yaml())     # chat and realtime connections of the signed-in account are not loaded
     args = ["docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp", "-e", f"BT_BEHAVIOR_TIMEOUT={behavior_timeout or s['behavior_timeout']}", "-e", f"BT_TIMEOUT={timeout or s['timeout']}",
-            "-v", f"{home / 'profiles'}:/data/profiles", "-v", f"{home / 'crawls'}:/data", s["image"], "crawl", n, url, out]
+            "-v", f"{home / 'profiles'}:/data/profiles", "-v", f"{home / 'crawls'}:/data", s["image"], "crawl", n, url, out, "--config", "/data/prt-block-rules.yaml"]
     log(case, f"crawl {n}: {url}")
     code, text = run_cmd(args, int(timeout or s["timeout"]) + 300, stream=lambda l: log(case, "crawl: " + _short(l)))
     wacz = home / "crawls" / "collections" / out / f"{out}.wacz"
@@ -256,7 +258,63 @@ def crawl(case, profile, url, name=None, behavior_timeout=None, timeout=None):
         log(case, f"crawl {n}: FAILED (exit {code})")
         raise ValueError("the crawl did not produce a capture: " + (text.strip().splitlines() or ["no output"])[-1][:300])
     log(case, f"crawl {n}: wrote {wacz}")
+    rep = scrub_wacz(wacz, url)
+    log(case, f"crawl {n}: removed {rep['removed']} line(s) of the signed-in account's own panels from the page text" + (f"; STILL PRESENT: {', '.join(rep['leaks'])}" if rep["leaks"] else ""))
     return wacz
+
+def block_rules_yaml():
+    """A crawler config that blocks the signed-in account's chat and realtime connections (datastore/accountchrome.BLOCK_RULES)."""
+    from . import accountchrome
+    return "blockRules:\n" + "".join(f"  - url: '{r}'\n    type: block\n" for r in accountchrome.BLOCK_RULES)
+
+def scrub_wacz(path, url):
+    """Remove the signed-in account's own panels (notifications, friend requests, chats) from the page text a .wacz carries (pages/*.jsonl), and
+    keep the package's hashes right (datapackage.json, datapackage-digest.json). The raw records (archive/*.warc.gz) are not changed.
+    Returns {removed, leaks}: lines removed, and phrases that still point at the signed-in account (a person should check those)."""
+    import hashlib, shutil, tempfile
+    from . import accountchrome
+    platform = accountchrome.platform_of(url)
+    removed, leaks, new = 0, set(), {}
+    with zipfile.ZipFile(path) as z:
+        infos = z.infolist()
+        for i in infos:
+            if i.filename.endswith(".jsonl") and i.filename.startswith("pages/"):
+                lines = []
+                for line in z.read(i.filename).decode("utf-8", "replace").splitlines():
+                    try:
+                        d = json.loads(line)
+                    except ValueError:
+                        lines.append(line); continue
+                    if isinstance(d, dict) and d.get("text"):
+                        d["text"], n = accountchrome.scrub_text(d["text"], platform)
+                        removed += n; leaks.update(accountchrome.leaks(d["text"]))
+                        line = json.dumps(d, ensure_ascii=False)
+                    lines.append(line)
+                new[i.filename] = ("\n".join(lines) + "\n").encode("utf-8")
+        if not removed:
+            return {"removed": 0, "leaks": sorted(leaks)}
+        try:
+            dp = json.loads(z.read("datapackage.json"))
+        except (KeyError, ValueError):
+            dp = None
+        if isinstance(dp, dict):
+            for r in dp.get("resources", []):
+                if r.get("path") in new:
+                    r["bytes"] = len(new[r["path"]]); r["hash"] = "sha256:" + hashlib.sha256(new[r["path"]]).hexdigest()
+            dp["prtScrubbed"] = f"page text: {removed} line(s) of the signed-in account's own panels removed by public-records-toolkit; archive records unchanged"
+            new["datapackage.json"] = json.dumps(dp, indent=2).encode("utf-8")
+            if "datapackage-digest.json" in z.namelist():
+                dg = json.loads(z.read("datapackage-digest.json"))
+                dg["hash"] = "sha256:" + hashlib.sha256(new["datapackage.json"]).hexdigest()
+                dg.pop("signedData", None)                                   # a signature over the old package no longer applies
+                new["datapackage-digest.json"] = json.dumps(dg, indent=2).encode("utf-8")
+        fd, tmp = tempfile.mkstemp(suffix=".wacz", dir=str(Path(path).parent)); os.close(fd)
+        with zipfile.ZipFile(tmp, "w") as out:
+            for i in infos:
+                data = new.get(i.filename)
+                out.writestr(i, data if data is not None else z.read(i.filename))
+    shutil.move(tmp, path)
+    return {"removed": removed, "leaks": sorted(leaks)}
 
 def _short(line):
     """A crawler log line (JSON) as a short readable line."""

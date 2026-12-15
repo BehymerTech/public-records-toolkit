@@ -316,6 +316,13 @@ def ingest_wacz(case_dir, url, wacz, entity_id="", task_ref="", connectors_root=
     case = Path(case_dir)
     root = Path(connectors_root) if connectors_root else Path(__file__).resolve().parents[1] / "connectors"
     now = when or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    from . import accountchrome
+    import tempfile
+    tmpdir = tempfile.mkdtemp(prefix="prt-wacz-")
+    wacz = Path(shutil.copy2(wacz, Path(tmpdir) / Path(wacz).name))     # work on a copy: a .wacz handed in from elsewhere is never changed
+    browsersvc.scrub_wacz(wacz, url)                                    # idempotent: crawl() already did it; a .wacz from elsewhere gets it here
+    left = accountchrome.leaks(browsersvc.wacz_text(wacz))
+    warn = ("the page text may still hold the signed-in account's own activity (" + ", ".join(left) + "): check it before sharing; keep the .wacz internal") if left else ""
     con = store.connect(case / "datastore" / "case.db")
     try:
         last = last_capture(con, url)
@@ -329,13 +336,15 @@ def ingest_wacz(case_dir, url, wacz, entity_id="", task_ref="", connectors_root=
             raise ValueError(f"filing the capture failed: {(res or {}).get('message', 'the dropbox is busy; the file waits in the inbox')}")
         ev = res.get("ev_id") or ""
         con.execute("INSERT INTO web_captures(id,url,final_url,entity_id,ev_id,status,warning,note,text_sha,captured) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                    (store.new_id(), url, url, entity_id, ev, "duplicate" if res["status"] == "duplicate" else "filed", "", how + ("; first capture" if not last else f"; since {last['date']}"), "", now))
+                    (store.new_id(), url, url, entity_id, ev, "duplicate" if res["status"] == "duplicate" else "filed", warn, how + ("; first capture" if not last else f"; since {last['date']}"), "", now))
         if entity_id and ev:
             store.add_fact(con, entity_id, "captured_page", url, note=f"captured {now[:10]} signed in ({ev})" + (f", since {last['date']}" if last else ""), date=now[:10], evidence=ev, tier="T3", record_ref=ev, loaded_from="web-capture")
         if task_ref and ev:
             con.execute("UPDATE actions SET source_evidence=?, ai_state='queued', next_step=?, updated=? WHERE ref=? AND status!='complete'",
                         (ev, f"The page was captured ({ev}). Read its text for followers, following, friends, people tagged in posts and family relationships stated in posts, and propose links to records the case holds.", store.today(), task_ref))
         con.commit()
-        return {"ev_id": ev, "since": last["date"] if last else "", "summary": f"captured {url} as {ev} ({how})" + (f"; changes since {last['date']} are in the new capture" if last else "")}
+        return {"ev_id": ev, "since": last["date"] if last else "", "warning": warn,
+                "summary": f"captured {url} as {ev} ({how})" + (f"; changes since {last['date']} are in the new capture" if last else "") + (f". WARNING: {warn}" if warn else "")}
     finally:
         con.close()
+        shutil.rmtree(tmpdir, ignore_errors=True)

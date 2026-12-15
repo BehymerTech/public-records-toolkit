@@ -17,10 +17,10 @@ class Fake:
         if args[:2] == ["docker", "stop"]: self.running = False; return 0, ""
         if args[:2] == ["docker", "logs"]: return 0, ""
         if args[:2] == ["docker", "run"]:                                        # a crawl: ... -v HOME/profiles:/data/profiles -v HOME/crawls:/data image crawl name url out
-            home = Path(args[args.index("-v") + 1].split(":")[0]).parent; out = args[-1]
+            home = Path(args[args.index("-v") + 1].split(":")[0]).parent; c = args.index("crawl"); url, out = args[c + 2], args[c + 3]
             d = home / "crawls" / "collections" / out; d.mkdir(parents=True, exist_ok=True)
             with zipfile.ZipFile(d / f"{out}.wacz", "w") as z:
-                z.writestr("datapackage.json", "{}"); z.writestr("pages/pages.jsonl", json.dumps({"format": "json-pages-1.0"}) + "\n" + json.dumps({"url": args[-2], "title": "t", "text": self.text}) + "\n")
+                z.writestr("datapackage.json", "{}"); z.writestr("pages/pages.jsonl", json.dumps({"format": "json-pages-1.0"}) + "\n" + json.dumps({"url": url, "title": "t", "text": self.text}) + "\n")
             if stream: stream(json.dumps({"logLevel": "info", "context": "general", "message": "Crawling done"}))
             return 0, ""
         return 1, "unexpected " + a
@@ -74,3 +74,57 @@ class Browser(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AccountChrome(unittest.TestCase):
+    """The signed-in account's own panels (notifications, friend requests) never reach the filed capture's text."""
+    PAGE = "\n".join(["Number of unread notifications", "1", "Notifications", "All", "Unread", "New", "See all", "Unread", "Pat Friend",
+                      "reacted to your comment: \"Making sense\".", "2m", "\u00b7", "1 Reaction", "Unread", "Sam Pal", ",", "Lee Kin", "and", "2 other people",
+                      "reacted to your post: \"Call me...\"", "38m", "Ann Other", "also replied to", "Bo Third", "'s comment on", "Cy Fourth", "'s post.", "2h",
+                      "New friend requests", "Unread", "Dee Requester", "sent you a friend request.", "7h", "2 mutual friends", "Confirm", "Delete",
+                      "Target Person", "6.1K", "followers", "\u2022", "754", "following", "Message", "Add friend", "Digital creator", "Works at Example Co"])
+
+    def test_the_panels_go_and_the_page_stays(self):
+        from datastore import accountchrome
+        text, n = accountchrome.scrub_text(self.PAGE, "facebook")
+        for name in ("Pat Friend", "Sam Pal", "Lee Kin", "Ann Other", "Bo Third", "Cy Fourth", "Dee Requester"):
+            self.assertNotIn(name, text)
+        self.assertTrue(text.startswith("Target Person\n6.1K\nfollowers"))
+        self.assertIn("Works at Example Co", text)
+        self.assertEqual(accountchrome.leaks(text), [])
+        self.assertEqual(accountchrome.scrub_text(self.PAGE, "")[1], 0)          # other sites: unchanged
+        self.assertEqual(accountchrome.leaks(self.PAGE)[:1], ["mutual friends"])
+
+    def test_a_crawl_blocks_chat_scrubs_the_wacz_and_keeps_its_hashes_right(self):
+        import hashlib
+        case = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, case)
+        browsersvc.set_settings(case, home=str(case / "bt"))
+        (case / "bt" / "profiles").mkdir(parents=True); (case / "bt" / "profiles" / "facebook.tar.gz").write_bytes(b"x")
+        real, real_which = browsersvc.run_cmd, browsersvc.shutil.which
+        self.addCleanup(setattr, browsersvc, "run_cmd", real); self.addCleanup(setattr, browsersvc.shutil, "which", real_which)
+        browsersvc.shutil.which = lambda n: "/usr/bin/docker"
+        f = Fake(self.PAGE); browsersvc.run_cmd = f
+        wacz = browsersvc.crawl(case, "facebook", "https://www.facebook.com/target")
+        run = next(a for a in f.calls if a[:2] == ["docker", "run"])
+        self.assertEqual(run[-2:], ["--config", "/data/prt-block-rules.yaml"])
+        self.assertIn("edge-chat", (case / "bt" / "crawls" / "prt-block-rules.yaml").read_text())
+        text = browsersvc.wacz_text(wacz)
+        self.assertNotIn("Pat Friend", text); self.assertIn("Target Person", text)
+        with zipfile.ZipFile(wacz) as z:
+            dp = json.loads(z.read("datapackage.json"))
+            self.assertIn("prtScrubbed", dp)
+        # a .wacz handed to ingest from elsewhere is scrubbed on a copy; the original file is untouched
+        src = case / "outside.wacz"
+        with zipfile.ZipFile(src, "w") as z:
+            z.writestr("datapackage.json", json.dumps({"resources": [{"path": "pages/pages.jsonl", "bytes": 1, "hash": "sha256:x"}]}))
+            z.writestr("datapackage-digest.json", json.dumps({"path": "datapackage.json", "hash": "sha256:y", "signedData": {}}))
+            z.writestr("pages/pages.jsonl", json.dumps({"format": "json-pages-1.0"}) + "\n" + json.dumps({"url": "https://www.facebook.com/t", "text": self.PAGE}) + "\n")
+        before = hashlib.sha256(src.read_bytes()).hexdigest()
+        rep = browsersvc.scrub_wacz(shutil.copy2(src, case / "copy.wacz"), "https://www.facebook.com/t")
+        self.assertGreater(rep["removed"], 20); self.assertEqual(rep["leaks"], [])
+        self.assertEqual(hashlib.sha256(src.read_bytes()).hexdigest(), before)
+        with zipfile.ZipFile(case / "copy.wacz") as z:
+            pages = z.read("pages/pages.jsonl"); dp = json.loads(z.read("datapackage.json")); dg = json.loads(z.read("datapackage-digest.json"))
+            self.assertEqual(dp["resources"][0]["hash"], "sha256:" + hashlib.sha256(pages).hexdigest())
+            self.assertEqual(dg["hash"], "sha256:" + hashlib.sha256(z.read("datapackage.json")).hexdigest()); self.assertNotIn("signedData", dg)
+

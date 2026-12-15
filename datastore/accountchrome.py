@@ -1,0 +1,88 @@
+"""Keep the capturing account's own details out of a signed-in capture.
+
+A page captured with a saved login also shows what belongs to the account that is signed in: its notifications (with the names of its
+friends and what they reacted to), its friend requests, its chats. None of that is about the page being captured, and it is personal to the
+investigator. Three layers, used by datastore/browsersvc.py:
+
+1. BLOCK_RULES: the crawler does not load the chat and realtime connections (Facebook, Instagram), so presence and messages never reach the archive.
+2. scrub_text(text, platform): removes the account's notification, friend-request and chat panels from a page's text. Used on the archive's
+   page list (pages/pages.jsonl) before the capture is filed, so the evidence text, search and the AI pass never see them.
+3. leaks(text): phrases that still point at the signed-in account ("reacted to your post", "sent you a friend request"); the capture is filed
+   with a warning naming them, so a person can check before anything is shared.
+
+Limits: the archive's raw records (the WARC inside the .wacz) still hold what the site sent, because changing them would break the archive.
+Facebook sends the account's notifications in the same requests as the page (checked 2026-12-15: a capture whose page text held no panel still
+had them in its raw records), so no block rule can keep them out. Keep the .wacz internal. The only full protection is a separate
+investigation account with no personal contacts. Standard library only.
+"""
+import re
+
+# Browsertrix Crawler block rules (YAML list items): requests to these addresses are not made at all.
+BLOCK_RULES = [
+    r"edge-chat\.facebook\.com",
+    r"gateway\.facebook\.com",
+    r"\.messenger\.com",
+    r"facebook\.com/ajax/bz",
+    r"instagram\.com/direct",
+    r"instagram\.com/api/v1/direct_v2",
+    r"edge-chat\.instagram\.com",
+]
+
+# A panel starts at one of these lines and runs while its lines look like the panel (with a short gap allowed for names).
+_START = {
+    "facebook": [r"Number of unread notifications", r"Notifications", r"New friend requests", r"Chats", r"Messenger"],
+    "instagram": [r"Notifications", r"Messages", r"Suggested for you"],
+}
+_ITEM = re.compile("|".join([
+    r"reacted to your", r"recently reacted to", r"likes? your (comment|post|photo|reel|story)", r"loved your", r"commented on", r"replied to",
+    r"also commented", r"mentioned you", r"tagged you", r"sent you a friend request", r"friend requests?", r"mutual friends?", r"^Confirm$", r"^Delete$",
+    r"^Unread$", r"^Read$", r"^New$", r"^Today$", r"^Earlier$", r"^Yesterday$", r"^All$", r"^See all$", r"^Mark (all )?as read$", r"^\d+ Reactions?$",
+    r"^\d+\s?[smhdwy]$", r"^\d+ (min|mins|hr|hrs|minutes?|hours?|days?|weeks?)( ago)?$", r"^·$", r"^,$", r"^and$", r"other people$", r"^\d+$",
+    r"Active now", r"^You:", r"started following you", r"liked your", r"requested to follow you", r"Suggested for you",
+    r"Number of unread notifications", r"^Notifications$", r"^New friend requests$", r"^Chats$", r"^Messages$", r"shared your", r"is live",
+    r"posted in", r"birthday", r"memories", r"invited you", r"^'s (comment|post|photo|video|reel|story)", r"^\d+ others?$", r"^others?$",
+]), re.I)
+_GAP = 5                 # name lines allowed between two panel lines (an entry can name three people and the post it was on)
+# The page's own header ("1.9K followers • 331 following", "Verified account") ends any panel: nothing after it is the account's.
+_HEADER = re.compile(r"\d[\d.,]*\s?[KM]?\s+(followers|following|friends|likes|members)\b|^\s*(followers|following|friends)\b|^Verified account$|^Add friend$|^Edit profile$", re.I)
+
+# Phrases that, left in a capture's text, mean the signed-in account's own activity is still there.
+_LEAK = re.compile(r"reacted to your|likes? your (comment|post)|commented on your|sent you a friend request|mutual friends?|tagged you|mentioned you|"
+                   r"started following you|requested to follow you|Number of unread notifications|Active now", re.I)
+
+def platform_of(url):
+    u = (url or "").lower()
+    return "facebook" if "facebook.com" in u else "instagram" if "instagram.com" in u else ""
+
+def scrub_text(text, platform):
+    """(text without the signed-in account's panels, number of lines removed). Unknown platforms are returned unchanged."""
+    starts = [re.compile(rf"^\s*{s}\s*$", re.I) for s in _START.get(platform, [])]
+    if not starts or not text:
+        return text or "", 0
+    lines = text.split("\n")
+    keep = [True] * len(lines)
+    i = 0
+    while i < len(lines):
+        if any(s.match(lines[i]) for s in starts):
+            last, gap, j = i, 0, i + 1
+            while j < len(lines) and gap <= _GAP and not _HEADER.search(lines[j]):
+                if _ITEM.search(lines[j].strip()):
+                    last, gap = j, 0
+                else:
+                    gap += 1
+                j += 1
+            # a quoted snippet ("Call me CVS because...") right after a panel line belongs to it
+            while last + 1 < len(lines) and re.match(r'^\s*["“].*["”]\.?\s*$', lines[last + 1]):
+                last += 1
+            if last > i or _ITEM.search(lines[i]):
+                for k in range(i, last + 1):
+                    keep[k] = False
+            i = last + 1
+        else:
+            i += 1
+    out = [l for l, k in zip(lines, keep) if k]
+    return "\n".join(out), keep.count(False)
+
+def leaks(text):
+    """The distinct phrases in `text` that still point at the signed-in account (empty when none)."""
+    return sorted({m.group(0).lower() for m in _LEAK.finditer(text or "")})
