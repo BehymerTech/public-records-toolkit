@@ -3,9 +3,11 @@ Shown at the bottom of the Sources & methods help page so the page never goes ou
 import json
 from pathlib import Path
 from . import _db
+from datastore import diskcount
 
 def register(routes, ctx):
     def stats(ctx, m, body, q=None):
+        diskcount.start(ctx.case_dir)                   # first view starts the background recount (every 30 minutes)
         con = _db.ro(ctx)
         if con is None:
             return 200, {"datastore": False}
@@ -26,7 +28,7 @@ def register(routes, ctx):
                         pass
             return 200, {"datastore": True, "evidence": one("SELECT COUNT(*) FROM evidence"), "files": one("SELECT COUNT(*) FROM evidence_files"),
                          "bytes": one("SELECT COALESCE(SUM(size_bytes),0) FROM evidence_files"), "entities": one("SELECT COUNT(*) FROM entities"), "facts": one("SELECT COUNT(*) FROM facts"),
-                         "evidence_types": ev_types, "tiers": tiers, "fact_sources": sources, "tables": tables, "recent_runs": runs[::-1]}
+                         "disk": diskcount.last(ctx.case_dir), "evidence_types": ev_types, "tiers": tiers, "fact_sources": sources, "tables": tables, "recent_runs": runs[::-1]}
         finally:
             con.close()
 
