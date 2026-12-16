@@ -3,9 +3,12 @@ import { leave } from "/effects.js";
 import { icon } from "/icons.js";
 import { h, qs, evLinks, sortHead, commentsPanel, md } from "/app.js";
 
-const STATUSES = ["new", "pending", "on_hold", "complete"];
-const DEFAULT_STATUS = "new,pending,on_hold";                                                   // everything but complete
-const SLABEL = (s) => (s === "on_hold" ? "on hold" : s);
+const STATUSES = ["new", "pending", "with_agency", "on_hold", "complete"];
+const DEFAULT_STATUS = "new,pending,with_agency,on_hold";                                       // everything but complete
+const SLABEL = (s) => ({ on_hold: "on hold", with_agency: "with agency" })[s] || s;
+// On hold asks why; With agency asks which agency. Both answers go in the task's history.
+const WHY = { on_hold: "Why is it on hold? (optional; goes in the history)", with_agency: "Which agency has it? (optional; goes in the history, e.g. Ohio Attorney General)" };
+const askWhy = (s) => (WHY[s] ? (prompt(WHY[s]) || "") : "");
 const ASSIGNEES = { "": "Anyone (assigned or not)", me: "Me", "me,none": "Me or unassigned", none: "Unassigned" };
 const URGENCIES = { "": "Any", critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 const OWNERS = { "": "Anyone", you: "Investigator (you)", ai: "AI pass", agency: "Agency", hold: "On hold", done: "Done" };
@@ -68,7 +71,7 @@ export async function render(root, api, arg = "") {
   delBtn.addEventListener("click", async () => { if (saved.value) { await api.del("/api/triage/filters/" + saved.value); await loadSaved(); } });
   // Bulk actions on the ticked rows.
   const bulkMsg = h("span", { class: "small", role: "status" });
-  const bulkSel = h("select", { id: "bulk-op", "aria-label": "Do this to the ticked rows" }, [["", "With the ticked rows…"], ["hand-off-ai", "Send to the AI pass"], ["take-back", "Take back (human task)"], ["assign:me", "Assign to me"], ["assign:", "Unassign"], ["approve-changes", "Approve the AI pass's verified changes"], ["dismiss-changes", "Dismiss the AI pass's proposed changes"], ["accept-all", "Accept all: approve verified changes and accept the AI result"], ["accept", "Accept AI results"], ["reject", "Reject AI results"], ["status:pending", "Mark pending"], ["status:on_hold", "Put on hold"], ["status:complete", "Mark complete"], ["priority:critical", "Priority: critical"], ["priority:high", "Priority: high"], ["priority:low", "Priority: low"], ["priority:", "Priority: automatic"]].map(([v, t]) => h("option", { value: v }, t)));
+  const bulkSel = h("select", { id: "bulk-op", "aria-label": "Do this to the ticked rows" }, [["", "With the ticked rows…"], ["hand-off-ai", "Send to the AI pass"], ["take-back", "Take back (human task)"], ["assign:me", "Assign to me"], ["assign:", "Unassign"], ["approve-changes", "Approve the AI pass's verified changes"], ["dismiss-changes", "Dismiss the AI pass's proposed changes"], ["accept-all", "Accept all: approve verified changes and accept the AI result"], ["accept", "Accept AI results"], ["reject", "Reject AI results"], ["status:pending", "Mark pending"], ["status:with_agency", "Mark with agency"], ["status:on_hold", "Put on hold"], ["status:complete", "Mark complete"], ["priority:critical", "Priority: critical"], ["priority:high", "Priority: high"], ["priority:low", "Priority: low"], ["priority:", "Priority: automatic"]].map(([v, t]) => h("option", { value: v }, t)));
   const bulkGo = h("button", { type: "button", class: "primary" }, "Apply");
   bulkGo.addEventListener("click", async () => {
     if (!bulkSel.value || !picked.size) { bulkMsg.textContent = "Tick some rows and choose what to do."; return; }
@@ -121,7 +124,7 @@ export async function render(root, api, arg = "") {
     const note = h("div", { class: "guess" }, a.status_basis === "manual" ? "confirmed" : "guessed from wording; not yet confirmed");
     sel.addEventListener("change", async () => {
       try {
-        const why = sel.value === "on_hold" ? (prompt("Why is it on hold? (optional; goes in the history)") || "") : "";
+        const why = askWhy(sel.value);
         const was = a.status;
         await api.put(`/api/actions/${a.id}/status`, { status: sel.value, why });
         note.textContent = "confirmed";
@@ -223,7 +226,7 @@ export async function render(root, api, arg = "") {
     const flip = h("button", { class: "link", type: "button", title: "Choose who works this first" }, a.ai_class === "ai" ? "make it a human task" : "send it to the AI pass");
     flip.addEventListener("click", async () => {
       const toAi = a.ai_class !== "ai";
-      try { await api.put(`/api/actions/${a.id}/ai-class`, { class: toAi ? "ai" : "human" }); toAi && !["complete", "on_hold"].includes(a.status) ? dropRow(box.closest("tr"), a, a.status, true) : load(); } catch (e) { box.textContent = "could not save: " + e.message; }
+      try { await api.put(`/api/actions/${a.id}/ai-class`, { class: toAi ? "ai" : "human" }); toAi && !["complete", "on_hold", "with_agency"].includes(a.status) ? dropRow(box.closest("tr"), a, a.status, true) : load(); } catch (e) { box.textContent = "could not save: " + e.message; }
     });
     box.append(h("span", { class: "badge " + (a.review_state === "needed" ? "new" : "") }, "AI pass"), " " + state + " · ", flip);
     const nWait = (a.changes || []).filter((c) => c.status === "proposed" && c.evidence && c.quote && /^stated|^automatic|^findings are/.test(c.reason)).length;
@@ -369,7 +372,7 @@ async function detail(root, api, id) {
   const assignBtn = () => { const b = h("button", { class: "link", type: "button" }, a.assignee ? "unassign" : "assign to me"); b.addEventListener("click", async () => { try { await api.put(`/api/actions/${id}/assign`, { assignee: a.assignee ? "" : "me" }); root.replaceChildren(); await detail(root, api, id); } catch (e) { say(e.message, false); } }); return b; };
   const prioSel = () => { const s = h("select", { "aria-label": "Set urgency" }, [["", "automatic"], ["critical", "critical"], ["high", "high"], ["medium", "medium"], ["low", "low"]].map(([v, t]) => h("option", { value: v, selected: v === (a.priority || "") }, t))); s.addEventListener("change", async () => { try { await api.put(`/api/actions/${id}/priority`, { priority: s.value }); root.replaceChildren(); await detail(root, api, id); } catch (e) { say(e.message, false); } }); return s; };
   const sel = h("select", { id: "d-status" }, STATUSES.map((s) => h("option", { value: s, selected: s === a.status }, SLABEL(s))));
-  sel.addEventListener("change", async () => { try { const why = sel.value === "on_hold" ? (prompt("Why is it on hold? (optional; goes in the history)") || "") : ""; await api.put(`/api/actions/${id}/status`, { status: sel.value, why }); say("Status confirmed."); } catch (e) { say(e.message, false); } });
+  sel.addEventListener("change", async () => { try { const why = askWhy(sel.value); await api.put(`/api/actions/${id}/status`, { status: sel.value, why }); say("Status confirmed."); } catch (e) { say(e.message, false); } });
 
   const review = a.review_state === "needed" || a.ai_result || (d.changes_waiting || 0) > 0
     ? h("p", { class: "notice" }, a.review_state === "needed" ? "An AI result is waiting for your review. " : "", h("a", { href: "#triage/ref:" + encodeURIComponent(a.ref) }, "Open the AI result and proposed changes in the Triage list"))

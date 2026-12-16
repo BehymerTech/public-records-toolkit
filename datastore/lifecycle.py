@@ -56,7 +56,9 @@ def assess(action, last_event_kind, last_activity, today=None):
     if st == "complete":
         return "closed", []
     if st == "on_hold":
-        return "on hold", []                       # paused on purpose: nothing is flagged as overdue or stale until it is taken off hold
+        return "on hold", []
+    if st == "with_agency":
+        return "with agency", []                   # handed to an agency on purpose: waiting on them, nothing is flagged until it comes back                       # paused on purpose: nothing is flagged as overdue or stale until it is taken off hold
     reasons = []
     kind = action["kind"]
     if kind == "draft" or (st == "new" and kind in ("records_request", "outreach")):

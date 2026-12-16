@@ -76,13 +76,13 @@ def _allow_rumored(con):
         con.execute("PRAGMA foreign_keys=ON")
 
 def _allow_on_hold(con):
-    """Databases made before the On hold status have a CHECK that refuses it: rebuild the actions table the same way (new table, copy, drop, rename)."""
+    """Databases made before the On hold or With agency status have a CHECK that refuses them: rebuild the actions table (new table, copy, drop, rename)."""
     row = con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='actions'").fetchone()
-    if not row or "on_hold" in row[0] or "'complete'" not in row[0]:
+    if not row or "with_agency" in row[0] or "'complete'" not in row[0]:
         return
     new_sql, n = re.subn(r"CREATE TABLE (IF NOT EXISTS )?[\"`\[]?actions[\"`\]]?", "CREATE TABLE actions_new", row[0], count=1)
-    new_sql = new_sql.replace("'complete')", "'complete','on_hold')", 1)
-    if n != 1 or "on_hold" not in new_sql:
+    new_sql = new_sql.replace("'complete','on_hold')", "'complete','on_hold','with_agency')", 1) if "'on_hold'" in new_sql else new_sql.replace("'complete')", "'complete','on_hold','with_agency')", 1)
+    if n != 1 or "with_agency" not in new_sql:
         raise RuntimeError("cannot upgrade the actions table: unexpected definition")
     cols = [r[1] for r in con.execute("PRAGMA table_info(actions)")]
     idx = [r[0] for r in con.execute("SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='actions' AND sql IS NOT NULL")]

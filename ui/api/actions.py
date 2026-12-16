@@ -5,7 +5,7 @@ from datastore import actions as actions_mod, aiqueue, enrich, lifecycle, store,
 from . import _db
 from .. import who
 
-STATUSES = ("new", "pending", "complete", "on_hold")
+STATUSES = ("new", "pending", "complete", "on_hold", "with_agency")
 KINDS = ("records_request", "outreach", "draft", "follow_up")
 EDITABLE = {"due_date": "date", "due_basis": "basis", "jurisdiction": "text", "next_step": "text", "last_contact": "date",
             "closed_date": "date", "portal_ref": "text", "thread_ref": "text", "title": "text", "status_text": "text"}
@@ -63,7 +63,7 @@ def register(routes, ctx):
                 args += [_db.like(q["q"])] * 5
             sql = f"""SELECT {COLS} {FROM}
                       {'WHERE ' + ' AND '.join(where) if where else ''}
-                      {_db.order_by(q, SORTS, "CASE a.status WHEN 'new' THEN 0 WHEN 'pending' THEN 1 WHEN 'on_hold' THEN 2 ELSE 3 END, COALESCE(a.sent_date,'') DESC, a.ref", "a.ref")}
+                      {_db.order_by(q, SORTS, "CASE a.status WHEN 'new' THEN 0 WHEN 'pending' THEN 1 WHEN 'with_agency' THEN 2 WHEN 'on_hold' THEN 3 ELSE 4 END, COALESCE(a.sent_date,'') DESC, a.ref", "a.ref")}
                       LIMIT 500"""
             rows = _decorate(con, [dict(r) for r in con.execute(sql, args)])
             if q.get("attention") == "1":
@@ -177,7 +177,7 @@ def register(routes, ctx):
     def set_status(ctx, m, body, q=None):
         status = (body or {}).get("status")
         if status not in STATUSES:
-            return 400, {"error": "status must be new, pending, complete or on_hold"}
+            return 400, {"error": "status must be new, pending, complete, on_hold or with_agency"}
         if not _db.path(ctx).exists():
             return 404, {"error": "no datastore"}
         con = _db.rw(ctx)
@@ -211,7 +211,7 @@ def register(routes, ctx):
             row = con.execute("SELECT status, ai_state FROM actions WHERE id=?", (m.group(1),)).fetchone()
             if row is None:
                 return 404, {"error": "no such action"}
-            if to == "ai" and row[0] in ("complete", "on_hold"):
+            if to == "ai" and row[0] in ("complete", "on_hold", "with_agency"):
                 return 400, {"error": "a task that is complete or on hold is not sent to the AI pass; reopen it first"}
             if to == "ai" and row[1] in ("queued", "working"):
                 return 400, {"error": "the AI pass already has this task"}
@@ -258,7 +258,7 @@ def register(routes, ctx):
         if op not in ("hand-off-ai", "take-back", "assign", "status", "priority", "accept", "reject", "approve-changes", "dismiss-changes", "accept-all"):
             return 400, {"error": "unknown operation"}
         if op == "status" and val not in STATUSES:
-            return 400, {"error": "status must be new, pending, complete or on_hold"}
+            return 400, {"error": "status must be new, pending, complete, on_hold or with_agency"}
         me = who.name()
         if op == "assign" and val == "me":
             val = me
@@ -271,7 +271,7 @@ def register(routes, ctx):
                     continue
                 ok = False
                 if op == "hand-off-ai":
-                    ok = row[1] not in ("complete", "on_hold") and row[2] not in ("queued", "working") and aiqueue.hand_off(con, i, "ai", me)
+                    ok = row[1] not in ("complete", "on_hold", "with_agency") and row[2] not in ("queued", "working") and aiqueue.hand_off(con, i, "ai", me)
                 elif op == "take-back":
                     ok = aiqueue.hand_off(con, i, "you", me)
                 elif op == "assign":

@@ -60,7 +60,7 @@ def send(con, entity_id, note="", actor=""):
         if t["ai_state"] in ("queued", "working"):
             state = "already"
         else:
-            if t["status"] in ("complete", "on_hold"):
+            if t["status"] in ("complete", "on_hold", "with_agency"):
                 con.execute("UPDATE actions SET status='new', updated=? WHERE id=?", (store.today(), aid))
                 triage.log(con, aid, f"Reopened (was {t['status']}) for a new narrative", actor)
             con.execute("UPDATE actions SET next_step=? WHERE id=?", (NEXT, aid))

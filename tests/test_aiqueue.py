@@ -184,6 +184,36 @@ class Sweep(unittest.TestCase):
         self.assertEqual(ai_sweep.parse_results('x {"results":[{"id":"a","result_md":" "}]} y', {"a"}), {})
         self.assertEqual(ai_sweep.parse_results("no json", {"a"}), {})
 
+class WithAgency(unittest.TestCase):
+    def test_with_agency_parks_the_task_with_the_agency(self):
+        from datastore import aiqueue as q, triage, lifecycle
+        con = store.connect(":memory:")
+        a = q.add_task(con, "Charity complaint")
+        self.assertTrue(triage.set_status(con, a, "with_agency", "joe", "Ohio Attorney General"))
+        self.assertEqual(con.execute("SELECT status, ai_state FROM actions WHERE id=?", (a,)).fetchone(), ("with_agency", ""))   # out of the AI queue
+        self.assertEqual(q.claim(con, 5), []); self.assertFalse(q.hand_off(con, a, "ai"))
+        self.assertEqual(q.owner({"status": "with_agency"})[0], "agency")
+        self.assertEqual(lifecycle.assess({"status": "with_agency", "kind": "records_request", "due_date": "2020-01-01", "sent_date": "2020-01-01"}, None, None), ("with agency", []))
+        self.assertEqual(triage.urgency({"status": "with_agency", "due_date": "2020-01-01"}, "2026-12-11"), ("low", "with an agency"))
+        self.assertIn(("With an agency: Ohio Attorney General", "joe"), con.execute("SELECT summary, actor FROM action_events WHERE action_id=?", (a,)).fetchall())
+
+    def test_older_database_is_upgraded(self):
+        import sqlite3, tempfile, os
+        with tempfile.TemporaryDirectory() as d:
+            db = os.path.join(d, "case.db")
+            con = store.connect(db)
+            sql = con.execute("SELECT sql FROM sqlite_master WHERE name='actions'").fetchone()[0]
+            con.close()
+            raw = sqlite3.connect(db); raw.execute("PRAGMA foreign_keys=OFF")
+            raw.execute("ALTER TABLE actions RENAME TO actions_old")
+            raw.execute(sql.replace(",'with_agency'", ""))                                   # the table as databases made before this status had it
+            raw.execute("INSERT INTO actions(id,ref,kind,title,status) VALUES ('x','1','outreach','t','on_hold')")
+            raw.execute("DROP TABLE actions_old"); raw.commit(); raw.close()
+            con = store.connect(db)
+            con.execute("UPDATE actions SET status='with_agency' WHERE id='x'")
+            self.assertEqual(con.execute("SELECT status FROM actions WHERE id='x'").fetchone()[0], "with_agency")
+            con.close()
+
 class OnHold(unittest.TestCase):
     def test_on_hold_pauses_the_task(self):
         from datastore import aiqueue as q, triage, lifecycle
