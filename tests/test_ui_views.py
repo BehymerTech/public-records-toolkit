@@ -288,6 +288,22 @@ class Lifecycle(Base):
         self.assertEqual(self.by_id(a["id"])["status"], "with_agency")
         self.assertEqual(self.call("PUT", f"/api/actions/{a['id']}/status", {"status": a["status"]})[0], 200)
 
+    def test_sub_tasks(self):
+        rows = [x for x in self.get("/api/actions?status=")[1]["rows"] if x["ref"] != "1"]          # leave task 1 to the lifecycle test
+        p, c1, c2 = rows[0], rows[1], rows[2]
+        self.assertEqual(self.call("PUT", f"/api/actions/{c1['id']}/parent", {"parent": p["id"]})[0], 200)
+        self.assertEqual(self.call("POST", f"/api/actions/{p['id']}/children", {"child": c2["id"]})[0], 200)
+        det = self.get(f"/api/actions/{p['id']}")[1]
+        self.assertEqual({k["id"] for k in det["children"]}, {c1["id"], c2["id"]})
+        self.assertEqual(det["action"]["child_count"], 2)
+        self.assertEqual(self.by_id(c1["id"])["parent_ref"], p["ref"])
+        self.assertEqual({r["id"] for r in self.get(f"/api/actions?status=&parent={p['id']}")[1]["rows"]}, {c1["id"], c2["id"]})
+        self.assertEqual(self.call("PUT", f"/api/actions/{p['id']}/parent", {"parent": c1["id"]})[0], 400)      # a loop is refused
+        self.assertTrue(any(r["id"] == p["id"] for r in self.get("/api/actions/suggest?q=" + p["ref"])[1]["rows"]))
+        s, r = self.call("POST", "/api/actions/bulk", {"ids": [c1["id"], c2["id"]], "op": "parent", "value": ""})
+        self.assertEqual((s, r["done"]), (200, 2))
+        self.assertEqual(self.get(f"/api/actions/{p['id']}")[1]["children"], [])
+
     def test_pending_request_goes_stale_and_events_move_it(self):
         import datetime
         old = (datetime.date.today() - datetime.timedelta(days=30)).isoformat()

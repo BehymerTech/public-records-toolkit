@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS actions (
   review_state      TEXT NOT NULL DEFAULT '',               -- '' | needed | accepted | rejected: a person checks every AI result
   assignee          TEXT NOT NULL DEFAULT '',               -- username of the investigator who owns the task ('' = unassigned)
   priority          TEXT NOT NULL DEFAULT '',               -- '' (worked out from dates and flags) | critical | high | medium | low: a person's override
+  parent_id         TEXT REFERENCES actions(id) ON DELETE SET NULL,  -- the task this one is tracked under (a sub-task); NULL = top level
   UNIQUE (loaded_from, ref)
 );
 CREATE INDEX IF NOT EXISTS idx_actions_status ON actions(status);

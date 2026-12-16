@@ -15,8 +15,9 @@ SORTS = {"ref": "(CASE WHEN a.ref GLOB '[0-9]*' THEN '0' ELSE substr(a.ref,1,1) 
 
 COLS = """a.id,a.ref,a.kind,a.title,e.name AS to_name,s.name AS subject_name,a.sent_date,a.status,a.status_text,
           a.status_basis,a.thread_ref,a.source_evidence,a.updated,a.loaded_from,a.due_date,a.due_basis,a.jurisdiction,a.next_step,
-          a.last_contact,a.closed_date,a.portal_ref,a.ai_class,a.ai_class_basis,a.ai_state,a.ai_result,a.ai_at,a.review_state,a.assignee,a.priority"""
-FROM = "FROM actions a LEFT JOIN entities e ON e.id=a.to_entity_id LEFT JOIN entities s ON s.id=a.subject_entity_id"
+          a.last_contact,a.closed_date,a.portal_ref,a.ai_class,a.ai_class_basis,a.ai_state,a.ai_result,a.ai_at,a.review_state,a.assignee,a.priority,
+          a.parent_id,p.ref AS parent_ref,p.title AS parent_title,(SELECT COUNT(*) FROM actions c WHERE c.parent_id=a.id) AS child_count"""
+FROM = "FROM actions a LEFT JOIN entities e ON e.id=a.to_entity_id LEFT JOIN entities s ON s.id=a.subject_entity_id LEFT JOIN actions p ON p.id=a.parent_id"
 
 def _today():
     return datetime.date.today()
@@ -58,6 +59,10 @@ def register(routes, ctx):
             ai = {"review": "a.review_state='needed'", "queued": "a.ai_state IN ('queued','working')", "ai": "a.ai_class='ai'", "human": "a.ai_class!='ai'", "reviewed": "a.review_state IN ('accepted','rejected')"}.get(q.get("ai"))
             if ai:
                 where.append(ai)
+            if q.get("parent") == "none":
+                where.append("a.parent_id IS NULL")
+            elif q.get("parent"):
+                where.append("a.parent_id=?"); args.append(q["parent"])
             if q.get("q"):
                 where.append("(a.title LIKE ? ESCAPE '\\' OR a.ref LIKE ? ESCAPE '\\' OR a.status_text LIKE ? ESCAPE '\\' OR e.name LIKE ? ESCAPE '\\' OR a.next_step LIKE ? ESCAPE '\\')")
                 args += [_db.like(q["q"])] * 5
@@ -107,7 +112,8 @@ def register(routes, ctx):
             events = [dict(x) for x in con.execute("SELECT id,event_date,kind,summary,source_evidence,message_ref,actor FROM action_events WHERE action_id=? ORDER BY event_date, rowid", (a["id"],))]
             subject = con.execute("SELECT subject_entity_id, to_entity_id FROM actions WHERE id=?", (a["id"],)).fetchone()
             rule = lifecycle.RULES.get(a["jurisdiction"])
-            return 200, {"action": a, "events": events, "event_kinds": lifecycle.EVENT_KINDS, "subject_entity_id": subject[0], "to_entity_id": subject[1],
+            children = _decorate(con, [dict(x) for x in con.execute(f"SELECT {COLS} {FROM} WHERE a.parent_id=? ORDER BY COALESCE(a.sent_date,''), a.ref", (a["id"],))])
+            return 200, {"action": a, "events": events, "children": children, "event_kinds": lifecycle.EVENT_KINDS, "subject_entity_id": subject[0], "to_entity_id": subject[1],
                          "rule": rule, "suggested_due": lifecycle.suggest_due(a["jurisdiction"], a["sent_date"]),
                          "suggested_due_extended": lifecycle.suggest_due(a["jurisdiction"], a["sent_date"], True), "jurisdictions": {k: v["label"] for k, v in lifecycle.RULES.items()},
                          "changes_waiting": con.execute("SELECT COUNT(*) FROM ai_enrichments WHERE action_id=? AND status='proposed'", (a["id"],)).fetchone()[0]}
@@ -255,7 +261,7 @@ def register(routes, ctx):
         ids, op, val = b.get("ids"), b.get("op"), b.get("value", "")
         if not isinstance(ids, list) or not ids or len(ids) > 200 or not all(isinstance(i, str) for i in ids):
             return 400, {"error": "choose between 1 and 200 tasks"}
-        if op not in ("hand-off-ai", "take-back", "assign", "status", "priority", "accept", "reject", "approve-changes", "dismiss-changes", "accept-all"):
+        if op not in ("hand-off-ai", "take-back", "assign", "status", "priority", "accept", "reject", "approve-changes", "dismiss-changes", "accept-all", "parent"):
             return 400, {"error": "unknown operation"}
         if op == "status" and val not in STATUSES:
             return 400, {"error": "status must be new, pending, complete, on_hold or with_agency"}
@@ -265,6 +271,9 @@ def register(routes, ctx):
         con = _db.rw(ctx)
         done, skipped = 0, []
         try:
+            if op == "parent":                                 # put the ticked tasks under one task (value: its id or ref; '' takes them out)
+                try: val = triage.find_task(con, val) or ""
+                except ValueError as e: return 400, {"error": str(e)}
             for i in ids:
                 row = con.execute("SELECT ref, status, ai_state, review_state FROM actions WHERE id=?", (i,)).fetchone()
                 if row is None:
@@ -278,6 +287,10 @@ def register(routes, ctx):
                     ok = triage.assign(con, i, val, me)
                 elif op == "status":
                     ok = triage.set_status(con, i, val, me, str(b.get("why") or ""))
+                elif op == "parent":
+                    if i == val: skipped.append(row[0]); continue
+                    try: ok = triage.set_parent(con, i, val, me)
+                    except ValueError as e: return 400, {"error": f"{row[0]}: {e}"}
                 elif op == "priority":
                     try: ok = triage.set_priority(con, i, str(val), me)
                     except ValueError as e: return 400, {"error": str(e)}
@@ -423,6 +436,58 @@ def register(routes, ctx):
         finally:
             con.close()
 
+    def set_parent(ctx, m, body, q=None):
+        """Track this task under another ({"parent": id or ref}), or take it out ({"parent": ""})."""
+        con = _db.rw(ctx)
+        try:
+            try:
+                pid = triage.find_task(con, (body or {}).get("parent"))
+                if not triage.set_parent(con, m.group(1), pid, who.name()):
+                    return 404, {"error": "no such action"}
+            except ValueError as e:
+                return 400, {"error": str(e)}
+            con.commit()
+            return 200, {"ok": True, "parent_id": pid}
+        finally:
+            con.close()
+
+    def add_child(ctx, m, body, q=None):
+        """Put another task (its id or ref in {"child": ...}) under this one."""
+        con = _db.rw(ctx)
+        try:
+            try:
+                cid = triage.find_task(con, (body or {}).get("child"))
+                if not cid:
+                    return 400, {"error": "say which task goes under this one"}
+                if not con.execute("SELECT 1 FROM actions WHERE id=?", (m.group(1),)).fetchone():
+                    return 404, {"error": "no such action"}
+                triage.set_parent(con, cid, m.group(1), who.name())
+            except ValueError as e:
+                return 400, {"error": str(e)}
+            con.commit()
+            return 200, {"ok": True, "child_id": cid}
+        finally:
+            con.close()
+
+    def suggest(ctx, m, body, q=None):
+        """Tasks to offer when choosing a parent task: matches on reference or title; open tasks and existing parents first."""
+        q = q or {}
+        con = _db.ro(ctx)
+        if con is None:
+            return 200, {"rows": []}
+        try:
+            term = str(q.get("q") or "").strip()[:100]
+            cond, args = ("WHERE (a.ref LIKE ? ESCAPE '\\' OR a.title LIKE ? ESCAPE '\\')", [_db.like(term)] * 2) if term else ("", [])
+            rows = con.execute(f"""SELECT a.id, a.ref, a.title, a.status, (SELECT COUNT(*) FROM actions c WHERE c.parent_id=a.id) AS n FROM actions a {cond}
+                                  ORDER BY n>0 DESC, a.status='complete', COALESCE(a.updated,'') DESC LIMIT 20""", args).fetchall()
+            dup = {r[0] for r in con.execute("SELECT ref FROM actions GROUP BY ref HAVING COUNT(*)>1")}
+            return 200, {"rows": [dict(r, ambiguous=r["ref"] in dup) for r in rows]}
+        finally:
+            con.close()
+
+    routes.add("GET", r"/api/actions/suggest", suggest)
+    routes.add("PUT", rf"/api/actions/{ID}/parent", set_parent)
+    routes.add("POST", rf"/api/actions/{ID}/children", add_child)
     routes.add("GET", r"/api/actions/agencies", agencies)
     routes.add("GET", r"/api/actions", listing)
     routes.add("GET", rf"/api/actions/{ID}", detail)

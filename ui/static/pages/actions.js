@@ -11,33 +11,48 @@ const WHY = { on_hold: "Why is it on hold? (optional; goes in the history)", wit
 // Returns the text for the history ("" when none), or null when the person cancels (the status is then left as it was).
 const askWhy = (api, s) => (s === "with_agency" ? askAgency(api) : Promise.resolve(WHY[s] ? (prompt(WHY[s]) ?? null) : ""));
 
-// With agency: a small dialog whose box suggests organizations from the case as you type (agencies already used as recipients first).
-function askAgency(api) {
+// A small dialog with one box that suggests as you type (fetched from the server). Resolves to {text, id} (id when a suggestion was picked), or null on cancel.
+function pickDialog(api, { label, help, okText, placeholder, url, option }) {
   return new Promise((resolve) => {
-    const list = h("datalist", { id: "agency-list" });
-    const input = h("input", { type: "text", list: "agency-list", autocomplete: "off", placeholder: "Start typing: Ohio Attorney General…", style: "width:100%" });
-    const ok = h("button", { type: "submit", class: "primary" }, "Mark with agency"), cancel = h("button", { type: "button" }, "Cancel");
-    const form = h("form", { method: "dialog" }, h("label", { for: "agency-in" }, "Which agency has it? (optional; goes in the history)"), input, list, h("p", { class: "small" }, "Suggestions come from the organizations in the case; any other name is kept as typed."), h("div", { class: "mdbar" }, ok, cancel));
-    input.id = "agency-in";
+    const lid = "pick-list-" + Math.random().toString(36).slice(2);
+    const list = h("datalist", { id: lid });
+    const input = h("input", { type: "text", list: lid, autocomplete: "off", placeholder, style: "width:100%" });
+    const ok = h("button", { type: "submit", class: "primary" }, okText), cancel = h("button", { type: "button" }, "Cancel");
+    const form = h("form", { method: "dialog" }, h("label", { for: lid + "-in" }, label), input, list, help ? h("p", { class: "small" }, help) : "", h("div", { class: "mdbar" }, ok, cancel));
+    input.id = lid + "-in";
     const dlg = h("dialog", { class: "agencydlg" }, form);
+    const ids = new Map();                                          // suggestion text -> id
     let timer, seq = 0;
     const fill = async () => {
       const mine = ++seq;
       try {
-        const r = await api.get("/api/actions/agencies" + qs({ q: input.value.trim() }));
-        if (mine === seq) list.replaceChildren(...r.rows.map((x) => h("option", { value: x.name }, x.n ? `recipient of ${x.n} task${x.n === 1 ? "" : "s"}` : "")));
+        const r = await api.get(url + qs({ q: input.value.trim() }));
+        if (mine !== seq) return;
+        const opts = r.rows.map(option);
+        opts.forEach((o) => o.id && ids.set(o.value, o.id));
+        list.replaceChildren(...opts.map((o) => h("option", { value: o.value }, o.note || "")));
       } catch { /* suggestions are a help only */ }
     };
     input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(fill, 200); });
     let done = false;
     const finish = (value) => { if (done) return; done = true; if (dlg.open) dlg.close(); dlg.remove(); resolve(value); };
-    form.addEventListener("submit", (ev) => { ev.preventDefault(); finish(input.value.trim()); });
+    form.addEventListener("submit", (ev) => { ev.preventDefault(); const t = input.value.trim(); finish({ text: t, id: ids.get(t) || "" }); });
     cancel.addEventListener("click", () => finish(null));
     dlg.addEventListener("cancel", (ev) => { ev.preventDefault(); finish(null); });           // Esc
     dlg.addEventListener("close", () => finish(null));
     document.body.append(dlg); fill(); dlg.showModal(); input.focus();
   });
 }
+// With agency: suggests organizations from the case as you type (agencies already used as recipients first). Resolves to the text, or null.
+const askAgency = (api) => pickDialog(api, { label: "Which agency has it? (optional; goes in the history)", help: "Suggestions come from the organizations in the case; any other name is kept as typed.",
+  okText: "Mark with agency", placeholder: "Start typing: Ohio Attorney General…", url: "/api/actions/agencies",
+  option: (x) => ({ value: x.name, note: x.n ? `recipient of ${x.n} task${x.n === 1 ? "" : "s"}` : "" }) }).then((r) => (r ? r.text : null));
+// Choose a parent task: suggests tasks by reference or title. Resolves to the task's id (or the typed reference), or null.
+export const askTask = (api, label = "Track under which task?") => pickDialog(api, { label, help: "Type a reference (such as 33) or words from the title, then pick from the list.",
+  okText: "Choose", placeholder: "Reference or title…", url: "/api/actions/suggest",
+  option: (x) => ({ value: `${x.ref}: ${x.title.replace(/[*_~`]/g, "").slice(0, 80)}`, id: x.id, note: `${SLABEL(x.status)}${x.n ? ` · ${x.n} sub-task${x.n === 1 ? "" : "s"}` : ""}` }) })
+  .then((r) => (r ? r.id || r.text.split(":")[0].trim() : null));
+
 const ASSIGNEES = { "": "Anyone (assigned or not)", me: "Me", "me,none": "Me or unassigned", none: "Unassigned" };
 const URGENCIES = { "": "Any", critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 const OWNERS = { "": "Anyone", you: "Investigator (you)", ai: "AI pass", agency: "Agency", hold: "On hold", done: "Done" };
@@ -100,13 +115,15 @@ export async function render(root, api, arg = "") {
   delBtn.addEventListener("click", async () => { if (saved.value) { await api.del("/api/triage/filters/" + saved.value); await loadSaved(); } });
   // Bulk actions on the ticked rows.
   const bulkMsg = h("span", { class: "small", role: "status" });
-  const bulkSel = h("select", { id: "bulk-op", "aria-label": "Do this to the ticked rows" }, [["", "With the ticked rows…"], ["hand-off-ai", "Send to the AI pass"], ["take-back", "Take back (human task)"], ["assign:me", "Assign to me"], ["assign:", "Unassign"], ["approve-changes", "Approve the AI pass's verified changes"], ["dismiss-changes", "Dismiss the AI pass's proposed changes"], ["accept-all", "Accept all: approve verified changes and accept the AI result"], ["accept", "Accept AI results"], ["reject", "Reject AI results"], ["status:pending", "Mark pending"], ["status:with_agency", "Mark with agency"], ["status:on_hold", "Put on hold"], ["status:complete", "Mark complete"], ["priority:critical", "Priority: critical"], ["priority:high", "Priority: high"], ["priority:low", "Priority: low"], ["priority:", "Priority: automatic"]].map(([v, t]) => h("option", { value: v }, t)));
+  const bulkSel = h("select", { id: "bulk-op", "aria-label": "Do this to the ticked rows" }, [["", "With the ticked rows…"], ["hand-off-ai", "Send to the AI pass"], ["take-back", "Take back (human task)"], ["assign:me", "Assign to me"], ["assign:", "Unassign"], ["approve-changes", "Approve the AI pass's verified changes"], ["dismiss-changes", "Dismiss the AI pass's proposed changes"], ["accept-all", "Accept all: approve verified changes and accept the AI result"], ["accept", "Accept AI results"], ["reject", "Reject AI results"], ["status:pending", "Mark pending"], ["status:with_agency", "Mark with agency"], ["status:on_hold", "Put on hold"], ["status:complete", "Mark complete"], ["parent", "Put under a parent task…"], ["unparent", "Take out of their parent task"], ["priority:critical", "Priority: critical"], ["priority:high", "Priority: high"], ["priority:low", "Priority: low"], ["priority:", "Priority: automatic"]].map(([v, t]) => h("option", { value: v }, t)));
   const bulkGo = h("button", { type: "button", class: "primary" }, "Apply");
   bulkGo.addEventListener("click", async () => {
     if (!bulkSel.value || !picked.size) { bulkMsg.textContent = "Tick some rows and choose what to do."; return; }
-    const [op, ...v] = bulkSel.value.split(":");
+    let [op, ...v] = bulkSel.value.split(":");
     const why = op === "status" ? await askWhy(api, v.join(":")) : "";
     if (why === null) return;
+    if (op === "parent") { const p = await askTask(api, `Track the ${picked.size} ticked task${picked.size === 1 ? "" : "s"} under which task?`); if (!p) return; v = [p]; }
+    if (op === "unparent") { op = "parent"; v = [""]; }
     try {
       const ids = [...picked], r = await api.post("/api/actions/bulk", { ids, op, value: v.join(":"), why });
       bulkMsg.textContent = `${r.done} done${r.skipped.length ? `; skipped ${r.skipped.join(", ")} (not applicable)` : ""}.`; picked.clear(); bulkSel.value = "";
@@ -117,7 +134,7 @@ export async function render(root, api, arg = "") {
     catch (e) { bulkMsg.textContent = e.message; }
   });
   const pickAll = h("input", { type: "checkbox", "aria-label": "Tick every row shown" });
-  pickAll.addEventListener("change", () => { body.querySelectorAll("input.pick").forEach((c) => { c.checked = pickAll.checked; c.dispatchEvent(new Event("change")); }); });
+  pickAll.addEventListener("change", () => { [...body.querySelectorAll("input.pick")].filter((c) => !c.closest("tr").hidden).forEach((c) => { c.checked = pickAll.checked; c.dispatchEvent(new Event("change")); }); });
   const search = h("input", { id: "f-q", type: "search", placeholder: "title, ref, recipient, next step", autocomplete: "off" });
   const attn = h("input", { id: "f-attn", type: "checkbox", checked: f.attention === "1" });
   attn.addEventListener("change", () => { f.attention = attn.checked ? "1" : ""; load(); });
@@ -167,10 +184,47 @@ export async function render(root, api, arg = "") {
     });
     return Object.assign(h("tr", { "data-id": a.id },
       h("td", {}, pick(a), h("a", { class: "refl", href: "#triage/" + a.id, title: refHelp(a.ref) || "open this task" }, a.ref)), h("td", {}, KINDS[a.kind] || a.kind),
-      h("td", { class: "cell-title" }, h("a", { href: "#triage/" + a.id }, a.title), ownerLine(a), when(a), a.status_text ? h("div", { class: "small" }, a.status_text) : "", a.next_step ? h("div", { class: "small" }, "Next: " + a.next_step) : "", inlineComments(a, aiBlock(a))),
+      h("td", { class: "cell-title" }, h("a", { href: "#triage/" + a.id }, a.title), familyLine(a), ownerLine(a), when(a), a.status_text ? h("div", { class: "small" }, a.status_text) : "", a.next_step ? h("div", { class: "small" }, "Next: " + a.next_step) : "", inlineComments(a, aiBlock(a))),
       h("td", {}, evLinks(a.source_evidence)),
       h("td", {}, sel, note, h("div", { class: "small" }, "Phase: " + a.phase), a.attention.length ? h("div", { class: "warnflag small" }, a.attention.join("; ")) : "")), { _task: a });
   }
+  // Sub-tasks: a parent shows a toggle that opens its sub-tasks right under it (remembered); a sub-task whose parent is not in the list says what it is part of.
+  const opened = new Set(JSON.parse(localStorage.getItem("triage.open") || "[]"));
+  function familyLine(a) {
+    const bits = [];
+    if (a.child_count) {
+      const t = h("button", { type: "button", class: "link subtoggle", "aria-expanded": String(opened.has(a.id)) }, "");
+      const label = () => { t.textContent = `${opened.has(a.id) ? "▾" : "▸"} ${a.child_count} sub-task${a.child_count === 1 ? "" : "s"}`; t.setAttribute("aria-expanded", String(opened.has(a.id))); };
+      t.addEventListener("click", () => { opened.has(a.id) ? opened.delete(a.id) : opened.add(a.id); localStorage.setItem("triage.open", JSON.stringify([...opened])); label(); showKids(a.id); });
+      label(); bits.push(t);
+    }
+    if (a.parent_ref && !a._nested) bits.push(h("span", {}, "Part of ", h("a", { href: "#triage/" + a.parent_id, title: a.parent_title || "" }, a.parent_ref)));
+    return bits.length ? h("div", { class: "small family" }, ...bits.flatMap((b, i) => (i ? [" · ", b] : [b]))) : "";
+  }
+  // Show or hide the rows under a parent: a row is shown when every parent above it in the list is open.
+  function showKids() {
+    body.querySelectorAll("tr[data-parent]").forEach((tr) => {
+      let p = tr.dataset.parent, show = true;
+      while (p) { if (!opened.has(p)) { show = false; break; } const up = body.querySelector(`tr[data-id="${p}"]`); p = up && up.dataset.parent; }
+      tr.hidden = !show;
+    });
+  }
+  // Put each sub-task right after its parent when both are in the list (any depth); the rest keep the server's order.
+  function nest(rows) {
+    const byId = new Map(rows.map((r) => [r.id, r])), kids = new Map(), out = [];
+    rows.forEach((r) => { if (r.parent_id && byId.has(r.parent_id)) { r._nested = true; (kids.get(r.parent_id) || kids.set(r.parent_id, []).get(r.parent_id)).push(r); } });
+    const put = (r, depth, seen) => { if (seen.has(r.id)) return; seen.add(r.id); r._depth = depth; out.push(r); (kids.get(r.id) || []).forEach((k) => put(k, depth + 1, seen)); };
+    const seen = new Set();
+    rows.filter((r) => !r._nested).forEach((r) => put(r, 0, seen));
+    rows.forEach((r) => put(r, 0, seen));                              // anything left (a loop in bad data) still shows
+    return out;
+  }
+  function placed(a) {
+    const tr = row(a);
+    if (a._nested) { tr.dataset.parent = a.parent_id; tr.classList.add("subrow"); tr.style.setProperty("--depth", a._depth); }
+    return tr;
+  }
+
   // A task marked complete leaves the list at once (unless the Status filter shows completed tasks), so the queue gets shorter as you work.
   // A one-line note takes its place for a few seconds, with Undo, which puts the old status back.
   const hidesComplete = () => !!f.status && !f.status.split(",").includes("complete");
@@ -324,7 +378,7 @@ export async function render(root, api, arg = "") {
       tile("mine to do", d.tiles.mine, { owner: "you", assignee: "me" }, "", "assigned to you"), tile("AI results to review", d.tiles.review, { ai: "review" }, d.tiles.review ? "hot" : ""),
       tile("with the AI pass", d.owners.ai, { owner: "ai" }), tile("with an agency", d.owners.agency, { owner: "agency" }), tile("critical", d.tiles.critical, { urgency: "critical" }, d.tiles.critical ? "hot" : ""), tile("high", d.tiles.high, { urgency: "high" }));
     shownRows = 0;
-    if (redraw) body.replaceChildren(...(d.rows.length ? d.rows.map(row) : [h("tr", {}, h("td", { colspan: 5, class: "empty" }, "No actions match these filters."))]));
+    if (redraw) { body.replaceChildren(...(d.rows.length ? nest(d.rows).map(placed) : [h("tr", {}, h("td", { colspan: 5, class: "empty" }, "No actions match these filters."))])); showKids(); }
     if (loadedOnce) blip(...(redraw ? [body, tiles] : [tiles]));
     loadedOnce = true;
   }
@@ -420,14 +474,28 @@ async function detail(root, api, id) {
     }).catch(() => {});
     load();
   }
+  const redo = async () => { root.replaceChildren(); await detail(root, api, id); };
+  const setParent = async (child, parent) => { try { await api.put(`/api/actions/${child}/parent`, { parent }); await redo(); } catch (e) { say(e.message, false); } };
+  const linkBtn = (t, fn, title = "") => { const b = h("button", { class: "link", type: "button", title }, t); b.addEventListener("click", fn); return b; };
+  const partOf = h("dd", {}, a.parent_id ? h("a", { href: "#triage/" + a.parent_id }, `${a.parent_ref}: ${a.parent_title}`) : h("span", { class: "small" }, "not part of another task"), " ",
+    linkBtn(a.parent_id ? "change" : "track under a task…", async () => { const p = await askTask(api); if (p) setParent(id, p); }), a.parent_id ? [" · ", linkBtn("take it out", () => setParent(id, ""))] : "");
+  const kids = d.children || [];
+  const subtasks = h("div", {}, h("h2", { class: "gap" }, `Sub-tasks (${kids.length})`),
+    kids.length ? h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Ref", "Title", "Status", "Sent", ""].map((x) => h("th", {}, x)))),
+      h("tbody", {}, kids.map((k) => h("tr", {}, h("td", {}, h("a", { href: "#triage/" + k.id }, k.ref)), h("td", {}, h("a", { href: "#triage/" + k.id }, k.title), k.to_name ? h("div", { class: "small" }, "To " + k.to_name) : "", k.child_count ? h("div", { class: "small" }, `${k.child_count} sub-task${k.child_count === 1 ? "" : "s"} of its own`) : ""),
+        h("td", {}, h("span", { class: "badge " + k.status }, SLABEL(k.status)), h("div", { class: "small" }, k.owner_why || "")), h("td", { class: "small" }, k.sent_date || ""),
+        h("td", {}, linkBtn("take out", () => setParent(k.id, ""), "Take this sub-task out of this task (it stays in Triage)"))))))) : h("p", { class: "small" }, "None. Sub-tasks are tracked under this task: their own status and history stay theirs."),
+    h("p", {}, linkBtn("add a sub-task…", async () => { const c = await askTask(api, "Which task goes under this one?"); if (!c) return; try { await api.post(`/api/actions/${id}/children`, { child: c }); await redo(); } catch (e) { say(e.message, false); } })));
   if (a.ref === "NEW-RECORDS") import("/newrecords.js").then(({ newRecordsBlock }) => picks.replaceChildren(newRecordsBlock(api))).catch(() => {});
   root.replaceChildren(h("a", { class: "back", href: "#triage" }, "← Triage"), h("h2", {}, `${a.ref}: ${a.title}`), review, picks,
     h("dl", { class: "kv" }, h("dt", {}, "Kind"), h("dd", {}, KINDS[a.kind] || a.kind), h("dt", {}, "To"), h("dd", {}, a.to_name || ""), h("dt", {}, "Sent"), h("dd", {}, (a.sent_date || "") + (a.age_days != null ? ` (${a.age_days} days ago)` : "")),
       h("dt", {}, "Status"), h("dd", {}, sel, " ", h("span", { class: "guess" }, a.status_basis === "manual" ? "confirmed" : "guessed from wording"), a.status_text ? h("div", { class: "small" }, a.status_text) : ""),
+      h("dt", {}, "Part of"), partOf,
       h("dt", {}, "Next owner"), h("dd", {}, `${{ you: "Investigator", ai: "AI pass", agency: "Agency", done: "Done" }[a.owner]}: ${a.owner_why}`, a.assignee ? ` · assigned to ${a.assignee}` : "", " ", assignBtn()),
       h("dt", {}, "Urgency"), h("dd", {}, h("span", { class: "badge urg-" + a.urgency }, a.urgency), " " + (a.urgency_why || ""), " ", prioSel()),
       h("dt", {}, "Phase"), h("dd", {}, a.phase, a.attention.map((r) => h("span", { class: "badge new" }, r))),
       h("dt", {}, "Evidence"), h("dd", {}, evLinks(a.source_evidence))),
+    subtasks,
     h("h2", {}, "Tracking"), h("div", { class: "form" }, Object.values(inputs).flat()), sugg, h("div", { class: "gap" }, save), msg,
     h("h2", { class: "gap" }, "History"),
     d.events.length ? h("ul", { class: "runs" }, d.events.map((e) => {

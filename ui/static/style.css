@@ -460,3 +460,7 @@ svg.tl .lanetype { fill:var(--muted); font-size:12px; text-transform:uppercase; 
 dialog.agencydlg { border:1px solid var(--line); border-radius:var(--radius); background:var(--surface); color:var(--fg); padding:16px 18px; width:min(520px, 92vw); }
 dialog.agencydlg::backdrop { background:rgb(0 0 0 / .45); }
 dialog.agencydlg label { display:block; font-weight:600; margin-bottom:6px; }
+/* Triage sub-tasks: nested under their parent, indented by depth */
+tr.subrow > td:first-child { padding-left:calc(8px + var(--depth, 1) * 18px); border-left:3px solid var(--line); }
+tr.subrow > td { background:var(--surface-2); }
+.family .subtoggle { font-weight:600; }

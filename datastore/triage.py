@@ -39,6 +39,51 @@ def assign(con, action_id, username, actor=""):
     log(con, action_id, f"Assigned to {username}" if username else "Unassigned", actor)
     return True
 
+def find_task(con, key):
+    """A task's id from its id or its reference (e.g. '33' or 'OUT-1216-RCS'). A reference used by two task lists is refused as ambiguous."""
+    key = str(key or "").strip()
+    if not key:
+        return None
+    if con.execute("SELECT 1 FROM actions WHERE id=?", (key,)).fetchone():
+        return key
+    ids = [r[0] for r in con.execute("SELECT id FROM actions WHERE ref=?", (key,))]
+    if len(ids) > 1:
+        raise ValueError(f"{len(ids)} tasks have the reference {key}: pick the task from the suggestions")
+    if not ids:
+        raise ValueError(f"no task has the reference {key}")
+    return ids[0]
+
+def set_parent(con, action_id, parent_id, actor=""):
+    """Track a task under another one (a sub-task), or take it out (parent_id None or ''). Sub-tasks may have their own, but never in a loop.
+    Both tasks' histories say what happened. Returns False when the task does not exist."""
+    row = con.execute("SELECT ref, parent_id FROM actions WHERE id=?", (action_id,)).fetchone()
+    if row is None:
+        return False
+    parent_id = parent_id or None
+    if parent_id == row[1]:
+        return True
+    if parent_id:
+        p = con.execute("SELECT ref FROM actions WHERE id=?", (parent_id,)).fetchone()
+        if p is None:
+            raise ValueError("no such parent task")
+        cur, seen = parent_id, set()
+        while cur:                                                      # walk up from the new parent: reaching this task would make a loop
+            if cur == action_id:
+                raise ValueError(f"{p[0]} is this task or one of its sub-tasks: it cannot also be its parent")
+            if cur in seen:
+                break
+            seen.add(cur)
+            cur = (con.execute("SELECT parent_id FROM actions WHERE id=?", (cur,)).fetchone() or (None,))[0]
+    old_ref = con.execute("SELECT ref FROM actions WHERE id=?", (row[1],)).fetchone() if row[1] else None
+    con.execute("UPDATE actions SET parent_id=?, updated=? WHERE id=?", (parent_id, store.today(), action_id))
+    if old_ref:
+        log(con, action_id, f"Taken out of {old_ref[0]}", actor)
+        log(con, row[1], f"Sub-task {row[0]} taken out", actor)
+    if parent_id:
+        log(con, action_id, f"Tracked under {p[0]}", actor)
+        log(con, parent_id, f"Sub-task added: {row[0]}", actor)
+    return True
+
 def set_priority(con, action_id, priority, actor=""):
     if priority not in PRIORITIES + ("",):
         raise ValueError("priority must be critical, high, medium, low or empty")

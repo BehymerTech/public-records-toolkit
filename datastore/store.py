@@ -153,9 +153,12 @@ def _migrate(con):
     for c, ddl in (("due_date", "TEXT"), ("due_basis", "TEXT NOT NULL DEFAULT ''"), ("jurisdiction", "TEXT NOT NULL DEFAULT ''"),
                    ("next_step", "TEXT NOT NULL DEFAULT ''"), ("last_contact", "TEXT"), ("closed_date", "TEXT"), ("portal_ref", "TEXT NOT NULL DEFAULT ''"),
                    ("ai_class", "TEXT NOT NULL DEFAULT ''"), ("ai_class_basis", "TEXT NOT NULL DEFAULT ''"), ("ai_state", "TEXT NOT NULL DEFAULT ''"),
-                   ("ai_result", "TEXT NOT NULL DEFAULT ''"), ("ai_at", "TEXT"), ("review_state", "TEXT NOT NULL DEFAULT ''"), ("assignee", "TEXT NOT NULL DEFAULT ''"), ("priority", "TEXT NOT NULL DEFAULT ''")):
+                   ("ai_result", "TEXT NOT NULL DEFAULT ''"), ("ai_at", "TEXT"), ("review_state", "TEXT NOT NULL DEFAULT ''"), ("assignee", "TEXT NOT NULL DEFAULT ''"), ("priority", "TEXT NOT NULL DEFAULT ''"),
+                   ("parent_id", "TEXT REFERENCES actions(id) ON DELETE SET NULL")):
         if acols and c not in acols:
             con.execute(f"ALTER TABLE actions ADD COLUMN {c} {ddl}")
+    if acols:
+        con.execute("CREATE INDEX IF NOT EXISTS idx_actions_parent ON actions(parent_id)")
     _allow_on_hold(con)
     _allow_findings_in_enrichments(con)
     fcols = {r[1] for r in con.execute("PRAGMA table_info(findings)")}
