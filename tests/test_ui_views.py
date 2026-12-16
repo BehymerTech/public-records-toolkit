@@ -275,6 +275,19 @@ class Lifecycle(Base):
     def by_id(self, aid):
         return next(a for a in self.get("/api/actions")[1]["rows"] if a["id"] == aid)
 
+    def test_agency_suggestions(self):
+        rows = self.get("/api/actions/agencies")[1]["rows"]                  # nothing typed: only organizations already used as recipients
+        self.assertTrue(all(r["n"] > 0 for r in rows))
+        allbiz = self.get("/api/entities?type=Business")[1]["rows"]
+        name = allbiz[0]["name"]
+        hits = self.get("/api/actions/agencies?q=" + name[:4].replace(" ", "%20"))[1]["rows"]
+        self.assertIn(name, [r["name"] for r in hits])
+        self.assertEqual(self.get("/api/actions/agencies?q=zzzz-no-such")[1]["rows"], [])
+        a = next(x for x in self.get("/api/actions?status=")[1]["rows"] if x["ref"] != "1")       # leave task 1 to the lifecycle test
+        self.assertEqual(self.call("PUT", f"/api/actions/{a['id']}/status", {"status": "with_agency", "why": name})[0], 200)
+        self.assertEqual(self.by_id(a["id"])["status"], "with_agency")
+        self.assertEqual(self.call("PUT", f"/api/actions/{a['id']}/status", {"status": a["status"]})[0], 200)
+
     def test_pending_request_goes_stale_and_events_move_it(self):
         import datetime
         old = (datetime.date.today() - datetime.timedelta(days=30)).isoformat()

@@ -457,3 +457,6 @@ svg.tl .lanetype { fill:var(--muted); font-size:12px; text-transform:uppercase; 
 .mdpane .docmd { max-width:100ch; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:14px 18px; line-height:1.55; }
 .mdpane .docmd table { border-collapse:collapse; margin:8px 0; display:block; overflow-x:auto; }
 .mdpane .docmd th, .mdpane .docmd td { border:1px solid var(--line); padding:4px 8px; vertical-align:top; text-align:left; }
+dialog.agencydlg { border:1px solid var(--line); border-radius:var(--radius); background:var(--surface); color:var(--fg); padding:16px 18px; width:min(520px, 92vw); }
+dialog.agencydlg::backdrop { background:rgb(0 0 0 / .45); }
+dialog.agencydlg label { display:block; font-weight:600; margin-bottom:6px; }

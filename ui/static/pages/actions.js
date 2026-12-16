@@ -8,7 +8,36 @@ const DEFAULT_STATUS = "new,pending,with_agency,on_hold";                       
 const SLABEL = (s) => ({ on_hold: "on hold", with_agency: "with agency" })[s] || s;
 // On hold asks why; With agency asks which agency. Both answers go in the task's history.
 const WHY = { on_hold: "Why is it on hold? (optional; goes in the history)", with_agency: "Which agency has it? (optional; goes in the history, e.g. Ohio Attorney General)" };
-const askWhy = (s) => (WHY[s] ? (prompt(WHY[s]) || "") : "");
+// Returns the text for the history ("" when none), or null when the person cancels (the status is then left as it was).
+const askWhy = (api, s) => (s === "with_agency" ? askAgency(api) : Promise.resolve(WHY[s] ? (prompt(WHY[s]) ?? null) : ""));
+
+// With agency: a small dialog whose box suggests organizations from the case as you type (agencies already used as recipients first).
+function askAgency(api) {
+  return new Promise((resolve) => {
+    const list = h("datalist", { id: "agency-list" });
+    const input = h("input", { type: "text", list: "agency-list", autocomplete: "off", placeholder: "Start typing: Ohio Attorney General…", style: "width:100%" });
+    const ok = h("button", { type: "submit", class: "primary" }, "Mark with agency"), cancel = h("button", { type: "button" }, "Cancel");
+    const form = h("form", { method: "dialog" }, h("label", { for: "agency-in" }, "Which agency has it? (optional; goes in the history)"), input, list, h("p", { class: "small" }, "Suggestions come from the organizations in the case; any other name is kept as typed."), h("div", { class: "mdbar" }, ok, cancel));
+    input.id = "agency-in";
+    const dlg = h("dialog", { class: "agencydlg" }, form);
+    let timer, seq = 0;
+    const fill = async () => {
+      const mine = ++seq;
+      try {
+        const r = await api.get("/api/actions/agencies" + qs({ q: input.value.trim() }));
+        if (mine === seq) list.replaceChildren(...r.rows.map((x) => h("option", { value: x.name }, x.n ? `recipient of ${x.n} task${x.n === 1 ? "" : "s"}` : "")));
+      } catch { /* suggestions are a help only */ }
+    };
+    input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(fill, 200); });
+    let done = false;
+    const finish = (value) => { if (done) return; done = true; if (dlg.open) dlg.close(); dlg.remove(); resolve(value); };
+    form.addEventListener("submit", (ev) => { ev.preventDefault(); finish(input.value.trim()); });
+    cancel.addEventListener("click", () => finish(null));
+    dlg.addEventListener("cancel", (ev) => { ev.preventDefault(); finish(null); });           // Esc
+    dlg.addEventListener("close", () => finish(null));
+    document.body.append(dlg); fill(); dlg.showModal(); input.focus();
+  });
+}
 const ASSIGNEES = { "": "Anyone (assigned or not)", me: "Me", "me,none": "Me or unassigned", none: "Unassigned" };
 const URGENCIES = { "": "Any", critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 const OWNERS = { "": "Anyone", you: "Investigator (you)", ai: "AI pass", agency: "Agency", hold: "On hold", done: "Done" };
@@ -76,8 +105,10 @@ export async function render(root, api, arg = "") {
   bulkGo.addEventListener("click", async () => {
     if (!bulkSel.value || !picked.size) { bulkMsg.textContent = "Tick some rows and choose what to do."; return; }
     const [op, ...v] = bulkSel.value.split(":");
+    const why = op === "status" ? await askWhy(api, v.join(":")) : "";
+    if (why === null) return;
     try {
-      const ids = [...picked], r = await api.post("/api/actions/bulk", { ids, op, value: v.join(":") });
+      const ids = [...picked], r = await api.post("/api/actions/bulk", { ids, op, value: v.join(":"), why });
       bulkMsg.textContent = `${r.done} done${r.skipped.length ? `; skipped ${r.skipped.join(", ")} (not applicable)` : ""}.`; picked.clear(); bulkSel.value = "";
       const leaving = op === "hand-off-ai" ? ids.map((id) => body.querySelector(`tr[data-id="${id}"]`)).filter((tr) => tr && tr._task && !r.skipped.includes(tr._task.ref)) : [];
       if (leaving.length) leaving.forEach((tr) => dropRow(tr, tr._task, tr._task.status, true));    // sent rows leave like completed ones
@@ -124,7 +155,8 @@ export async function render(root, api, arg = "") {
     const note = h("div", { class: "guess" }, a.status_basis === "manual" ? "confirmed" : "guessed from wording; not yet confirmed");
     sel.addEventListener("change", async () => {
       try {
-        const why = askWhy(sel.value);
+        const why = await askWhy(api, sel.value);
+        if (why === null) { sel.value = a.status; return; }
         const was = a.status;
         await api.put(`/api/actions/${a.id}/status`, { status: sel.value, why });
         note.textContent = "confirmed";
@@ -372,7 +404,7 @@ async function detail(root, api, id) {
   const assignBtn = () => { const b = h("button", { class: "link", type: "button" }, a.assignee ? "unassign" : "assign to me"); b.addEventListener("click", async () => { try { await api.put(`/api/actions/${id}/assign`, { assignee: a.assignee ? "" : "me" }); root.replaceChildren(); await detail(root, api, id); } catch (e) { say(e.message, false); } }); return b; };
   const prioSel = () => { const s = h("select", { "aria-label": "Set urgency" }, [["", "automatic"], ["critical", "critical"], ["high", "high"], ["medium", "medium"], ["low", "low"]].map(([v, t]) => h("option", { value: v, selected: v === (a.priority || "") }, t))); s.addEventListener("change", async () => { try { await api.put(`/api/actions/${id}/priority`, { priority: s.value }); root.replaceChildren(); await detail(root, api, id); } catch (e) { say(e.message, false); } }); return s; };
   const sel = h("select", { id: "d-status" }, STATUSES.map((s) => h("option", { value: s, selected: s === a.status }, SLABEL(s))));
-  sel.addEventListener("change", async () => { try { const why = askWhy(sel.value); await api.put(`/api/actions/${id}/status`, { status: sel.value, why }); say("Status confirmed."); } catch (e) { say(e.message, false); } });
+  sel.addEventListener("change", async () => { try { const why = await askWhy(api, sel.value); if (why === null) { sel.value = a.status; return; } await api.put(`/api/actions/${id}/status`, { status: sel.value, why }); a.status = sel.value; say("Status confirmed."); } catch (e) { say(e.message, false); } });
 
   const review = a.review_state === "needed" || a.ai_result || (d.changes_waiting || 0) > 0
     ? h("p", { class: "notice" }, a.review_state === "needed" ? "An AI result is waiting for your review. " : "", h("a", { href: "#triage/ref:" + encodeURIComponent(a.ref) }, "Open the AI result and proposed changes in the Triage list"))

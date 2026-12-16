@@ -407,6 +407,23 @@ def register(routes, ctx):
     if _db.path(ctx).exists():
         store.connect(_db.path(ctx)).close()          # bring an older database up to date (new columns, events table)
     ID = r"([0-9a-f-]{36})"
+    def agencies(ctx, m, body, q=None):
+        """Organizations to suggest when a task is marked With agency: those already used as a recipient first (most used first), then any name match."""
+        q = q or {}
+        con = _db.ro(ctx)
+        if con is None:
+            return 200, {"rows": []}
+        try:
+            term = str(q.get("q") or "").strip()[:100]
+            cond, args = ("AND e.name LIKE ? ESCAPE '\\'", [_db.like(term)]) if term else ("", [])
+            rows = con.execute(f"""SELECT e.id, e.name, COUNT(a.id) AS n FROM entities e LEFT JOIN actions a ON a.to_entity_id=e.id
+                                  WHERE e.type='Business' {cond} GROUP BY e.id {'' if term else 'HAVING n>0'}
+                                  ORDER BY n DESC, e.name COLLATE NOCASE LIMIT 20""", args).fetchall()
+            return 200, {"rows": [dict(r) for r in rows]}
+        finally:
+            con.close()
+
+    routes.add("GET", r"/api/actions/agencies", agencies)
     routes.add("GET", r"/api/actions", listing)
     routes.add("GET", rf"/api/actions/{ID}", detail)
     routes.add("PUT", rf"/api/actions/{ID}", edit)
