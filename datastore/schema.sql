@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS actions (
   assignee          TEXT NOT NULL DEFAULT '',               -- username of the investigator who owns the task ('' = unassigned)
   priority          TEXT NOT NULL DEFAULT '',               -- '' (worked out from dates and flags) | critical | high | medium | low: a person's override
   parent_id         TEXT REFERENCES actions(id) ON DELETE SET NULL,  -- the task this one is tracked under (a sub-task); NULL = top level
+  created           TEXT,                                   -- date the task was made (set by a trigger; older tasks: earliest date in their history)
   UNIQUE (loaded_from, ref)
 );
 CREATE INDEX IF NOT EXISTS idx_actions_status ON actions(status);

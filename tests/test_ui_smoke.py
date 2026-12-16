@@ -164,9 +164,11 @@ class Smoke(unittest.TestCase):
         js = """const heads = [...document.querySelectorAll('table thead th')].map((t) => t.textContent.trim().toLowerCase());
                 const rows = [...document.querySelectorAll('tbody tr:not(.commentrow)')].filter((r) => r.cells.length > 1);
                 const most = Math.max(...rows.map((r) => [...r.querySelectorAll('.badge')].filter((b) => !b.closest('.aiblock, .inlinecomments, details')).length));
-                return {heads, most, waiting: rows.filter((r) => r.querySelector('.badge.waiting')).length, rows: rows.length, when: document.querySelectorAll('.rowwhen').length};"""
+                const st = document.querySelector('tbody tr td.col-status');
+                return {heads, align: st ? getComputedStyle(st).textAlign : '', created: [...document.querySelectorAll('tbody tr')].filter((r) => /^\\d{4}-\\d{2}-\\d{2}$/.test((r.cells[1] || {}).textContent || '')).length, most, waiting: rows.filter((r) => r.querySelector('.badge.waiting')).length, rows: rows.length, when: document.querySelectorAll('.rowwhen').length};"""
         r = self.visit([["#triage/all", ["table"], js]])["#triage/all"]["after"]
-        self.assertEqual(r["heads"], ["ref", "kind", "title", "evidence", "status"])
+        self.assertEqual(r["heads"], ["ref", "created", "kind", "title", "evidence", "status"])
+        self.assertEqual(r["align"], "right"); self.assertGreater(r["created"], 0)
         self.assertLessEqual(r["most"], 2); self.assertEqual(r["waiting"], r["rows"]); self.assertGreater(r["when"], 0)
 
     def test_the_dashboard_leads_with_what_needs_you(self):

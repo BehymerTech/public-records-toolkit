@@ -160,7 +160,7 @@ export async function render(root, api, arg = "") {
       h("ul", {}, Object.entries(REF_HELP).map(([k, v]) => h("li", {}, h("code", {}, k + "-"), " " + v)), h("li", {}, "Anything else: a reference from your own tracker files (records requests, follow-up lists)."))),
     h("div", { class: "bulkbar" }, h("label", { class: "check" }, pickAll, "all"), bulkSel, bulkGo, bulkMsg),
     h("div", { class: "tablewrap" }, h("table", {},
-      sortHead([{ label: "Ref", key: "ref" }, { label: "Kind", key: "kind" }, { label: "Title", key: "title" }, { label: "Evidence", key: "evidence" }, { label: "Status", key: "status" }], f, () => load()), body)));
+      sortHead([{ label: "Ref", key: "ref" }, { label: "Created", key: "created" }, { label: "Kind", key: "kind" }, { label: "Title", key: "title" }, { label: "Evidence", key: "evidence" }, { label: "Status", key: "status", cls: "col-status" }], f, () => load()), body)));
 
   function pick(a) {
     const c = h("input", { type: "checkbox", class: "pick", "aria-label": "Tick " + a.ref, checked: picked.has(a.id) });
@@ -183,10 +183,10 @@ export async function render(root, api, arg = "") {
       } catch (e) { note.textContent = "could not save: " + e.message; }
     });
     return Object.assign(h("tr", { "data-id": a.id },
-      h("td", {}, pick(a), h("a", { class: "refl", href: "#triage/" + a.id, title: refHelp(a.ref) || "open this task" }, a.ref)), h("td", {}, KINDS[a.kind] || a.kind),
+      h("td", {}, pick(a), h("a", { class: "refl", href: "#triage/" + a.id, title: refHelp(a.ref) || "open this task" }, a.ref)), h("td", { class: "small nowrap" }, a.created || ""), h("td", {}, KINDS[a.kind] || a.kind),
       h("td", { class: "cell-title" }, h("a", { href: "#triage/" + a.id }, a.title), familyLine(a), ownerLine(a), when(a), a.status_text ? h("div", { class: "small" }, a.status_text) : "", a.next_step ? h("div", { class: "small" }, "Next: " + a.next_step) : "", inlineComments(a, aiBlock(a))),
       h("td", {}, evLinks(a.source_evidence)),
-      h("td", {}, sel, note, h("div", { class: "small" }, "Phase: " + a.phase), a.attention.length ? h("div", { class: "warnflag small" }, a.attention.join("; ")) : "")), { _task: a });
+      h("td", { class: "col-status" }, sel, note, h("div", { class: "small" }, "Phase: " + a.phase), a.attention.length ? h("div", { class: "warnflag small" }, a.attention.join("; ")) : "")), { _task: a });
   }
   // Sub-tasks: a parent shows a toggle that opens its sub-tasks right under it (remembered); a sub-task whose parent is not in the list says what it is part of.
   const opened = new Set(JSON.parse(localStorage.getItem("triage.open") || "[]"));
@@ -232,7 +232,7 @@ export async function render(root, api, arg = "") {
   function dropRow(tr, a, was, sent = false) {
     if (!tr) return load();
     const undo = h("button", { class: "link", type: "button" }, "Undo");
-    const gone = h("tr", { class: "rowgone", "data-ref": a.ref }, h("td", { colspan: 5, class: "small" }, h("span", { class: "badge " + (sent ? "pending" : "complete") }, sent ? "Sent" : "Done"),
+    const gone = h("tr", { class: "rowgone", "data-ref": a.ref }, h("td", { colspan: 6, class: "small" }, h("span", { class: "badge " + (sent ? "pending" : "complete") }, sent ? "Sent" : "Done"),
       sent ? ` ${a.ref} sent to the AI pass (now pending) and taken off this list. ` : ` ${a.ref} marked complete and taken off this list. `, undo));
     let t;
     undo.addEventListener("click", async () => {
@@ -357,7 +357,7 @@ export async function render(root, api, arg = "") {
     b.addEventListener("click", () => {
       const tr = b.closest("tr"), next = tr.nextElementSibling;
       if (next && next.classList.contains("commentrow")) { next.remove(); b.setAttribute("aria-expanded", "false"); return; }
-      const row = h("tr", { class: "commentrow" }, h("td", { colspan: 5 }, commentsPanel(api, "action", a.id)));
+      const row = h("tr", { class: "commentrow" }, h("td", { colspan: 6 }, commentsPanel(api, "action", a.id)));
       tr.after(row); b.setAttribute("aria-expanded", "true");
     });
     return b;
@@ -370,7 +370,7 @@ export async function render(root, api, arg = "") {
     const mine = ++loadSeq;                                                         // answers can arrive out of order: only the newest request may draw
     const d = await api.get("/api/actions" + qs(f));
     if (mine !== loadSeq) return;
-    if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 5, class: "empty" }, "No datastore in this case yet. Build one with: python3 -m datastore.ingest <case folder>"))); summary.textContent = ""; return; }
+    if (!d.datastore) { body.replaceChildren(h("tr", {}, h("td", { colspan: 6, class: "empty" }, "No datastore in this case yet. Build one with: python3 -m datastore.ingest <case folder>"))); summary.textContent = ""; return; }
     const c = d.counts;
     summary.textContent = `${STATUSES.map((s) => `${c[s] || 0} ${SLABEL(s)}`).join(" · ")} (all actions) · ${d.attention_count} need attention · AI pass: ${d.ai.queued} queued, ${d.ai.to_review} to review. Showing ${d.rows.length}.`;
     whoami = d.me || "";
@@ -378,7 +378,7 @@ export async function render(root, api, arg = "") {
       tile("mine to do", d.tiles.mine, { owner: "you", assignee: "me" }, "", "assigned to you"), tile("AI results to review", d.tiles.review, { ai: "review" }, d.tiles.review ? "hot" : ""),
       tile("with the AI pass", d.owners.ai, { owner: "ai" }), tile("with an agency", d.owners.agency, { owner: "agency" }), tile("critical", d.tiles.critical, { urgency: "critical" }, d.tiles.critical ? "hot" : ""), tile("high", d.tiles.high, { urgency: "high" }));
     shownRows = 0;
-    if (redraw) { body.replaceChildren(...(d.rows.length ? nest(d.rows).map(placed) : [h("tr", {}, h("td", { colspan: 5, class: "empty" }, "No actions match these filters."))])); showKids(); }
+    if (redraw) { body.replaceChildren(...(d.rows.length ? nest(d.rows).map(placed) : [h("tr", {}, h("td", { colspan: 6, class: "empty" }, "No actions match these filters."))])); showKids(); }
     if (loadedOnce) blip(...(redraw ? [body, tiles] : [tiles]));
     loadedOnce = true;
   }

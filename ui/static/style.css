@@ -464,3 +464,7 @@ dialog.agencydlg label { display:block; font-weight:600; margin-bottom:6px; }
 tr.subrow > td:first-child { padding-left:calc(8px + var(--depth, 1) * 18px); border-left:3px solid var(--line); }
 tr.subrow > td { background:var(--surface-2); }
 .family .subtoggle { font-weight:600; }
+/* Triage: status column on the right edge, created date on one line */
+th.col-status, td.col-status { text-align:right; }
+td.col-status select { margin-left:auto; }
+td.nowrap { white-space:nowrap; }

@@ -10,13 +10,13 @@ KINDS = ("records_request", "outreach", "draft", "follow_up")
 EDITABLE = {"due_date": "date", "due_basis": "basis", "jurisdiction": "text", "next_step": "text", "last_contact": "date",
             "closed_date": "date", "portal_ref": "text", "thread_ref": "text", "title": "text", "status_text": "text"}
 
-SORTS = {"ref": "(CASE WHEN a.ref GLOB '[0-9]*' THEN '0' ELSE substr(a.ref,1,1) END || printf('%06d', CAST(ltrim(a.ref,'ABCDEFGHIJKLMNOPQRSTUVWXYZ') AS INTEGER)))", "kind": "a.kind", "title": "a.title COLLATE NOCASE", "to": "e.name COLLATE NOCASE", "sent": "a.sent_date",
+SORTS = {"created": "COALESCE(a.created,'')", "ref": "(CASE WHEN a.ref GLOB '[0-9]*' THEN '0' ELSE substr(a.ref,1,1) END || printf('%06d', CAST(ltrim(a.ref,'ABCDEFGHIJKLMNOPQRSTUVWXYZ') AS INTEGER)))", "kind": "a.kind", "title": "a.title COLLATE NOCASE", "to": "e.name COLLATE NOCASE", "sent": "a.sent_date",
          "due": "a.due_date", "urgency": "CASE a.priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END", "status": "CASE a.status WHEN 'new' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END", "evidence": "a.source_evidence"}
 
 COLS = """a.id,a.ref,a.kind,a.title,e.name AS to_name,s.name AS subject_name,a.sent_date,a.status,a.status_text,
           a.status_basis,a.thread_ref,a.source_evidence,a.updated,a.loaded_from,a.due_date,a.due_basis,a.jurisdiction,a.next_step,
           a.last_contact,a.closed_date,a.portal_ref,a.ai_class,a.ai_class_basis,a.ai_state,a.ai_result,a.ai_at,a.review_state,a.assignee,a.priority,
-          a.parent_id,p.ref AS parent_ref,p.title AS parent_title,(SELECT COUNT(*) FROM actions c WHERE c.parent_id=a.id) AS child_count"""
+          a.parent_id,a.created,p.ref AS parent_ref,p.title AS parent_title,(SELECT COUNT(*) FROM actions c WHERE c.parent_id=a.id) AS child_count"""
 FROM = "FROM actions a LEFT JOIN entities e ON e.id=a.to_entity_id LEFT JOIN entities s ON s.id=a.subject_entity_id LEFT JOIN actions p ON p.id=a.parent_id"
 
 def _today():

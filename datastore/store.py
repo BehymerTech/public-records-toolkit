@@ -140,6 +140,18 @@ def _allow_findings_in_enrichments(con):
     finally:
         con.execute("PRAGMA foreign_keys=ON")
 
+def _backfill_created(con):
+    """Tasks made before the created column: the earliest date known for each (its history's dates, its sent date, its last update)."""
+    iso = re.compile(r"^\d{4}-\d{2}-\d{2}")
+    dates = {}
+    have = [c for c in ("sent_date", "updated") if c in {r[1] for r in con.execute("PRAGMA table_info(actions)")}]
+    for aid, *ds in con.execute(f"SELECT {', '.join(['id'] + have)} FROM actions WHERE created IS NULL"):
+        dates[aid] = [d[:10] for d in ds if d and iso.match(d)]
+    for aid, a, b in con.execute("SELECT action_id, event_date, created FROM action_events"):
+        if aid in dates:
+            dates[aid] += [d[:10] for d in (a, b) if d and iso.match(d)]
+    con.executemany("UPDATE actions SET created=? WHERE id=?", [(min(ds), aid) for aid, ds in dates.items() if ds])
+
 def _migrate(con):
     """Bring a database made by an earlier version up to date (columns added later)."""
     _allow_social(con)
@@ -154,12 +166,17 @@ def _migrate(con):
                    ("next_step", "TEXT NOT NULL DEFAULT ''"), ("last_contact", "TEXT"), ("closed_date", "TEXT"), ("portal_ref", "TEXT NOT NULL DEFAULT ''"),
                    ("ai_class", "TEXT NOT NULL DEFAULT ''"), ("ai_class_basis", "TEXT NOT NULL DEFAULT ''"), ("ai_state", "TEXT NOT NULL DEFAULT ''"),
                    ("ai_result", "TEXT NOT NULL DEFAULT ''"), ("ai_at", "TEXT"), ("review_state", "TEXT NOT NULL DEFAULT ''"), ("assignee", "TEXT NOT NULL DEFAULT ''"), ("priority", "TEXT NOT NULL DEFAULT ''"),
-                   ("parent_id", "TEXT REFERENCES actions(id) ON DELETE SET NULL")):
+                   ("parent_id", "TEXT REFERENCES actions(id) ON DELETE SET NULL"), ("created", "TEXT")):
         if acols and c not in acols:
             con.execute(f"ALTER TABLE actions ADD COLUMN {c} {ddl}")
+            if c == "created":
+                _backfill_created(con)
     if acols:
         con.execute("CREATE INDEX IF NOT EXISTS idx_actions_parent ON actions(parent_id)")
     _allow_on_hold(con)
+    if acols:                                       # after any rebuild of the table (a rebuild drops its triggers)
+        con.execute("""CREATE TRIGGER IF NOT EXISTS actions_created AFTER INSERT ON actions WHEN NEW.created IS NULL
+                       BEGIN UPDATE actions SET created=date('now','localtime') WHERE id=NEW.id; END""")
     _allow_findings_in_enrichments(con)
     fcols = {r[1] for r in con.execute("PRAGMA table_info(findings)")}
     if fcols and "status_manual" not in fcols:

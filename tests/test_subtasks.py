@@ -72,5 +72,26 @@ class SubTasks(unittest.TestCase):
         finally:
             con.close()
 
+class Created(unittest.TestCase):
+    def test_new_tasks_get_a_date_and_older_ones_are_backfilled(self):
+        tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp, True)
+        db = tmp / "old.db"
+        raw = sqlite3.connect(db)
+        raw.execute("CREATE TABLE actions (id TEXT PRIMARY KEY, ref TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('new','pending','complete')), sent_date TEXT, updated TEXT, loaded_from TEXT NOT NULL DEFAULT '', UNIQUE (loaded_from, ref))")
+        raw.execute("CREATE TABLE action_events (id TEXT PRIMARY KEY, action_id TEXT NOT NULL, event_date TEXT NOT NULL, kind TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', created TEXT)")
+        raw.execute("INSERT INTO actions(id,ref,kind,title,status,sent_date,updated) VALUES ('a','1','outreach','t','pending','2026-11-06','2026-12-10')")
+        raw.execute("INSERT INTO actions(id,ref,kind,title,status,updated) VALUES ('b','2','outreach','t','pending','2026-12-10')")
+        raw.execute("INSERT INTO actions(id,ref,kind,title,status) VALUES ('c','3','outreach','t','pending')")
+        raw.execute("INSERT INTO action_events(id,action_id,event_date,kind,created) VALUES ('e1','b','2026-12-01','note','2026-12-02')")
+        raw.commit(); raw.close()
+        con = store.connect(db)
+        try:
+            got = dict(con.execute("SELECT id, created FROM actions").fetchall())
+            self.assertEqual(got, {"a": "2026-11-06", "b": "2026-12-01", "c": None})
+            add(con, "N")
+            self.assertEqual(con.execute("SELECT created FROM actions WHERE ref='N'").fetchone()[0], store.today())
+        finally:
+            con.close()
+
 if __name__ == "__main__":
     unittest.main()
