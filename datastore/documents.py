@@ -68,6 +68,44 @@ def load_config(con, case_dir):
         return 0, 0
     return load(con, case_dir, (yaml.safe_load(cfg.read_text()) or {}).get("documents") or [])
 
+_last = {}          # case folder -> (time of the last check, signature of the files then)
+
+def _signature(case_dir):
+    import yaml
+    cfg = Path(case_dir) / "config" / "documents.yaml"
+    if not cfg.exists():
+        return None
+    sig = [("cfg", cfg.stat().st_mtime_ns)]
+    for e in (yaml.safe_load(cfg.read_text()) or {}).get("documents") or []:
+        for p in sorted(Path(case_dir).glob(str(e.get("glob", "")))):
+            if p.is_file():
+                st = p.stat()
+                sig.append((p.as_posix(), st.st_mtime_ns, st.st_size))
+    return hash(tuple(sig))
+
+def refresh(con_factory, case_dir, min_interval=15):
+    """Reload the catalogue when a listed file was added, changed or removed since the last check.
+    Checks at most once every min_interval seconds per case; con_factory opens a writable connection only when a reload is needed.
+    Returns True when it reloaded."""
+    import time
+    key = str(Path(case_dir).resolve())
+    now = time.monotonic()
+    t, old = _last.get(key, (None, None))
+    if t is not None and now - t < min_interval:
+        return False
+    sig = _signature(case_dir)
+    _last[key] = (now, sig)
+    if sig is None or (old is not None and sig == old):
+        return False
+    con = con_factory()
+    if con is None:
+        return False
+    try:
+        load_config(con, case_dir)
+    finally:
+        con.close()
+    return True
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("case_dir")

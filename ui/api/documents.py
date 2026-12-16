@@ -1,6 +1,7 @@
 """API for the Documents page: the case's reports, profiles and visualizations."""
 import mimetypes
 from ui.responses import Raw
+from datastore import documents as _docs
 from . import _db
 
 SORTS = {"title": "title COLLATE NOCASE", "group": "grp COLLATE NOCASE", "kind": "kind", "modified": "modified", "size": "size_bytes"}
@@ -11,6 +12,11 @@ HTML_CSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline
 def register(routes, ctx):
     def listing(ctx, m, body, q=None):
         q = q or {}
+        if _db.path(ctx).exists():
+            try:                                            # pick up deliverables added or changed since the last look
+                _docs.refresh(lambda: _db.rw(ctx), ctx.case_dir)
+            except Exception:
+                pass                                        # a failed refresh still lists what is already catalogued
         con = _db.ro(ctx)
         if con is None:
             return 200, {"datastore": False, "rows": [], "total": 0, "groups": {}}
