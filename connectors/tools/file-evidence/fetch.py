@@ -109,8 +109,21 @@ def main():
         mention_note = f"{len(hits)} name(s) already in the case appear in the text and were noted on those records as mentions (exact full-name match; the AI pass checks they are the right people)."
     elif hits:
         mention_note = f"{len(hits)} names already in the case appear in the text: too many to note one by one (a roster or agenda), so none were attached automatically."
-    how = ""
-    if summary:
+    how, mail_title = "", ""
+    is_mail = Path(src).suffix.lower() in (".eml", ".msg")
+    if is_mail:                                                       # the title says whose message it is and when, not the file name
+        sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+        from datastore import mail
+        try:
+            mh = mail.parse(src.read_bytes(), src.name)
+            hd = mh["headers"]
+            mail_title = "Email: " + (hd.get("subject") or "(no subject)") + (f" ({', '.join(x for x in (hd.get('from', ''), hd.get('date', '')[:10]) if x)})" if hd.get("from") or hd.get("date") else "")
+            how = (f"Email read as text: its headers, the list of attachments and the message text; {summary.get('characters', 0):,} characters. "
+                   + (f"It has {len(mh['attachments'])} attachment(s): each one the dropbox reads is filed as its own evidence item naming this one in its chain of custody (the others are listed in the log)." if mh["attachments"] else "It has no attachments the dropbox keeps.")
+                   + (f" The message text was read from its {mh['body_kind'].upper()} version." if mh["body_kind"] in ("html", "rtf") else ""))
+        except Exception as e:                                        # an unreadable email is still filed as the original file
+            how = f"The email could not be read ({e}); the original file is kept."
+    if summary and not is_mail:
         how = (f"Recording transcribed on this machine (speech to text); {summary.get('characters', 0):,} characters. A machine transcript: check the recording before quoting it."
                if summary.get("transcribed") else
                f"Office file read as text: {summary.get('pages', 0)} part(s) (a spreadsheet's sheets or a presentation's slides are one part each); {summary.get('characters', 0):,} characters."
@@ -119,7 +132,7 @@ def main():
                f"{summary.get('pages', 0)} page(s): {summary.get('text_pages', 0)} read from the text layer, {summary.get('ocr_pages', 0)} by OCR, {summary.get('unread_pages', 0)} unread; {summary.get('characters', 0):,} characters.")
     pay_facts = [f for f in facts if f["field"] == "pay_event"]
     md0 = [f"{len(pay_facts)} pay record(s) read from the text were added to the people named (the document date, {pay_facts[0]['date'] or 'not found'}, is used for all of them)."] if pay_facts else []
-    heading = (str(a.get("source_title") or "").strip() or src.name)[:120]
+    heading = (str(a.get("source_title") or "").strip() or mail_title or src.name)[:120]
     md = [f"# {heading}", "" if heading == src.name else f"File: {src.name}", "", f"Dropped into the case dropbox and registered {today}. Provided by: {a.get('provided_by') or 'not stated'}.",
           f"SHA-256 of the original: {sha256(src)}.", ""]
     if how:
@@ -136,9 +149,9 @@ def main():
         md += ["**Names in the case:** " + mention_note, ""]
     for w in summary.get("warnings") or []:
         md.append(f"- Warning: {w}")
-    if summary.get("ocr_pages") or not summary:
+    if (summary.get("ocr_pages") or not summary) and not is_mail:
         md += ["", "OCR text can contain errors. Check the original before quoting it."]
-    print(json.dumps({"evidence": {"title": (str(a.get("source_title") or "").strip() or src.stem)[:120], "type": "recording" if Path(src).suffix.lower() in MEDIA else "document", "tier": "T3", "source_location": a.get("source_url") or f"dropbox: {src.name}", "collected": today,
+    print(json.dumps({"evidence": {"title": (str(a.get("source_title") or "").strip() or mail_title or src.stem)[:120], "type": "recording" if Path(src).suffix.lower() in MEDIA else "email" if is_mail else "document", "tier": "T3", "source_location": a.get("source_url") or f"dropbox: {src.name}", "collected": today,
                                    "content_md": "\n".join(md) + "\n", "originals": [{"filename": src.name, "copy_from": str(src)}], "text": texts}, "facts": facts}))
 
 if __name__ == "__main__":

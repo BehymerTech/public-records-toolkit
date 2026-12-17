@@ -5,7 +5,8 @@ tesseract. For an image: tesseract. Plain text and Markdown are passed through. 
 tesseract, scanned pages are reported as unread instead of failing the file. Audio and video are transcribed on this machine
 (datastore/speech.py: faster-whisper, with ffmpeg); without it the file is filed with a warning and no text. Office documents, spreadsheets and
 presentations (Word, Excel, PowerPoint, OpenDocument, RTF and older binary formats) are read by datastore/doctext.py, with LibreOffice converting
-the older formats; each sheet or slide is a page. Standard library only."""
+the older formats; each sheet or slide is a page. Emails (.eml, Outlook .msg) are read by datastore/mail.py: headers, the list of attachments and
+the message text (the attachments are filed as their own items by the dropbox). Standard library only."""
 import json, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
@@ -102,6 +103,14 @@ def extract(path, dpi=200, have_ocr=None):
         return [_re.sub(r"\n\s*\n+", "\n\n", _re.sub(r"[ \t]+", " ", "".join(pl.out))).strip()], ["text"], warnings
     if suffix == ".wacz":                                         # a web capture (ArchiveWeb.page, Browsertrix): the text the browser rendered, page by page
         return wacz_pages(path, warnings), None, warnings
+    if suffix in (".eml", ".msg"):                                # an email: headers, attachment list and message text
+        sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+        from datastore import mail
+        try:
+            m = mail.parse(path.read_bytes(), path.name)
+        except (mail.MailError, ValueError, IndexError, __import__("struct").error) as e:
+            return [""], ["unread"], [f"the email could not be read ({e})"]
+        return [mail.as_text(m)], ["text"], warnings + m["warnings"]
     if suffix in OFFICE:                                          # an office file: Word, Excel, PowerPoint, OpenDocument, RTF, older binary formats
         sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
         from datastore import doctext

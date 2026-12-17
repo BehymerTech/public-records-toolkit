@@ -9,7 +9,8 @@ task, NEW-RECORDS, says how many wait. Until a person keeps it, a proposed recor
 Kept: it becomes an ordinary record. Removed: it is deleted with its own facts (edit.delete_entity logs them), and the derived employment connection a pay
 record gave it goes with it; a record anything else now depends on (a finding, a link a person made, a task) is refused and stays for a person to sort out.
 
-A record found by an official identifier (a state educator ID) is never held: the identifier says who it is."""
+A record found by an official identifier (a state educator ID) is never held: the identifier says who it is. An organization's EIN, copied into
+the official ID by store.add_fact, does not count: a tax list found by name can still be the wrong organization."""
 import sqlite3
 from . import store
 
@@ -29,7 +30,7 @@ def note_created(con, before, source, ev_id=""):
     _ensure(con)
     n = 0
     for eid, name, typ in con.execute("SELECT id, name, type FROM entities WHERE rowid>? AND type IN ('Person','Business')", (before,)).fetchall():
-        if con.execute("SELECT 1 FROM facts WHERE entity_id=? AND field='state_id'", (eid,)).fetchone():
+        if con.execute("SELECT 1 FROM facts WHERE entity_id=? AND field='state_id' AND COALESCE(note,'')<>?", (eid, store.EIN_NOTE)).fetchone():   # an EIN copied in as the official ID does not count: a name match on a tax list still needs a look
             continue
         n += con.execute("INSERT OR IGNORE INTO new_records(entity_id,created,source,ev_id,name,type) VALUES (?,?,?,?,?,?)",
                          (eid, store.today(), source, ev_id, name, typ)).rowcount

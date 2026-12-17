@@ -18,6 +18,9 @@ evidence item. Placeholders in a stage's inputs: {file} (the file, inside the dr
 A .zip in the inbox is unpacked first (expand_zip): each file in it the dropbox reads goes through as if dropped on its own, remembering the zip in its
 chain of custody; other files, zips inside the zip and a share bundle's SUMMARY.md and MANIFEST.csv are skipped and listed in the log; a zip that is
 password-protected, too large, a likely zip bomb, or has entries pointing outside itself is refused whole and moved to failed/.
+An email (.eml, or Outlook's .msg) is filed as evidence itself (headers, attachment list and message text: datastore/mail.py), and then its
+attachments are put in the inbox (expand_mail) and filed in the same run, each naming the email's evidence item in its chain of custody. A message
+attached to the email is filed the same way, as its own .eml; attachments the dropbox does not read are listed in the log.
 Every step is appended to <case>/runs/pipeline.jsonl, which the Workflows page reads. run_all() is called by the web server's scheduler
 and right after an upload; processing is one file at a time.
 """
@@ -30,7 +33,9 @@ from . import config, run as runner
 FOLDERS = ("inbox", "processing", "processed", "failed", "duplicates", "work")
 DEFAULT_MATCH = ["*.pdf", "*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.txt", "*.md", "*.csv", "*.tsv", "*.json", "*.html", "*.htm", "*.wacz",
                  "*.mp3", "*.m4a", "*.wav", "*.ogg", "*.opus", "*.flac", "*.mp4", "*.m4v", "*.mov", "*.webm", "*.mkv",     # recordings are transcribed by the text step
-                 "*.docx", "*.docm", "*.dotx", "*.doc", "*.rtf", "*.odt", "*.ott", "*.wpd", "*.pages", "*.xlsx", "*.xlsm", "*.xltx", "*.xlsb", "*.xls", "*.ods", "*.ots", "*.numbers", "*.pptx", "*.pptm", "*.potx", "*.ppsx", "*.ppt", "*.pps", "*.odp", "*.otp", "*.key"]     # office files: read directly, or converted by LibreOffice (datastore/doctext.py)
+                 "*.docx", "*.docm", "*.dotx", "*.doc", "*.rtf", "*.odt", "*.ott", "*.wpd", "*.pages", "*.xlsx", "*.xlsm", "*.xltx", "*.xlsb", "*.xls", "*.ods", "*.ots", "*.numbers", "*.pptx", "*.pptm", "*.potx", "*.ppsx", "*.ppt", "*.pps", "*.odp", "*.otp", "*.key",     # office files: read directly, or converted by LibreOffice (datastore/doctext.py)
+                 "*.eml", "*.msg"]                                                                                                 # emails: the message is filed, then each attachment
+ADDED_TYPES = {"email": ["*.eml", "*.msg"]}   # kinds of file added to the standard dropbox after cases were made: added once to an existing pdf-dropbox.yaml
 DEFAULT = {"pipeline": "pdf-dropbox", "title": "PDFs and images to searchable evidence",
            "match": DEFAULT_MATCH,
            "stages": [{"id": "text", "connector": "tool-pdf-ocr", "inputs": {"file": "{file}", "work_dir": "{work_dir}"}},
@@ -62,8 +67,32 @@ def ensure_default(case):
     d = pipelines_dir(case)
     if not any(d.glob("*.yaml")):
         d.mkdir(parents=True, exist_ok=True)
-        (d / "pdf-dropbox.yaml").write_text(yaml.safe_dump(DEFAULT, sort_keys=False))
+        (d / "pdf-dropbox.yaml").write_text(yaml.safe_dump({**DEFAULT, "added_types": sorted(ADDED_TYPES)}, sort_keys=False))
     ensure_folders(case)
+
+def upgrade_default(case):
+    """Add kinds of file the standard dropbox learned later (ADDED_TYPES) to a case's existing pdf-dropbox.yaml, once each: the file remembers
+    what was added (added_types), so a kind someone later takes out of the list stays out."""
+    p = pipelines_dir(case) / "pdf-dropbox.yaml"
+    if not p.is_file():
+        return
+    try:
+        d = yaml.safe_load(p.read_text()) or {}
+    except yaml.YAMLError:
+        return
+    done = set(d.get("added_types") or [])
+    todo = [k for k in ADDED_TYPES if k not in done]
+    if not todo or not isinstance(d.get("match"), list):
+        return
+    have = {str(m).lower() for m in d["match"]}
+    new = [m for k in todo for m in ADDED_TYPES[k] if m not in have]
+    d["match"] = list(d["match"]) + new
+    d["added_types"] = sorted(done | set(todo))
+    tmp = p.with_suffix(".yaml.tmp")
+    tmp.write_text(yaml.safe_dump(d, sort_keys=False))
+    tmp.replace(p)
+    if new:
+        event(case, pipeline=str(d.get("pipeline") or "pdf-dropbox"), file="", sha="", stage="*", status="edited", message=f"the dropbox now also reads {', '.join(new)}")
 
 PLACEHOLDERS = ("file", "name", "sha", "work_dir", "ev_id", "provided_by", "source_url")
 
@@ -130,7 +159,11 @@ def save(case, spec, connectors, creating=False):
         raise PipelineError("a workflow with that name already exists")
     path = next((p for p in d.glob("*.yaml") if (yaml.safe_load(p.read_text()) or {}).get("pipeline", p.stem) == clean["pipeline"]), d / f"{clean['pipeline']}.yaml")
     tmp = path.with_suffix(".yaml.tmp")
-    tmp.write_text(yaml.safe_dump(clean, sort_keys=False))
+    try:
+        added = (yaml.safe_load(path.read_text()) or {}).get("added_types") if path.is_file() else None
+    except yaml.YAMLError:
+        added = None
+    tmp.write_text(yaml.safe_dump({**clean, "added_types": added} if added else clean, sort_keys=False))
     tmp.replace(path)
     event(case, pipeline=clean["pipeline"], file="", sha="", stage="*", status="edited", message="workflow definition saved")
     return clean
@@ -144,6 +177,7 @@ def delete(case, name):
     return False
 
 def load_all(case):
+    upgrade_default(case)
     out = []
     for p in sorted(pipelines_dir(case).glob("*.yaml")):
         try:
@@ -197,13 +231,13 @@ def unique(dirpath, name):
     return p
 
 def accept(case, name, data, source=None):
-    """Put an uploaded file in the inbox. Returns the stored name. `source` (optional dict: connector, title, url, ref) says where a person captured
-    it; it is kept beside the file as <name>.source.json and ends up in the evidence item's chain of custody."""
+    """Put an uploaded file in the inbox. Returns the stored name. `source` (optional dict: connector, title, url, ref, captured; or provided, who
+    gave it and how) says where it came from; it is kept beside the file as <name>.source.json and ends up in the evidence item's chain of custody."""
     ensure_default(case)
     dest = unique(box(case) / "inbox", safe_name(name))
     dest.write_bytes(data)
     if source:
-        dest.with_name(dest.name + ".source.json").write_text(json.dumps({k: str(source.get(k, ""))[:500] for k in ("connector", "title", "url", "ref", "captured")}))
+        dest.with_name(dest.name + ".source.json").write_text(json.dumps({k: str(source.get(k, ""))[:500] for k in ("connector", "title", "url", "ref", "captured", "provided") if source.get(k)}))
     return dest.name
 
 def waiting(case, pipe):
@@ -268,7 +302,8 @@ def _process_stages(case, specs, pipe, path, sha, name):
             src = {}
         shutil.move(str(side), work / "source.json")
     provided = src["provided"] if src.get("provided") else f"captured by hand per connector {src['connector']} ({src.get('title', '')}); source page {src.get('url', '')}; {src.get('ref', '')}".strip(" ;") if src.get("connector") else \
-        f"unpacked from the zip {src['from_zip']} (SHA-256 {src.get('zip_sha', '')}), entry {src.get('zip_entry', '')}" if src.get("from_zip") else ""
+        f"unpacked from the zip {src['from_zip']} (SHA-256 {src.get('zip_sha', '')}), entry {src.get('zip_entry', '')}" + (f"; the zip: {src['zip_from']}" if src.get("zip_from") else "") if src.get("from_zip") else \
+        mail_custody(src) if src.get("from_mail") else ""
     ctx = {"file": str(held), "name": name, "sha": sha, "work_dir": str(work), "ev_id": "", "provided_by": provided, "source_url": src.get("url", "")}
     event(case, pipeline=pipe["name"], file=name, sha=sha, stage="*", status="running")
     stage_id = "*"
@@ -293,7 +328,7 @@ def _process_stages(case, specs, pipe, path, sha, name):
         dest = unique(box(case) / "processed", f"{ctx['ev_id']}--{name}" if ctx["ev_id"] else name)
         shutil.move(str(held), dest)
         event(case, pipeline=pipe["name"], file=name, sha=sha, stage="*", status="done", ev_id=ctx["ev_id"])
-        return {"status": "done", "file": name, "ev_id": ctx["ev_id"]}
+        return {"status": "done", "file": name, "ev_id": ctx["ev_id"], "path": str(dest), "provided": provided}
     except Exception as e:
         dest = unique(box(case) / "failed", name)
         if held.exists():
@@ -351,7 +386,13 @@ def expand_zip(case, path, match):
     """Unpack a zip from the inbox into the inbox. Each readable file goes through the dropbox as if uploaded on its own (duplicates are caught by
     hash as usual) and remembers the zip it came from; the zip itself is kept in processed/ and is not an evidence item."""
     name, sha = path.name, sha256(path)
-    path.with_name(name + ".source.json").unlink(missing_ok=True)
+    side = path.with_name(name + ".source.json")
+    try:
+        came = json.loads(side.read_text()) if side.is_file() else {}
+    except ValueError:
+        came = {}
+    side.unlink(missing_ok=True)
+    zip_from = mail_custody(came) if came.get("from_mail") else str(came.get("provided") or "")     # a zip that was an email's attachment, or provided by someone
     inbox = box(case) / "inbox"
     written = []
     try:
@@ -364,7 +405,7 @@ def expand_zip(case, path, match):
                     shutil.copyfileobj(src, out, 1 << 20)
                 if not part.stat().st_size:
                     part.unlink(); skip.append((p, "empty")); continue
-                dest.with_name(dest.name + ".source.json").write_text(json.dumps({"from_zip": name, "zip_sha": sha, "zip_entry": p[:300]}))
+                dest.with_name(dest.name + ".source.json").write_text(json.dumps({"from_zip": name, "zip_sha": sha, "zip_entry": p[:300], **({"zip_from": zip_from[:800]} if zip_from else {})}))
                 part.rename(dest)
                 written.append(dest.name)
     except (zipfile.BadZipFile, ZipRefused, RuntimeError, OSError, EOFError) as e:
@@ -383,10 +424,56 @@ def expand_zip(case, path, match):
     event(case, pipeline="zip", file=name, sha=sha, stage="*", status="unpacked", message=msg[:1500], files=written, skipped=[{"entry": p, "why": w} for p, w in skip])
     return {"status": "unpacked", "file": name, "files": written, "skipped": skip}
 
+MAIL_MAX_DEPTH = 5       # emails attached to emails: attachments are unpacked this many levels down in one run (deeper ones wait for the next run)
+
+def is_mail(name):
+    return Path(str(name)).suffix.lower() in (".eml", ".msg")
+
+def match_all(case):
+    return sorted({m for p in load_all(case) for m in p["match"]} or set(DEFAULT_MATCH))
+
+def mail_custody(src):
+    """The chain-of-custody line of a file that came out of an email."""
+    who = f" from {src['mail_from']}" if src.get("mail_from") else ""
+    when = f", dated {src['mail_date']}" if src.get("mail_date") else ""
+    subj = f" {src['mail_subject']!r}" if src.get("mail_subject") else ""
+    line = (f"attachment {src.get('attachment', '')!r} of the email{subj}{who}{when}, filed as {src.get('mail_ev') or 'evidence'} "
+            f"({src['from_mail']}, SHA-256 {src.get('mail_sha', '')})")
+    return line + (f"; the email: {src['mail_provided']}" if src.get("mail_provided") else "")
+
+def expand_mail(case, path, ev_id, match, provided=""):
+    """Put the attachments of an email that has just been filed (path: its copy in processed/) into the inbox. Each remembers the email and its
+    evidence item. Attachments the dropbox does not read are listed in the log; a message that cannot be read leaves nothing to unpack."""
+    from datastore import mail
+    name, sha = path.name, sha256(path)
+    inbox = box(case) / "inbox"
+    try:
+        m = mail.parse(path.read_bytes(), path.name)
+    except (mail.MailError, ValueError, IndexError, __import__("struct").error) as e:
+        event(case, pipeline="email", file=name, sha=sha, ev_id=ev_id, stage="*", status="unpacked", message=f"attachments not read: {e}"[:400], files=[], skipped=[])
+        return {"status": "unpacked", "file": name, "files": [], "skipped": [("*", str(e))]}
+    h = m["headers"]
+    written, skip = [], list(m["skipped"])
+    for a in m["attachments"]:
+        base = safe_name(a["name"])
+        if not (is_zip(base) or any(fnmatch.fnmatch(base.lower(), pat) for pat in match)):
+            skip.append((a["name"], "not a kind of file the dropbox reads")); continue
+        dest = unique(inbox, base)
+        part = dest.with_name("." + dest.name + ".part")
+        part.write_bytes(a["data"])
+        side = {"from_mail": name.split("--", 1)[-1], "mail_sha": sha, "mail_ev": ev_id, "mail_subject": h.get("subject", "")[:200], "mail_from": h.get("from", "")[:200],
+                "mail_date": h.get("date", "")[:60], "attachment": a["name"][:300], "mail_provided": (provided or "")[:500]}
+        dest.with_name(dest.name + ".source.json").write_text(json.dumps(side))
+        part.rename(dest)
+        written.append(dest.name)
+    msg = f"{len(written)} attachment(s) put in the inbox" + (f"; not kept {len(skip)}: " + "; ".join(f"{n} ({why})" for n, why in skip[:20]) + (" …" if len(skip) > 20 else "") if skip else "")
+    event(case, pipeline="email", file=name, sha=sha, ev_id=ev_id, stage="*", status="unpacked", message=msg[:1500], files=written, skipped=[{"entry": n, "why": w} for n, w in skip])
+    return {"status": "unpacked", "file": name, "files": written, "skipped": skip}
+
 def expand_zips(case, log=print):
     """Unpack every zip waiting in the inbox (see expand_zip). Runs before the pipelines so the unpacked files are processed in the same run."""
     inbox = box(case) / "inbox"
-    match = sorted({m for p in load_all(case) for m in p["match"]} or set(DEFAULT_MATCH))
+    match = match_all(case)
     out = []
     for z in sorted(p for p in inbox.glob("*") if p.is_file() and is_zip(p.name)):
         out.append(expand_zip(case, z, match))
@@ -398,13 +485,23 @@ def run_all(case, connectors_root, only=None, log=print):
     if not (box(case) / "inbox").is_dir() or not PIPE_LOCK.acquire(blocking=False):
         return []
     try:
-        results = [r for r in expand_zips(case, log) if r["status"] == "failed"]
-        for pipe in load_all(case):
-            if only and pipe["name"] != only:
-                continue
-            for f in waiting(case, pipe):
-                results.append(process_file(case, connectors_root, pipe, f))
-                log(f"pipeline {pipe['name']}: {results[-1]['status']} {f.name}")
+        results = []
+        for _round in range(MAIL_MAX_DEPTH + 1):                      # an email's attachments (and zips or emails among them) are filed in the same run
+            results += [r for r in expand_zips(case, log) if r["status"] == "failed"]
+            more = False
+            for pipe in load_all(case):
+                if only and pipe["name"] != only:
+                    continue
+                for f in waiting(case, pipe):
+                    r = process_file(case, connectors_root, pipe, f)
+                    results.append(r)
+                    log(f"pipeline {pipe['name']}: {r['status']} {f.name}")
+                    if r["status"] == "done" and is_mail(f.name) and r.get("path"):
+                        m = expand_mail(case, Path(r["path"]), r["ev_id"], match_all(case), r.get("provided", ""))
+                        log(f"dropbox email: {len(m['files'])} attachment(s) from {f.name}")
+                        more = more or bool(m["files"])
+            if not more:
+                break
         return results
     finally:
         PIPE_LOCK.release()

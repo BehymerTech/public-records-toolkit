@@ -6,7 +6,8 @@ or "<format> via LibreOffice") or why there is none ("no text layer" for a scann
 count of form feeds before a match plus one.
 Office files: Word, Excel and PowerPoint (2007 and later, including macro-enabled and template variants) and OpenDocument (LibreOffice,
 OpenOffice) are read with the standard library. Older binary formats (.doc, .xls, .ppt), RTF, WordPerfect, Works and Apple iWork files are
-converted first by LibreOffice (soffice --headless, with its own throwaway profile, so it works while LibreOffice is open), when it is installed."""
+converted first by LibreOffice (soffice --headless, with its own throwaway profile, so it works while LibreOffice is open), when it is installed.
+Emails saved as .eml or Outlook .msg files are read by datastore/mail.py (mode "email": headers, attachment list and message text)."""
 import html as _html, io, re, shutil, subprocess, tempfile, zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -147,6 +148,10 @@ def _pdf(data):
 def text(data, name=""):
     ext = Path(name).suffix.lower()
     try:
+        if ext in (".eml", ".msg"):
+            from datastore import mail
+            t, mode = mail.text(data, name)
+            return t[:MAX_CHARS], mode
         if data[:5] == b"%PDF-" or ext == ".pdf":
             t = _pdf(data)
             if t is None:

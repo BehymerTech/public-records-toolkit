@@ -1,12 +1,13 @@
 # Drop files in and get evidence
 
-**Goal:** turn a PDF, a scan, an office document or spreadsheet, a text file or a recording you were given into a searchable evidence item with the original kept untouched. **You need:** a running case (the dropbox is created the first time you open Workflows).
+**Goal:** turn a PDF, a scan, an office document or spreadsheet, an email, a text file or a recording you were given into a searchable evidence item with the original kept untouched. **You need:** a running case (the dropbox is created the first time you open Workflows).
 
 ## Steps
 1. Open **Workflows**.
-2. Drop one or more files on the **Dropbox** box (or click it to choose files, or paste a copied file). PDFs, images (PNG, JPEG, TIFF), text or Markdown files, office files (Word, Excel, PowerPoint, OpenDocument and RTF; older .doc, .xls and .ppt files need LibreOffice on this machine), saved web pages and captures, and audio or video recordings (transcribed on this machine once speech to text is set up: see [Transcribe audio and video](workflow-transcribe.md)) are accepted.
-3. Watch the file move: *waiting*, then *filed*. It takes seconds for a text PDF, a few seconds a page for a scan, and about a tenth of its length for a recording.
-4. Open the **Evidence** link in *What happened* to read the text and open the original.
+2. Drop one or more files on the **Dropbox** box (or click it to choose files, or paste a copied file). PDFs, images (PNG, JPEG, TIFF), text or Markdown files, office files (Word, Excel, PowerPoint, OpenDocument and RTF; older .doc, .xls and .ppt files need LibreOffice on this machine), saved web pages and captures, emails (`.eml`, and Outlook `.msg`), and audio or video recordings (transcribed on this machine once speech to text is set up: see [Transcribe audio and video](workflow-transcribe.md)) are accepted.
+3. **An email** (`.eml` as most mail programs save it, or Outlook's `.msg`) is filed as one evidence item titled with its subject, sender and date, holding the original file and its text: From, To, Cc, Date, Subject, the list of attachments and the message. Then each attachment goes through the dropbox as if you had dropped it, and its chain of custody names the email and the email's evidence item. A message attached to the email is filed the same way, with its own attachments. Small pictures in the message body (logos, signature icons) are not kept; attachments the dropbox does not read are listed in the log. To save an email: in Outlook, drag it to a folder (a `.msg`); in Gmail, open it, *More* > *Download message* (a `.eml`); in Apple Mail or Thunderbird, *File* > *Save As*.
+4. Watch the file move: *waiting*, then *filed*. It takes seconds for a text PDF, a few seconds a page for a scan, and about a tenth of its length for a recording.
+5. Open the **Evidence** link in *What happened* to read the text and open the original.
 
 ## What happens to the file
 - **Read.** Each page's text layer is used if it has one. A page with almost no text (a scan) is turned into an image and read by OCR on this computer; nothing leaves it.

@@ -19,7 +19,7 @@ def register(routes, ctx):
             out = {
                 "datastore": True,
                 "entities": pairs("SELECT type, COUNT(*) FROM entities GROUP BY type"),
-                "persons_with_state_id": one("SELECT COUNT(DISTINCT entity_id) FROM facts WHERE field='state_id'"),
+                "persons_with_state_id": one("SELECT COUNT(DISTINCT f.entity_id) FROM facts f JOIN entities e ON e.id=f.entity_id WHERE f.field='state_id' AND e.type='Person'"),
                 "ambiguous_buckets": one("SELECT COUNT(*) FROM facts WHERE field='bucket'"),
                 "facts": one("SELECT COUNT(*) FROM facts"),
                 "actions": pairs("SELECT status, COUNT(*) FROM actions GROUP BY status"),

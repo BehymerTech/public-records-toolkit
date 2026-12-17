@@ -95,9 +95,9 @@ async function renderMain(root, api) {
       await refresh();
     } catch (x) { msg.className = "msg err"; msg.textContent = `${file.name}: ${x.message}`; }
   }
-  const pick = h("input", { type: "file", multiple: true, accept: ".pdf,.png,.jpg,.jpeg,.tif,.tiff,.txt,.md,.csv,.tsv,.json,.html,.htm,.wacz,.mp3,.m4a,.wav,.ogg,.opus,.flac,.mp4,.m4v,.mov,.webm,.mkv,.docx,.docm,.dotx,.doc,.rtf,.odt,.ott,.wpd,.pages,.xlsx,.xlsm,.xltx,.xlsb,.xls,.ods,.ots,.numbers,.pptx,.pptm,.potx,.ppsx,.ppt,.pps,.odp,.otp,.key,.zip", "aria-label": "Choose files for the dropbox" });
+  const pick = h("input", { type: "file", multiple: true, accept: ".pdf,.png,.jpg,.jpeg,.tif,.tiff,.txt,.md,.csv,.tsv,.json,.html,.htm,.wacz,.mp3,.m4a,.wav,.ogg,.opus,.flac,.mp4,.m4v,.mov,.webm,.mkv,.docx,.docm,.dotx,.doc,.rtf,.odt,.ott,.wpd,.pages,.xlsx,.xlsm,.xltx,.xlsb,.xls,.ods,.ots,.numbers,.pptx,.pptm,.potx,.ppsx,.ppt,.pps,.odp,.otp,.key,.eml,.msg,.zip", "aria-label": "Choose files for the dropbox" });
   pick.addEventListener("change", async () => { for (const f of pick.files) await send(f); pick.value = ""; });
-  const drop = h("div", { class: "dropzone big", tabindex: 0 }, icon("dropbox", 22), " Drop PDFs, scans, office documents and spreadsheets, text, web captures, recordings or a zip of them here, paste them, or choose files: ", pick);
+  const drop = h("div", { class: "dropzone big", tabindex: 0 }, icon("dropbox", 22), " Drop PDFs, scans, office documents and spreadsheets, emails, text, web captures, recordings or a zip of them here, paste them, or choose files: ", pick);
   drop.addEventListener("dragover", (ev) => { ev.preventDefault(); drop.classList.add("over"); });
   drop.addEventListener("dragleave", () => drop.classList.remove("over"));
   drop.addEventListener("drop", async (ev) => { ev.preventDefault(); drop.classList.remove("over"); for (const f of ev.dataTransfer.files) await send(f); });
