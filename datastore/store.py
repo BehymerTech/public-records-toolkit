@@ -201,6 +201,8 @@ def _migrate(con):
         con.execute("UPDATE links SET basis=note WHERE basis='' AND note!=''")
         con.execute("ALTER TABLE links DROP COLUMN confidence")
     _allow_rumored(con)
+    if {r[1] for r in con.execute("PRAGMA table_info(facts)")} and con.execute("SELECT 1 FROM sqlite_master WHERE name='entities'").fetchone():
+        mirror_eins(con)                           # organizations' EINs show as their official ID (older databases stored them only as ein)
     fresh_fts = con.execute("SELECT 1 FROM sqlite_master WHERE name='evidence_fts'").fetchone() is None
     con.execute("CREATE VIRTUAL TABLE IF NOT EXISTS evidence_fts USING fts5(text_md, content='evidence_files', tokenize='unicode61 remove_diacritics 2')")
     # aliases made by an earlier version of join were stored as facts; they now live in entity_aliases
@@ -263,6 +265,39 @@ def add_fact(con, entity_id, field, value="", note="", date=None, evidence="", u
                  evidence, url, tier, related, record_ref, match_basis, loaded_from))
     if cur.rowcount > 0:   # only a real change moves the last-update date
         con.execute("UPDATE entities SET updated=? WHERE id=?", (today(), entity_id))
+    if field == "ein":
+        _ein_as_official_id(con, entity_id, value, date, evidence, url, tier, record_ref, match_basis, loaded_from)
+
+EIN_NOTE = "Federal EIN, shown as this record's official ID (the same field as an educator's state ID) so records can be checked and merged on it."
+
+
+def ein_display(value):
+    """A 9-digit EIN as 12-3456789, or '' when the value is not one."""
+    d = re.sub(r"\D", "", str(value or ""))
+    return f"{d[:2]}-{d[2:]}" if len(d) == 9 and d != "000000000" else ""
+
+
+def _ein_as_official_id(con, entity_id, value, date=None, evidence="", url="", tier="", record_ref="", match_basis="", loaded_from=""):
+    """An organization's EIN is its official ID: copy it into state_id, the field the record list, duplicate check and merge compare.
+    People are left alone (an EIN on a person is a sole proprietor's, not their identity)."""
+    ein = ein_display(value)
+    row = con.execute("SELECT type FROM entities WHERE id=?", (entity_id,)).fetchone()
+    if not ein or not row or row[0] == "Person":
+        return
+    if con.execute("SELECT 1 FROM facts WHERE entity_id=? AND field='state_id' AND value=?", (entity_id, ein)).fetchone():
+        return
+    add_fact(con, entity_id, "state_id", ein, note=EIN_NOTE, date=date, evidence=evidence, url=url, tier=tier,
+             record_ref=record_ref, match_basis=match_basis or "ein", loaded_from=loaded_from)
+
+
+def mirror_eins(con):
+    """Give every organization that has an ein fact the matching official ID (state_id). Returns how many were added."""
+    rows = con.execute("""SELECT f.entity_id, f.value, f.date, f.source_evidence, f.source_url, f.tier, f.record_ref, f.match_basis, f.loaded_from
+                          FROM facts f JOIN entities e ON e.id=f.entity_id WHERE f.field='ein' AND e.type!='Person'""").fetchall()
+    before = con.execute("SELECT COUNT(*) FROM facts WHERE field='state_id'").fetchone()[0]
+    for r in rows:
+        _ein_as_official_id(con, *r)
+    return con.execute("SELECT COUNT(*) FROM facts WHERE field='state_id'").fetchone()[0] - before
 
 def by_identifier(con, field, value):
     r = con.execute("SELECT entity_id FROM facts WHERE field=? AND value=? LIMIT 1", (field, value)).fetchone()

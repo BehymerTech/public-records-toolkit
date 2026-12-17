@@ -43,6 +43,10 @@ def create(con, type_, f, force=False):
         no, ein = _s(f.get("entity_no"), 40), _s(f.get("ein"), 20)
         if ein and not re.fullmatch(r"\d{2}-?\d{7}", ein):
             raise ValueError("an EIN looks like 12-3456789")
+        hit = store.by_identifier(con, "state_id", store.ein_display(ein)) if ein else None
+        if hit:                                     # the EIN is the organization's official ID: another name for a record already held
+            hname = con.execute("SELECT name FROM entities WHERE id=?", (hit,)).fetchone()[0]
+            return {"id": hit, "name": hname, "created": False, "existing": [{"id": hit, "name": hname}], "reason": "that EIN"}
         row = con.execute("SELECT id, name FROM entities WHERE type='Business' AND lower(name)=lower(?)", (name,)).fetchone()
         if row:
             return {"id": row[0], "name": row[1], "created": False, "existing": [{"id": row[0], "name": row[1]}], "reason": "that name"}

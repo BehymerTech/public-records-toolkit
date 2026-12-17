@@ -19,6 +19,21 @@ class Create(unittest.TestCase):
         self.assertFalse(create.create(self.con, "Person", {"first": "Other", "last": "Name", "state_id": "XX123"})["created"])   # same state ID
         with self.assertRaises(ValueError): create.create(self.con, "Person", {"first": "A", "last": "B", "birth_year": "80"})
 
+    def test_an_organizations_ein_is_its_official_id(self):
+        biz = create.create(self.con, "Business", {"name": "Quennell Arts Fund", "ein": "990000001"})
+        ids = [r[0] for r in self.con.execute("SELECT value FROM facts WHERE entity_id=? AND field='state_id'", (biz["id"],))]
+        self.assertEqual(ids, ["99-0000001"])                                          # shown like an educator's state ID
+        again = create.create(self.con, "Business", {"name": "Quennell Arts Fund, Inc.", "ein": "99-0000001"})
+        self.assertEqual((again["created"], again["id"], again["reason"]), (False, biz["id"], "that EIN"))
+        p = store.add_entity(self.con, "Person", "Orla Dunmorrow")
+        store.add_fact(self.con, p, "ein", "990000002")                                   # a sole proprietor's EIN is not a person's ID
+        self.assertIsNone(self.con.execute("SELECT 1 FROM facts WHERE entity_id=? AND field='state_id'", (p,)).fetchone())
+        old = store.add_entity(self.con, "Business", "Twinley Booster Club")              # stored before EINs were copied
+        self.con.execute("INSERT INTO facts(id,entity_id,field,value,source_evidence) VALUES ('zz1',?,'ein','990000003','EV-0001')", (old,))
+        self.assertEqual(store.mirror_eins(self.con), 1)
+        self.assertEqual(self.con.execute("SELECT value, source_evidence FROM facts WHERE entity_id=? AND field='state_id'", (old,)).fetchone(), ("99-0000003", "EV-0001"))
+        self.assertEqual(store.mirror_eins(self.con), 0)
+
     def test_business_and_address_required_fields(self):
         with self.assertRaises(ValueError): create.create(self.con, "Business", {})
         with self.assertRaises(ValueError): create.create(self.con, "Business", {"name": "Acme LLC", "ein": "123"})
