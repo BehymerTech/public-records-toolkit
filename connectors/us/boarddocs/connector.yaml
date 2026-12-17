@@ -4,12 +4,17 @@ title: BoardDocs public meeting list and detailed agenda text
 tier: T1
 sensitivity: normal
 fetch: python3 fetch.py
+timeout: 1800
 inputs:
   - {name: site, type: string, required: true, note: "e.g. https://go.boarddocs.com/<state>/<district>/Board.nsf"}
   - {name: committee, type: string, required: true, note: "committee id from the BoardDocs site"}
   - {name: from, type: date, required: true, since_last_run: true, initial: "{today-365d}", note: "first day to read. {last_run} (the default): the first run looks back a year, later runs only since the last successful run"}
   - {name: to, type: date, required: true}
   - {name: limit, type: integer, required: false, note: "max meetings per run, default 10"}
+  - {name: meetings, type: string, required: false, note: "only these meeting ids (comma-separated), e.g. from the board watch"}
+  - {name: attachments, type: string, required: false, note: "yes: also save every file the printed agenda links to, with its text; default no"}
+  - {name: max_files, type: integer, required: false, note: "attachments per meeting, default 60, at most 200"}
+  - {name: known, type: string, required: false, note: "JSON {meeting id: fingerprint}: a meeting whose agenda and file list are unchanged is skipped (set by the board watch)"}
   - {name: fixture, type: path, required: false, note: "offline JSON; used by tests"}
 emits:
   evidence: {type: document}
@@ -17,4 +22,4 @@ emits:
     - {kind: event}
 polling: {recommended: weekly, minimum: daily}
 rate_limit: 1 req/s
-terms_note: "Public meeting agendas published by the public body. Agenda text is saved as evidence; vote parsing is not done by this connector."
+terms_note: "Public meeting agendas and the files they link to, published by the public body. Agenda text (and, when asked, the attached files with their text) is saved as evidence; vote parsing is not done by this connector. Attachments can name students: keep them inside the case."

@@ -21,6 +21,7 @@ SHOTS = {
                      " [...document.querySelectorAll('button.link')].find(b => b.textContent.startsWith('add all'))?.click();"
                      " document.getElementById('pk-title').value = 'Findings for counsel'; document.getElementById('pk-aud').value = 'counsel';"
                      " [...document.querySelectorAll('button.primary')].find(b => b.textContent === 'Preview')?.click(); })()"),
+    "boardwatch-light": ("#workflows/boardwatch/riverton-board", "light", 1400, 1000, ""),
     "sweeps-light": ("#workflows/sweeps/riverton-staff", "light", 1400, 1000,
                      "[...document.querySelectorAll('tbody button.link')].find(b => b.textContent.startsWith('Twinley'))?.click()"),
 }

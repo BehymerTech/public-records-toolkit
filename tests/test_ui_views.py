@@ -304,6 +304,27 @@ class Lifecycle(Base):
         self.assertEqual((s, r["done"]), (200, 2))
         self.assertEqual(self.get(f"/api/actions/{p['id']}")[1]["children"], [])
 
+    def test_board_watch(self):
+        site = "https://go.boarddocs.com/zz/riverton/Board.nsf"
+        self.assertEqual(self.call("POST", "/api/boardwatch", {"name": "terms", "platform": "boarddocs", "site": site, "committee": "ZZCOMMITTEE1"})[0], 400)
+        self.assertEqual(self.call("POST", "/api/boardwatch", {"name": "x", "platform": "boarddocs", "site": site})[0], 400)          # needs the committee
+        self.assertEqual(self.call("POST", "/api/boardwatch", {"name": "x", "platform": "boarddocs", "site": "http://example.org", "committee": "ZZCOMMITTEE1"})[0], 400)
+        s, r = self.call("POST", "/api/boardwatch", {"name": "Riverton Board", "platform": "boarddocs", "site": site, "committee": "ZZCOMMITTEE1", "title": "Riverton board"})
+        self.assertEqual((s, r["name"]), (200, "riverton-board"))
+        s, t = self.call("POST", "/api/boardwatch/terms", {"term": "Quennell, Orla", "note": "coach"})
+        self.assertEqual(s, 200)
+        self.assertEqual(self.call("POST", "/api/boardwatch/terms", {"term": "Orla"})[0], 400)
+        d = self.get("/api/boardwatch")[1]
+        self.assertEqual((d["watches"][0]["name"], d["watches"][0]["schedule"], d["terms"][0]["term"]), ("riverton-board", "manual", "Quennell, Orla"))
+        self.assertEqual(self.call("PUT", f"/api/boardwatch/terms/{t['id']}", {"active": False})[0], 200)
+        w = self.get("/api/boardwatch/riverton-board")[1]
+        self.assertEqual((w["watch"]["task"], w["terms"], w["meetings"]), ("WATCH-riverton-board", [], []))
+        self.assertEqual(self.call("PUT", "/api/boardwatch/riverton-board/schedule", {"schedule": "daily"})[1], {"schedule": "daily"})
+        self.assertEqual(self.call("PUT", "/api/boardwatch/riverton-board/schedule", {"schedule": "hourly"})[0], 400)
+        self.assertEqual(self.call("DELETE", f"/api/boardwatch/terms/{t['id']}")[0], 200)
+        self.assertEqual(self.call("DELETE", "/api/boardwatch/riverton-board")[0], 200)
+        self.assertEqual(self.get("/api/boardwatch/riverton-board")[0], 404)
+
     def test_sweeps(self):
         s, r = self.call("POST", "/api/sweeps", {"name": "Riverton Nurses", "title": "Riverton nurses", "title_filter": "NURSE"})
         self.assertEqual(s, 200)

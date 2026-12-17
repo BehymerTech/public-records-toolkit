@@ -564,3 +564,58 @@ CREATE TABLE IF NOT EXISTS case_rule_log (
   detail   TEXT NOT NULL DEFAULT '',
   actor    TEXT NOT NULL DEFAULT ''
 );
+
+-- Board watch: public meeting portals (BoardDocs, Diligent Community) checked for new or amended meetings. Each new meeting's agenda and the
+-- files it links to are filed as evidence by the portal's connector; the case's saved name searches (watch_terms) are run over their text, and
+-- every mention found goes to Triage under the watch's task (WATCH-<name>). See datastore/boardwatch.py.
+CREATE TABLE IF NOT EXISTS board_watches (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL UNIQUE,                          -- short name: letters, digits, hyphens
+  title       TEXT NOT NULL DEFAULT '',
+  platform    TEXT NOT NULL CHECK (platform IN ('boarddocs','diligent')),
+  site        TEXT NOT NULL,                                 -- BoardDocs site (…/Board.nsf) or Diligent portal root
+  committee   TEXT NOT NULL DEFAULT '',                      -- BoardDocs committee id
+  start       TEXT NOT NULL,                                 -- the first meeting date read
+  action_id   TEXT,                                          -- its Triage task
+  created     TEXT NOT NULL,
+  updated     TEXT NOT NULL,
+  checked     TEXT NOT NULL DEFAULT '',
+  last_result TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS board_watch_meetings (
+  watch_id     TEXT NOT NULL REFERENCES board_watches(id) ON DELETE CASCADE,
+  meeting_key  TEXT NOT NULL,                                -- the portal's meeting id
+  meeting_date TEXT NOT NULL DEFAULT '',
+  title        TEXT NOT NULL DEFAULT '',
+  fingerprint  TEXT NOT NULL DEFAULT '',                     -- agenda words and file list: a change means the agenda was amended
+  ev_ids       TEXT NOT NULL DEFAULT '',                     -- every evidence item filed for it, '; '-separated (one per version)
+  files        INTEGER NOT NULL DEFAULT 0,
+  hits         INTEGER NOT NULL DEFAULT 0,
+  checked      TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (watch_id, meeting_key)
+);
+-- The case's saved name searches, run on every watched meeting. kind name: 'First Last' or 'Last, First' (both orders, middle names and
+-- initials, a hyphen or a space in a double surname, and the name variants recorded on Workflows > Sweeps); kind words: the words as written.
+CREATE TABLE IF NOT EXISTS watch_terms (
+  id       TEXT PRIMARY KEY,
+  term     TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  kind     TEXT NOT NULL DEFAULT 'name' CHECK (kind IN ('name','words')),
+  note     TEXT NOT NULL DEFAULT '',
+  active   INTEGER NOT NULL DEFAULT 1,
+  created  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS board_watch_hits (
+  id          TEXT PRIMARY KEY,
+  watch_id    TEXT NOT NULL REFERENCES board_watches(id) ON DELETE CASCADE,
+  meeting_key TEXT NOT NULL,
+  term        TEXT NOT NULL,
+  ev_id       TEXT NOT NULL,
+  file        TEXT NOT NULL,                                 -- the file's name in the evidence item
+  page        INTEGER NOT NULL DEFAULT 1,
+  excerpt     TEXT NOT NULL,                                 -- the line, withheld words blanked (case rules)
+  url         TEXT NOT NULL DEFAULT '',
+  action_id   TEXT,                                          -- the Triage sub-task that reported it
+  created     TEXT NOT NULL,
+  UNIQUE (watch_id, meeting_key, term, file, page, excerpt)
+);
+CREATE INDEX IF NOT EXISTS idx_board_watch_hits ON board_watch_hits(watch_id, meeting_key);
