@@ -1,0 +1,18 @@
+id: tool-transcribe-existing
+kind: job                      # works on the case itself: adds a transcript beside recordings already in evidence
+once: true
+jurisdiction: any
+title: Transcribe audio and video already in evidence (speech to text on this machine)
+tier: T3
+sensitivity: normal
+fetch: python3 fetch.py
+timeout: 7200
+inputs:
+  - {name: items, type: string, required: false, note: "only these evidence IDs, comma separated (default: every item with a recording that has no transcript)"}
+  - {name: limit, type: integer, required: false, note: "recordings per run (default 5, cap 50); the rest wait for the next run"}
+  - {name: redo, type: string, required: false, note: "evidence IDs to transcribe again even if they have a transcript or were tried"}
+emits:
+  files: [text/<recording>-transcript.txt]
+polling: {recommended: daily, minimum: daily}
+rate_limit: none (local processing)
+terms_note: "Runs on this machine only (ffmpeg, then faster-whisper speech to text). The recording is never touched. The transcript is added to the item as text/<name>-transcript.txt with its SHA-256, noted in the chain of custody and indexed for Search, with each line's time in the recording. A machine transcript can mishear names and numbers: check the recording before quoting it. About ten times faster than real time on a recent processor."

@@ -1,0 +1,15 @@
+id: tool-speech-setup
+kind: job                      # sets up speech to text on this machine; touches no case data
+once: true
+jurisdiction: any
+title: Set up speech to text on this machine (installs faster-whisper; needed once before transcribing)
+tier: T3
+sensitivity: normal
+fetch: python3 fetch.py
+timeout: 3600
+inputs:
+  - {name: model, type: string, required: false, note: "model to fetch now (default small.en, about 0.5 GB); base.en is smaller and less accurate, medium.en larger and slower"}
+emits:
+  files: []
+rate_limit: one setup at a time
+terms_note: "Downloads and installs software: faster-whisper and its libraries from the Python Package Index (about 400 MB) into its own folder (~/.local/share/public-records-toolkit/stt), so nothing else on the machine changes, then fetches the speech model from Hugging Face (about 0.5 GB for small.en). Needs ffmpeg. Run it once; running it again only checks the setup."

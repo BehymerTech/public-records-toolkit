@@ -3,7 +3,7 @@
     <case>/config/pipelines/pdf-dropbox.yaml
         pipeline: pdf-dropbox
         title: PDFs and images to searchable evidence
-        match: ["*.pdf", "*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.txt", "*.md", "*.csv", "*.tsv", "*.json", "*.html", "*.htm", "*.wacz"]
+        match: ["*.pdf", "*.png", ..., "*.wacz", "*.mp3", "*.mp4", ...]     (recordings are transcribed by the text step)
         stages:
           - {id: text,     connector: tool-pdf-ocr,       inputs: {file: "{file}", work_dir: "{work_dir}"}}
           - {id: pay,      connector: tool-pay-history,   inputs: {file: "{file}", work_dir: "{work_dir}"}}   # optional: pay records in HR lists
@@ -28,7 +28,8 @@ import yaml
 from . import config, run as runner
 
 FOLDERS = ("inbox", "processing", "processed", "failed", "duplicates", "work")
-DEFAULT_MATCH = ["*.pdf", "*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.txt", "*.md", "*.csv", "*.tsv", "*.json", "*.html", "*.htm", "*.wacz"]
+DEFAULT_MATCH = ["*.pdf", "*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.txt", "*.md", "*.csv", "*.tsv", "*.json", "*.html", "*.htm", "*.wacz",
+                 "*.mp3", "*.m4a", "*.wav", "*.ogg", "*.opus", "*.flac", "*.mp4", "*.m4v", "*.mov", "*.webm", "*.mkv"]     # recordings are transcribed by the text step
 DEFAULT = {"pipeline": "pdf-dropbox", "title": "PDFs and images to searchable evidence",
            "match": DEFAULT_MATCH,
            "stages": [{"id": "text", "connector": "tool-pdf-ocr", "inputs": {"file": "{file}", "work_dir": "{work_dir}"}},
@@ -265,7 +266,7 @@ def _process_stages(case, specs, pipe, path, sha, name):
         except ValueError:
             src = {}
         shutil.move(str(side), work / "source.json")
-    provided = f"captured by hand per connector {src['connector']} ({src.get('title', '')}); source page {src.get('url', '')}; {src.get('ref', '')}".strip(" ;") if src.get("connector") else \
+    provided = src["provided"] if src.get("provided") else f"captured by hand per connector {src['connector']} ({src.get('title', '')}); source page {src.get('url', '')}; {src.get('ref', '')}".strip(" ;") if src.get("connector") else \
         f"unpacked from the zip {src['from_zip']} (SHA-256 {src.get('zip_sha', '')}), entry {src.get('zip_entry', '')}" if src.get("from_zip") else ""
     ctx = {"file": str(held), "name": name, "sha": sha, "work_dir": str(work), "ev_id": "", "provided_by": provided, "source_url": src.get("url", "")}
     event(case, pipeline=pipe["name"], file=name, sha=sha, stage="*", status="running")

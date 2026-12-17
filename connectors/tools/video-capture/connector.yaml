@@ -1,0 +1,17 @@
+id: tool-video-capture
+kind: job                      # puts a downloaded recording in the case's dropbox, which transcribes it and files it as evidence
+once: true
+jurisdiction: any
+title: Save a public video or audio recording from a link (YouTube and other sites), transcribed and filed as evidence
+tier: T3
+sensitivity: normal
+fetch: python3 fetch.py
+timeout: 7200
+inputs:
+  - {name: url, type: string, required: true, note: "the public page of the recording, e.g. a YouTube video or a meeting archive"}
+  - {name: keep, type: string, required: false, note: "video (default, up to 720p) | audio (smaller: the sound only)"}
+  - {name: max_hours, type: number, required: false, note: "refuse recordings longer than this (default 6)"}
+emits:
+  files: [the recording, its transcript]
+rate_limit: one recording per run
+terms_note: "Downloads one public recording with yt-dlp (no login, no cookies) and puts it in the dropbox with its page, title, channel and upload date. The dropbox transcribes it on this machine and files it as evidence with its SHA-256. A site's terms may limit downloading: the investigator decides whether to proceed. Private, members-only or login-only recordings are not fetched."
