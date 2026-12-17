@@ -1,0 +1,27 @@
+# Set handling rules for sensitive records
+
+**Goal:** write down, once, how particular records may be handled (a voter-file extract that never leaves the case, a court record that may be sealed, a lead that is only a rumor, a minor's name) and have the toolkit hold to it every time something is shared. **You need:** nothing beyond the case.
+
+## The rules
+- **Internal only**: the record never leaves the case. A share or packet that holds it is refused until it is taken out.
+- **Counsel first**: the record leaves only after you type who cleared it and when (for example "counsel cleared it on 2026-12-20"). The sign-off is logged on the rule and printed in the share's summary under *Cleared before sharing*.
+- **Ask first**: the same, for records the decision-maker wants to be asked about first.
+- **Rumor**: the record may leave, but it is labelled `[RUMOR: …]` wherever it appears.
+- **Withhold words**: the words (a minor's name, say) become `[withheld]` in every summary that leaves the case, and an original file whose text holds them is held back.
+- **Withhold a kind of fact**: facts of that field (for example `birth_date`) are left out of every share.
+
+A rule is about one record: a person or organization (it covers their facts), an evidence item, a connection, a finding or a data table; or about words, or a kind of fact. A rule on a connection shows on the pages of both people it joins.
+
+## Steps
+1. Open the record (a person, an evidence item) and use **add a case rule** under its title; or open **Case rules** in the menu and use **Add a rule**, where connections, terms and fact fields can be chosen too.
+2. Give a short label ("possibly sealed", "voter-file extract") and say why and who decided. The label shows on the record's page.
+3. When you build a share, the preview lists anything a rule stops or that needs a sign-off. Type the sign-off beside each one and build the preview again.
+4. To lift a rule, **turn off** it on the Case rules page. Its history (made, changed, turned off, every sign-off) stays.
+
+## Check your work
+- The rules are part of the case, not the toolkit: nothing about your case is written into the program.
+- A withheld word is matched as a whole word, case ignored. A name spelled another way needs its own rule.
+- Withholding a word cannot edit a PDF: that is why an original holding it stays behind. Share an extract you made by hand if it must go.
+
+## Related
+- [Share findings with someone](workflow-share.md)

@@ -537,3 +537,30 @@ CREATE TABLE IF NOT EXISTS role_rules (
   credential_pattern TEXT NOT NULL,
   note               TEXT NOT NULL DEFAULT ''
 );
+
+-- Case rules (datastore/caserules.py): the investigator's standing handling rules for particular records, kept with the case and enforced when anything
+-- leaves it (a share bundle, a packet). internal_only: never leaves the case. counsel_first / ask_first: leaves only with a person's recorded sign-off.
+-- rumor: may leave, labelled as a rumor every time. withhold_term: these words are replaced with [withheld] in anything that leaves; an original file
+-- whose text holds them is held back. withhold_field: facts of this field never leave (target_id is the field name, e.g. birth_date).
+CREATE TABLE IF NOT EXISTS case_rules (
+  id           TEXT PRIMARY KEY,                            -- uuid4
+  kind         TEXT NOT NULL CHECK (kind IN ('internal_only','counsel_first','ask_first','rumor','withhold_term','withhold_field')),
+  target_type  TEXT NOT NULL CHECK (target_type IN ('entity','evidence','link','finding','table','term','field')),
+  target_id    TEXT NOT NULL,                               -- entity or link id, EV id, finding id, table name, the words, or the fact field
+  label        TEXT NOT NULL DEFAULT '',                    -- shown wherever the record is shown: 'possibly sealed', 'rumor: unconfirmed'
+  note         TEXT NOT NULL DEFAULT '',                    -- why, and who decided
+  active       INTEGER NOT NULL DEFAULT 1,
+  created      TEXT NOT NULL,
+  updated      TEXT,
+  actor        TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_case_rules_target ON case_rules(target_type, target_id);
+-- What happened to each rule: made, changed, turned off, and every sign-off given to let a record leave the case.
+CREATE TABLE IF NOT EXISTS case_rule_log (
+  id       INTEGER PRIMARY KEY,
+  rule_id  TEXT NOT NULL,
+  at       TEXT NOT NULL,
+  what     TEXT NOT NULL,                                   -- created | changed | off | on | signed_off
+  detail   TEXT NOT NULL DEFAULT '',
+  actor    TEXT NOT NULL DEFAULT ''
+);

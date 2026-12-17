@@ -12,3 +12,6 @@
 ## Check your work
 - The bundle holds `SUMMARY.md`, `MANIFEST.csv` (a SHA-256 for every file) and `originals/`, where every file keeps its original name (a repeated name gets " (2)" before the extension). `MANIFEST.csv` shows which evidence item each file came from. The recipient can re-hash the files to confirm nothing changed.
 - Confirm the recipient should have this and that the sources allow redistribution. The toolkit sends nothing and cannot take it back.
+
+## Case rules
+Records with a [case rule](workflow-caserules.md) are handled by it: an internal-only record stops the share, a counsel-first or ask-first record needs a typed sign-off, rumors are labelled, withheld words are blanked and withheld kinds of fact are left out. The preview says which.

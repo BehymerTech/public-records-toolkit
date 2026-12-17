@@ -65,7 +65,8 @@ export async function render(root, api, arg = "") {
     return { ev_ids: ids, ev_notes: notes };
   };
   const maxMb = h("input", { id: "s-mb", type: "number", min: 1, max: 500, value: 100, "aria-label": "Size limit in megabytes" });
-  const body = () => ({ max_mb: Number(maxMb.value) || 100, entity_ids: [...picked.keys()], fact_ids: [...picked.values()].flatMap((p) => [...p.chosen]), ...opts, ...evList(), title: titleBox.value, narrative: narrBox.value });
+  const signoffs = {};                                         // case rules that need a person's sign-off: rule id -> what they recorded
+  const body = () => ({ signoffs, max_mb: Number(maxMb.value) || 100, entity_ids: [...picked.keys()], fact_ids: [...picked.values()].flatMap((p) => [...p.chosen]), ...opts, ...evList(), title: titleBox.value, narrative: narrBox.value });
   const orig = h("input", { type: "checkbox", id: "s-orig", checked: true }), birth = h("input", { type: "checkbox", id: "s-birth" });
   orig.addEventListener("change", () => (opts.include_originals = orig.checked));
   birth.addEventListener("change", () => (opts.include_birth = birth.checked));
@@ -92,8 +93,16 @@ export async function render(root, api, arg = "") {
         } catch (e) { if (e.name !== "AbortError") { msg.className = "msg err"; msg.textContent = e.message; } }
       });
       if (!navigator.share) dev.disabled = true;
-      out.replaceChildren(
-        h("p", { class: "small" }, `${d.people} people, ${d.facts} facts, ${d.evidence.length} evidence items${opts.include_originals ? `, ${(d.bytes / 1048576).toFixed(1)} MB of originals` : ""}.${d.skipped_birth ? ` ${d.skipped_birth} birth-date facts left out.` : ""}`),
+      const r = d.rules || { blocked: [], needs_signoff: [], signed: [], held_files: [] };
+      const ruleBox = [];
+      if (r.blocked.length) ruleBox.push(h("div", { class: "notice" }, h("strong", {}, "Internal only: take these out before sharing. "), h("ul", {}, r.blocked.map((b) => h("li", {}, `${b.target_type} ${b.target_id}${b.label ? ` (${b.label})` : ""}: ${b.why}`)))));
+      if (r.needs_signoff.length) ruleBox.push(h("div", { class: "notice" }, h("strong", {}, "Needs a sign-off. "), "Record who cleared each one (it is logged with the rule and printed in the summary), then build the preview again.",
+        h("ul", {}, r.needs_signoff.map((b) => { const inp = h("input", { size: 40, placeholder: "e.g. counsel cleared it on 2026-12-20", "aria-label": `Sign-off for ${b.target_id}` }); inp.addEventListener("input", () => { if (inp.value.trim()) signoffs[b.rule_id] = inp.value.trim(); else delete signoffs[b.rule_id]; });
+          return h("li", {}, `${b.target_type} ${b.target_id}${b.label ? ` (${b.label})` : ""}: ${b.why} `, inp); }))));
+      if (r.held_files.length) ruleBox.push(h("p", { class: "small" }, `Originals held back because their text holds a withheld term: ${r.held_files.join(", ")}.`));
+      if (d.refusal) { zip.disabled = true; dev.disabled = true; }
+      out.replaceChildren(...ruleBox,
+        h("p", { class: "small" }, `${d.people} people, ${d.facts} facts, ${d.evidence.length} evidence items${opts.include_originals ? `, ${(d.bytes / 1048576).toFixed(1)} MB of originals` : ""}.${d.skipped_birth ? ` ${d.skipped_birth} birth-date facts left out.` : ""}${d.withheld_facts ? ` ${d.withheld_facts} facts of a withheld kind left out.` : ""}`),
         h("pre", {}, d.markdown),
         h("p", { class: "notice" }, "Check this before sending: it is case material. Make sure the person you send it to should have it, and that the sources allow redistribution. The toolkit sends nothing itself."),
         h("div", {}, zip, " ", copy, " ", mail, " ", dev));

@@ -15,6 +15,7 @@ OUT = ROOT / "docs" / "screenshots"
 SHOTS = {
     "connectors-light": ("#workflows/connectors", "light", 1400, 900, ""),
     "connectors-neon-night": ("#workflows/connectors", "neon-night", 1400, 900, ""),
+    "caserules-light": ("#caserules", "light", 1400, 900, "document.querySelector('details.gap')?.removeAttribute('open')"),
     "sweeps-light": ("#workflows/sweeps/riverton-staff", "light", 1400, 1000,
                      "[...document.querySelectorAll('tbody button.link')].find(b => b.textContent.startsWith('Twinley'))?.click()"),
 }

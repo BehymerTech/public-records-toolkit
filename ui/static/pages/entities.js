@@ -1,5 +1,5 @@
 // Entities page (route #entities): search people, businesses and addresses; open one for its facts grouped by field, with sources.
-import { h, qs, evLinks, pager, sortHead, commentsPanel, tabs } from "/app.js";
+import { h, qs, evLinks, pager, sortHead, commentsPanel, tabs, rulesBanner } from "/app.js";
 import { captureForm } from "/capture.js";
 import { candidatesBlock } from "/exemptpick.js";
 import { icon, typeIcon, platformBadge, platformOf } from "/icons.js";
@@ -274,6 +274,7 @@ async function detail(root, api, id, all = false, tab = "") {
   const nConn = (d.incoming || []).length + (d.connections || []).length + (d.findings || []).length + (d.claims || []).length + (d.actions || []).length;
   if (tab === "lookups" && !hasLookups) tab = "";
   root.replaceChildren(h("a", { class: "back", href: "#entities" }, "← Entities"), h("h2", {}, main ? h("img", { class: "avatar", src: "/api/photos/" + main.id, alt: "Photo of " + e.name, loading: "lazy" }) : h("span", { class: "avatar ph", title: e.type }, typeIcon(e.type, 30, e.name)), e.name, " ", h("span", { class: "badge pending" }, e.type)),
+    rulesBanner(api, "entity", id),
     h("p", { class: "small" }, h("a", { href: "#timeline/" + id }, "Plot on timeline"), " · ", h("a", { href: "#connections/@" + id }, "Show connections"), " · ", h("a", { href: "#share/" + id }, "Share")),
     descriptionBlock(api, e, d.narrative_task),
     tagsBlock(api, e, d.tags || [], again),

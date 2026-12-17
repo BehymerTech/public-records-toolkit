@@ -9,6 +9,7 @@
  {"id": "workflow-dropbox", "title": "Drop files in and get evidence", "path": "docs/help/workflow-dropbox.md", "group": "Workflows", "summary": "PDFs and scans are read, OCR'd and filed as evidence."},
  {"id": "workflow-manual-capture", "title": "Capture a record by hand", "path": "docs/help/workflow-manual-capture.md", "group": "Workflows", "summary": "Exact steps for sources that need a person, then upload."},
  {"id": "workflow-backup", "title": "Back up the case automatically", "path": "docs/help/workflow-backup.md", "group": "Workflows", "summary": "Nightly backups that keep the newest few copies."},
+ {"id": "workflow-caserules", "title": "Set handling rules for sensitive records", "path": "docs/help/workflow-caserules.md", "group": "Workflows", "summary": "Internal only, counsel first, rumors, withheld names: enforced on every share."},
  {"id": "workflow-share", "title": "Share findings with someone", "path": "docs/help/workflow-share.md", "group": "Workflows", "summary": "Build a bundle with hashes and originals; you send it."},
  {"id": "workflow-social", "title": "Track social media handles", "path": "docs/help/workflow-social.md", "group": "Workflows", "summary": "Record accounts and who runs them."},
  {"id": "workflow-cleanup", "title": "Clean up entity data", "path": "docs/help/workflow-cleanup.md", "group": "Workflows", "summary": "Edit, correct and delete with a trail."},

@@ -182,7 +182,7 @@ class Smoke(unittest.TestCase):
     def test_the_menu_is_grouped_and_labeled(self):
         js = """return [...document.querySelectorAll('#nav > *')].map((x) => x.classList.contains('navgroup') ? x.dataset.group + ':' + [...x.querySelectorAll('a')].map((a) => a.getAttribute('href').slice(1)).join(',') : x.getAttribute('href').slice(1));"""
         r = self.visit([["#dashboard", ["#nav .navgroup"], js]])["#dashboard"]
-        self.assertEqual(r["after"], ["dashboard", "Work:triage,search,workflows", "Case:evidence,entities,findings,documents", "Analyze:timeline,connections,boards,share", "help", "settings"])
+        self.assertEqual(r["after"], ["dashboard", "Work:triage,search,workflows", "Case:evidence,entities,findings,documents,caserules", "Analyze:timeline,connections,boards,share", "help", "settings"])
         self.assertEqual(r["errors"], [])
 
     def test_a_record_page_is_split_into_tabs(self):

@@ -894,6 +894,57 @@ class ShareApi(Base):
         self.assertEqual(call("GET", f"/api/share/saved/{rec['id']}/zip")[0], 404)
         self.assertEqual(call("DELETE", "/api/share/saved/../../x")[0], 404)
 
+    def test_case_rules_stop_need_signoff_label_and_withhold(self):
+        def call(method, path, body=None):
+            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+            c.request(method, path, json.dumps(body) if body is not None else None, {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json"})
+            r = c.getresponse(); data = r.read(); c.close()
+            return r.status, json.loads(data) if data else {}
+        pid, d = self.person_with_facts()
+        cited = next(f for f in d["facts"] if "EV-" in (f["source_evidence"] or ""))
+        ev = __import__("re").search(r"EV-\d{4}", cited["source_evidence"]).group(0)
+        body = {"entity_ids": [pid], "fact_ids": [f["id"] for f in d["facts"]], "include_originals": True}
+        made = []
+        def rule(**kw):
+            s, r = call("POST", "/api/caserules", kw); self.assertEqual(s, 200, r); made.append(r["id"]); return r["id"]
+        try:
+            self.assertEqual(call("POST", "/api/caserules", {"kind": "internal_only", "target_type": "evidence", "target_id": "EV-9999"})[0], 400)   # no such item
+            self.assertEqual(call("POST", "/api/caserules", {"kind": "withhold_term", "target_type": "entity", "target_id": pid})[0], 400)
+            r1 = rule(kind="internal_only", target_type="evidence", target_id=ev, label="voter file", note="founder: internal only")
+            self.assertEqual(call("POST", "/api/caserules", {"kind": "internal_only", "target_type": "evidence", "target_id": ev})[0], 400)     # already in force
+            s, p = call("POST", "/api/share/preview", body)
+            self.assertEqual(s, 200); self.assertIn("Internal only", p["refusal"]); self.assertEqual(p["rules"]["blocked"][0]["target_id"], ev)
+            self.assertEqual(self.post_raw("/api/share/bundle", body)[0], 400)
+            self.assertEqual(call("POST", "/api/share/create", {**body, "title": "t"})[0], 400)
+            self.assertEqual(call("PUT", f"/api/caserules/{r1}", {"active": False})[0], 200)
+            r2 = rule(kind="counsel_first", target_type="entity", target_id=pid, label="possibly sealed")
+            s, p = call("POST", "/api/share/preview", body)
+            self.assertEqual(p["rules"]["needs_signoff"][0]["rule_id"], r2)
+            self.assertEqual(self.post_raw("/api/share/bundle", body)[0], 400)
+            rule(kind="rumor", target_type="entity", target_id=pid, label="unconfirmed account")
+            word = next(w for w in cited["value"].split() if len(w) >= 4)
+            rule(kind="withhold_term", target_type="term", target_id=word)
+            other = next((f["field"] for f in d["facts"] if f["field"] not in ("birth_date", "birth_year", cited["field"])), None)
+            if other is None:
+                self.skipTest("the sample person has no second kind of fact")
+            rule(kind="withhold_field", target_type="field", target_id=other)
+            signed = {**body, "signoffs": {r2: "counsel cleared it 2026-12-20"}, "title": "cleared"}
+            s, p = call("POST", "/api/share/preview", signed)
+            self.assertEqual((p["refusal"], p["rules"]["signed"][0]["signoff"]), ("", "counsel cleared it 2026-12-20"))
+            self.assertIn("[RUMOR: unconfirmed account]", p["markdown"]); self.assertIn("Cleared before sharing", p["markdown"])
+            self.assertIn("[withheld]", p["markdown"]); self.assertNotRegex(p["markdown"], r"(?i)\b" + __import__("re").escape(word) + r"\b")
+            self.assertGreaterEqual(p["withheld_facts"], 1)
+            s, rec = call("POST", "/api/share/create", signed)
+            self.assertEqual(s, 200)
+            hist = next(r for r in call("GET", "/api/caserules")[1]["rules"] if r["id"] == r2)["history"]
+            self.assertEqual(hist[-1]["what"], "signed_off"); self.assertIn(rec["id"], hist[-1]["detail"])
+            self.assertTrue(any(r["kind"] == "rumor" for r in call("GET", f"/api/caserules/for?type=entity&id={pid}")[1]["rules"]))
+            self.assertEqual(len(call("GET", "/api/caserules?all=1")[1]["rules"]), 5)
+            self.assertEqual(len(call("GET", "/api/caserules")[1]["rules"]), 4)
+        finally:
+            for rid in made:
+                call("PUT", f"/api/caserules/{rid}", {"active": False})
+
     def test_a_stored_path_outside_the_case_never_enters_a_bundle(self):
         import io, zipfile
         pid, d = self.person_with_facts()

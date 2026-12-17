@@ -1,5 +1,5 @@
 // Evidence page: search items (optionally inside file text), open one for its summary, files and citations.
-import { h, qs, evLinks, pager, sortHead, commentsPanel, md } from "/app.js";
+import { h, qs, evLinks, pager, sortHead, commentsPanel, md, rulesBanner } from "/app.js";
 import { preview as filePreview, canPreview } from "/preview.js";
 
 const PAGE = 50;
@@ -76,6 +76,7 @@ async function detail(root, api, id) {
   const previewTitle = h("div", { class: "small" }), viewer = h("div", {});
   const src = /^https?:\/\//.test(e.source_location) ? h("a", { href: e.source_location, target: "_blank", rel: "noopener noreferrer" }, e.source_location) : e.source_location;
   root.replaceChildren(h("a", { class: "back", href: "#evidence" }, "← Evidence"), h("h2", {}, e.title.startsWith(e.ev_id) ? e.title : `${e.ev_id}: ${e.title}`),
+    rulesBanner(api, "evidence", e.ev_id),
     h("dl", { class: "kv" }, h("dt", {}, "Tier"), h("dd", {}, e.tier || "unrated"), h("dt", {}, "Type"), h("dd", {}, e.type), h("dt", {}, "Collected"), h("dd", {}, e.collected),
       h("dt", {}, "Source"), h("dd", {}, src), h("dt", {}, "Status"), h("dd", {}, e.status), h("dt", {}, "Original SHA-256"), h("dd", {}, e.original_sha256 || "not recorded"),
       h("dt", {}, "Folder"), h("dd", {}, e.folder)),

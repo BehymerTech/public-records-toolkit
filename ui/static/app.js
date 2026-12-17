@@ -359,3 +359,22 @@ async function main() {
   show();
 }
 main();
+
+// Case rules on one record (datastore/caserules.py): a notice under the record's title saying how it may be handled, and a way to add one.
+// type: entity | evidence | finding | table. Rules are kept and changed on the Case rules page.
+export function rulesBanner(api, type, id) {
+  const box = h("div", { class: "caserules" });
+  const KINDS = { entity: ["internal_only", "counsel_first", "ask_first", "rumor"], evidence: ["internal_only", "counsel_first", "ask_first", "rumor"], finding: ["internal_only", "counsel_first", "ask_first", "rumor"], table: ["internal_only"] }[type] || [];
+  const NAMES = { internal_only: "internal only", counsel_first: "counsel first", ask_first: "ask first", rumor: "rumor" };
+  async function draw() {
+    const d = await api.get("/api/caserules/for" + qs({ type, id })).catch(() => ({ rules: [] }));
+    const add = h("details", { class: "small" }, h("summary", {}, "add a case rule"));
+    const kind = h("select", { "aria-label": "Rule" }, KINDS.map((k) => h("option", { value: k }, NAMES[k]))), label = h("input", { size: 24, placeholder: "short label, e.g. possibly sealed", "aria-label": "Label" }),
+      note = h("input", { size: 36, placeholder: "why, and who decided", "aria-label": "Why" }), go = h("button", { class: "secondary", type: "button" }, "Add rule"), msg = h("span", { class: "small", role: "status" });
+    go.addEventListener("click", async () => { try { await api.post("/api/caserules", { kind: kind.value, target_type: type, target_id: id, label: label.value, note: note.value }); draw(); } catch (e) { msg.textContent = e.message; } });
+    add.append(h("div", { class: "bulkbar" }, kind, label, note, go, msg));
+    box.replaceChildren(...d.rules.map((r) => h("p", { class: "notice rule-" + r.kind }, h("strong", {}, "Case rule: " + (r.label || NAMES[r.kind] || r.kind)), ` (${r.text}${r.via === "link" ? ", on a connection of this record" : ""})`, r.note ? h("span", { class: "small" }, " · " + r.note) : "", " ", h("a", { class: "small", href: "#caserules" }, "manage"))), KINDS.length ? add : "");
+  }
+  draw();
+  return box;
+}

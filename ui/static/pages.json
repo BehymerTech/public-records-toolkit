@@ -54,6 +54,14 @@
   "group": "Case"
  },
  {
+  "id": "caserules",
+  "title": "Case rules",
+  "module": "/pages/caserules.js",
+  "icon": "tag",
+  "description": "Standing handling rules for particular records: internal only, counsel first, ask first, rumor, withheld words; enforced when anything leaves the case.",
+  "group": "Case"
+ },
+ {
   "id": "timeline",
   "title": "Timeline",
   "module": "/pages/timeline.js",

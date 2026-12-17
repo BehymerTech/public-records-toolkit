@@ -4,6 +4,7 @@ The toolkit never sends anything. It builds the bundle (a summary in Markdown, a
 person sends it with their own mail program or device sharing. Birth dates are left out unless asked for. See ui/static/pages/share.js."""
 import csv, datetime, hashlib, io, json, re, shutil, uuid, zipfile
 from ui.responses import Raw
+from datastore import caserules
 from . import _db
 
 MAX_FACTS, MAX_EVIDENCE, MAX_BYTES, HARD_MB = 300, 40, 100 * 1024 * 1024, 500
@@ -59,13 +60,29 @@ def collect(ctx, body):
         names = unique_names([f["path"] for ev in evidence for f in ev["files"]])
         for f, n in zip([f for ev in evidence for f in ev["files"]], names):
             f["bundle_name"] = n
+        # the case's handling rules (datastore/caserules.py): internal-only records stop the share, some need a recorded sign-off, rumors are labelled,
+        # withheld words are blanked and a file whose text holds them is held back, withheld kinds of fact are left out
+        texts = {}
+        for ev in evidence:
+            if ev["files"]:
+                texts[ev["ev_id"]] = "\n".join(t[0] or "" for t in con.execute("SELECT text_md FROM evidence_files WHERE ev_id=? AND text_md IS NOT NULL", (ev["ev_id"],)))
+        rules = caserules.check(con, entities=list(ents), evidence=[e["ev_id"] for e in evidence], file_texts=texts, signoffs=b.get("signoffs") or {})
+        withheld_facts = 0
+        for e in ents.values():
+            keep = [f for f in e["facts"] if f["field"] not in rules["fields"]]
+            withheld_facts += len(e["facts"]) - len(keep); e["facts"] = keep
+            e["rumor"] = rules["rumor"].get(("entity", e["id"]), "")
+        for ev in evidence:
+            ev["rumor"] = rules["rumor"].get(("evidence", ev["ev_id"]), "")
+            if ev["ev_id"] in rules["held_files"]:
+                total -= sum(x["size_bytes"] for x in ev["files"]); ev["files"], ev["held"] = [], True
         try:
             limit = min(max(int(b.get("max_mb") or MAX_BYTES // 1048576), 1), HARD_MB) * 1048576          # raise it when the zip is downloaded, not mailed
         except (TypeError, ValueError):
             limit = MAX_BYTES
         if total > limit:
             raise ValueError(f"the originals add up to {total // 1048576} MB; the limit is {limit // 1048576} MB. Leave some out, raise the size limit (up to {HARD_MB} MB), or share the folder another way")
-        return {"entities": list(ents.values()), "evidence": evidence, "bytes": total, "skipped_birth": skipped_birth,
+        return {"entities": list(ents.values()), "evidence": evidence, "bytes": total, "skipped_birth": skipped_birth, "rules": rules, "withheld_facts": withheld_facts,
                 "title": str(b.get("title") or "").strip()[:200], "narrative": str(b.get("narrative") or "").strip()[:20000]}
     finally:
         con.close()
@@ -94,7 +111,7 @@ def summary(sel):
         out += [sel["narrative"], ""]
     out += ["Excerpts from a public-records case file. Each fact cites the evidence item it came from; check it against the original before relying on it.", ""]
     for e in sel["entities"]:
-        out += [f"## {e['name']} ({e['type']})", ""]
+        out += [f"## {e['name']} ({e['type']})" + (f" [RUMOR: {e['rumor']}]" if e.get("rumor") else ""), ""]
         if e["aliases"]:
             out += ["Also known as: " + "; ".join(e["aliases"]), ""]
         if e["description"]:
@@ -108,11 +125,17 @@ def summary(sel):
     if sel["evidence"]:
         out += ["## Evidence", ""]
         for ev in sel["evidence"]:
-            out += [f"- **{ev['ev_id']}** {ev['title']} ({ev['type']}, tier {ev['tier'] or 'n/a'}). Source: {ev['source_location'] or 'not recorded'}. Collected {ev['collected'] or 'n/a'}."]
+            out += [f"- **{ev['ev_id']}** {ev['title']} ({ev['type']}, tier {ev['tier'] or 'n/a'}). Source: {ev['source_location'] or 'not recorded'}. Collected {ev['collected'] or 'n/a'}."
+                    + (f" [RUMOR: {ev['rumor']}]" if ev.get("rumor") else "") + (" The original is held back: it names something this case does not share." if ev.get("held") else "")]
             out += [f"  - why it is here: {ev['why']}"] if ev.get("why") else []
             out += [f"  - original: `{x['bundle_name']}` (sha256 {x['sha256'][:16] or 'n/a'}…)" for x in ev["files"]]
         out.append("")
-    return "\n".join(out)
+    r = sel.get("rules") or {}
+    if r.get("signed"):
+        out += ["## Cleared before sharing", ""] + [f"- {x['target_type']} {x['target_id']}" + (f" ({x['label']})" if x["label"] else "") + f": {x['signoff']}" for x in r["signed"]] + [""]
+    if sel.get("withheld_facts"):
+        out += [f"{sel['withheld_facts']} fact(s) of a kind this case does not share were left out.", ""]
+    return caserules.redact("\n".join(out), r.get("terms") or [])[0]
 
 def shares_dir(ctx):
     d = ctx.case_dir / "shares"
@@ -144,13 +167,16 @@ def register(routes, ctx):
             return 400, {"error": str(e)}
         return 200, {"markdown": summary(sel), "people": len(sel["entities"]), "facts": sum(len(e["facts"]) for e in sel["entities"]),
                      "evidence": [{"ev_id": e["ev_id"], "title": e["title"], "files": len(e["files"])} for e in sel["evidence"]],
-                     "bytes": sel["bytes"], "skipped_birth": sel["skipped_birth"]}
+                     "bytes": sel["bytes"], "skipped_birth": sel["skipped_birth"], "withheld_facts": sel["withheld_facts"],
+                     "rules": {k: sel["rules"][k] for k in ("blocked", "needs_signoff", "signed", "held_files")}, "refusal": caserules.refusal(sel["rules"])}
 
     def bundle(ctx, m, body, q=None):
         try:
             sel = collect(ctx, body)
         except ValueError as e:
             return 400, {"error": str(e)}
+        if caserules.refusal(sel["rules"]):
+            return 400, {"error": caserules.refusal(sel["rules"]), "rules": {k: sel["rules"][k] for k in ("blocked", "needs_signoff", "signed", "held_files")}}
         name = f"share-{datetime.date.today().isoformat()}.zip"
         return 200, Raw(build_zip(ctx, sel), "application/zip", {"Content-Disposition": f'attachment; filename="{name}"'})
 
@@ -162,6 +188,8 @@ def register(routes, ctx):
             sel = collect(ctx, body)
         except ValueError as e:
             return 400, {"error": str(e)}
+        if caserules.refusal(sel["rules"]):
+            return 400, {"error": caserules.refusal(sel["rules"]), "rules": {k: sel["rules"][k] for k in ("blocked", "needs_signoff", "signed", "held_files")}}
         data = build_zip(ctx, sel)
         sid = uuid.uuid4().hex[:12]
         d = shares_dir(ctx) / sid
@@ -172,6 +200,14 @@ def register(routes, ctx):
                "files": sum(len(e["files"]) for e in sel["evidence"]), "narrative": sel["narrative"]}
         (d / "share.json").write_text(json.dumps(rec, indent=1))
         (d / "SUMMARY.md").write_text(summary(sel))
+        if sel["rules"]["signed"]:
+            from datastore import store
+            from .. import who
+            con = store.connect(_db.path(ctx))
+            try:
+                caserules.record_signoffs(con, sel["rules"]["signed"], f"share {sid} ({sel['title']})", who.name()); con.commit()
+            finally:
+                con.close()
         return 200, rec
 
     def saved(ctx, m, body, q=None):
