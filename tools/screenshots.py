@@ -22,6 +22,7 @@ SHOTS = {
                      " document.getElementById('pk-title').value = 'Findings for counsel'; document.getElementById('pk-aud').value = 'counsel';"
                      " [...document.querySelectorAll('button.primary')].find(b => b.textContent === 'Preview')?.click(); })()"),
     "boardwatch-light": ("#workflows/boardwatch/riverton-board", "light", 1400, 1000, ""),
+    "same-address-light": ("#entities/a87417a4-3b56-4ad2-8e17-1e4744d9c8df", "light", 1400, 1000, ""),
     "sweeps-light": ("#workflows/sweeps/riverton-staff", "light", 1400, 1000,
                      "[...document.querySelectorAll('tbody button.link')].find(b => b.textContent.startsWith('Twinley'))?.click()"),
 }

@@ -103,6 +103,9 @@ export async function render(root, api, arg = "") {
       if (r.needs_signoff.length) ruleBox.push(h("div", { class: "notice" }, h("strong", {}, "Needs a sign-off. "), "Record who cleared each one (it is logged with the rule and printed in the summary), then build the preview again.",
         h("ul", {}, r.needs_signoff.map((b) => { const inp = h("input", { size: 40, placeholder: "e.g. counsel cleared it on 2026-12-20", "aria-label": `Sign-off for ${b.target_id}` }); inp.addEventListener("input", () => { if (inp.value.trim()) signoffs[b.rule_id] = inp.value.trim(); else delete signoffs[b.rule_id]; });
           return h("li", {}, `${b.target_type} ${b.target_id}${b.label ? ` (${b.label})` : ""}: ${b.why} `, inp); }))));
+      if ((r.may_release || []).length) ruleBox.push(h("div", { class: "notice" }, h("strong", {}, "Left out unless approved. "), "These kinds of fact stay in the case. If one is relevant to this share, record who approved it (logged with the rule and printed in the summary), then build the preview again.",
+        h("ul", {}, r.may_release.map((b) => { const inp = h("input", { size: 40, placeholder: "e.g. approved by the founder on 2026-12-20: needed for service", "aria-label": `Approval for ${b.target_id}` }); inp.value = signoffs[b.rule_id] || ""; inp.addEventListener("input", () => { if (inp.value.trim()) signoffs[b.rule_id] = inp.value.trim(); else delete signoffs[b.rule_id]; });
+          return h("li", {}, `${b.target_id}${b.label ? ` (${b.label})` : ""}: ${b.why} `, inp); }))));
       if (r.held_files.length) ruleBox.push(h("p", { class: "small" }, `Originals held back because their text holds a withheld term: ${r.held_files.join(", ")}.`));
       if (d.refusal) { zip.disabled = true; dev.disabled = true; }
       out.replaceChildren(...ruleBox,

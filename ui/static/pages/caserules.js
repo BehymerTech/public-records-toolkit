@@ -3,7 +3,7 @@
 import { h, qs } from "/app.js";
 
 const KIND = { internal_only: "Internal only", counsel_first: "Counsel first", ask_first: "Ask first", rumor: "Rumor", withhold_term: "Withhold words", withhold_field: "Withhold a kind of fact" };
-const TARGET_FOR = { internal_only: ["entity", "evidence", "link", "finding", "table"], counsel_first: ["entity", "evidence", "link", "finding"], ask_first: ["entity", "evidence", "link", "finding"],
+const TARGET_FOR = { internal_only: ["entity", "evidence", "link", "finding", "table"], counsel_first: ["entity", "evidence", "link", "finding", "field"], ask_first: ["entity", "evidence", "link", "finding", "field"],
   rumor: ["entity", "evidence", "link", "finding"], withhold_term: ["term"], withhold_field: ["field"] };
 const TNAME = { entity: "a person or organization", evidence: "an evidence item", link: "a connection", finding: "a finding", table: "a data table", term: "words", field: "a fact field" };
 
@@ -33,7 +33,7 @@ export async function render(root, api) {
   const ttype = h("select", { id: "cr-type" }), target = h("input", { id: "cr-target", size: 40, autocomplete: "off" }), pick = h("div", { class: "small" });
   const label = h("input", { id: "cr-label", size: 30, placeholder: "short label, e.g. possibly sealed" }), note = h("input", { id: "cr-note", size: 50, placeholder: "why, and who decided" });
   let chosen = "";
-  const hint = { entity: "type a name", evidence: "EV-0123", link: "type a name, then choose the connection", finding: "type words from the finding", table: "the table's name", term: "the words to withhold, e.g. a minor's name", field: "e.g. birth_date" };
+  const hint = { entity: "type a name", evidence: "EV-0123", link: "type a name, then choose the connection", finding: "type words from the finding", table: "the table's name", term: "the words to withhold, e.g. a minor's name", field: "e.g. birth_date or home_address" };
   function types() { ttype.replaceChildren(...TARGET_FOR[kind.value].map((t) => h("option", { value: t }, TNAME[t]))); target.value = ""; chosen = ""; pick.replaceChildren(); target.placeholder = hint[ttype.value]; }
   kind.addEventListener("change", types); ttype.addEventListener("change", () => { target.value = ""; chosen = ""; pick.replaceChildren(); target.placeholder = hint[ttype.value]; });
   let timer;

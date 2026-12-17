@@ -5,7 +5,9 @@
     ask_first        leaves only after a person records that the decision-maker agreed (a lead the founder wants asked about first).
     rumor            may leave, but is labelled as a rumor wherever it appears.
     withhold_term    the words are replaced with [withheld] in every text that leaves; an original file whose text holds them is held back.
-    withhold_field   facts of this field never leave (birth_date, home_address).
+    withhold_field   facts of this field never leave (birth_date).
+On a fact field, counsel_first and ask_first mean: facts of that field are left out of anything that leaves the case unless a person records the
+approval (home_address: kept in the case for the work, shared only when someone decides it is relevant). The approval is logged and printed.
 
 A rule names its target: an entity (it covers the entity's facts too), an evidence item, a link, a finding, a data table, a term or a fact field.
 Rules are data, not code: nothing case-specific is in the toolkit. check() is the one place that decides; the share page and the packet both call it.
@@ -47,8 +49,10 @@ def add(con, kind, target_type, target_id, label="", note="", actor=""):
         raise ValueError("a withheld field is a fact field: choose target 'field'")
     if target_type == "term" and (kind != "withhold_term" or len(target_id) < 3):
         raise ValueError("a term rule withholds words of at least three letters")
-    if target_type == "field" and kind != "withhold_field":
-        raise ValueError("a field rule withholds a kind of fact")
+    if target_type == "field" and kind not in ("withhold_field",) + SIGNOFF:
+        raise ValueError("a rule on a kind of fact withholds it, or lets it leave only with a recorded approval (ask first, counsel first)")
+    if target_type == "field" and not re.fullmatch(r"[a-z][a-z0-9_]{1,60}", target_id):
+        raise ValueError("a fact field is written like home_address")
     if not _target_exists(con, target_type, target_id):
         raise ValueError(f"no {target_type} {target_id} in this case")
     if con.execute("SELECT 1 FROM case_rules WHERE kind=? AND target_type=? AND target_id=? AND active=1", (kind, target_type, target_id)).fetchone():
@@ -97,17 +101,25 @@ def redact(text, terms):
 def check(con, entities=(), evidence=(), links=(), findings=(), tables=(), fields=(), file_texts=None, signoffs=None):
     """What the case rules say about a selection that is about to leave the case.
     file_texts: {ev_id: text of its originals} for the withheld-term check on files. signoffs: {rule_id: note} a person gave.
-    Returns {blocked: [..], needs_signoff: [..], signed: [..], rumor: {(type,id): label}, terms: [..], fields: set, held_files: [ev_id..]}.
-    Each blocked / needs_signoff item is {rule_id, kind, target_type, target_id, label, why}."""
+    fields: the fact fields present in the selection (an approval is asked for only for those).
+    Returns {blocked: [..], needs_signoff: [..], signed: [..], may_release: [..], rumor: {(type,id): label}, terms: [..], fields: set, held_files: [ev_id..]}.
+    Each blocked / needs_signoff / may_release item is {rule_id, kind, target_type, target_id, label, why}. fields = the fact fields to leave out;
+    may_release = fact fields left out that a recorded approval would let go (they never stop the share)."""
     signoffs = signoffs or {}
+    present = set(fields or ())
     want = {"entity": set(entities), "evidence": set(evidence), "link": set(links), "finding": set(findings), "table": set(tables)}
     # an entity's rules cover a link it is part of only when that link goes too; a link's rules cover nothing else
-    out = {"blocked": [], "needs_signoff": [], "signed": [], "rumor": {}, "terms": [], "fields": set(), "held_files": []}
+    out = {"blocked": [], "needs_signoff": [], "signed": [], "may_release": [], "rumor": {}, "terms": [], "fields": set(), "held_files": []}
     for r in rules(con):
         t, tid = r["target_type"], r["target_id"]
         if t == "term":
             out["terms"].append(tid); continue
         if t == "field":
+            if r["kind"] in SIGNOFF and tid in present:
+                item = {"rule_id": r["id"], "kind": r["kind"], "target_type": t, "target_id": tid, "label": r["label"], "why": r["note"] or TEXT[r["kind"]]}
+                if str(signoffs.get(r["id"], "")).strip():
+                    out["signed"].append(item | {"signoff": str(signoffs[r["id"]]).strip()}); continue
+                out["may_release"].append(item)
             out["fields"].add(tid); continue
         if tid not in want.get(t, ()):
             continue

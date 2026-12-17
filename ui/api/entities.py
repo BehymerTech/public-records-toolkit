@@ -1,5 +1,5 @@
 """API for the People page: search entities (people, businesses, addresses) and open one with its facts, grouped by field."""
-from datastore import careers, duplicates as dups, merge, narrative, photos, query, store, tags
+from datastore import careers, duplicates as dups, households, merge, narrative, photos, query, store, tags
 import re
 from . import _db
 from .. import who
@@ -120,7 +120,8 @@ def register(routes, ctx):
                     board.append({"board_id": bid, "board": bname, "roll_calls": r[0] or 0, "moved": r[1] or 0, "seconded": r[2] or 0, "first": r[3], "last": r[4]})
             return 200, {"entity": dict(e), "aliases": aliases, "facts": groups, "connections": connections, "findings": findings, "claims": claims, "evidence_cited": evidence, "board_activity": board, "incoming": incoming, "actions": actions, "board_notes": notes,
                          "owners": owners, "accounts": accounts, "tags": tags.of_entities(con, [e["id"]])[e["id"]],
-                         "photos": photos.of_entities(con, [e["id"]])[e["id"]], "narrative_task": narrative.task(con, e["id"])}
+                         "photos": photos.of_entities(con, [e["id"]])[e["id"]], "narrative_task": narrative.task(con, e["id"]),
+                         "same_address": households.same_address(con, e["id"]) if e["type"] in ("Person", "Business") else []}
         finally:
             con.close()
 

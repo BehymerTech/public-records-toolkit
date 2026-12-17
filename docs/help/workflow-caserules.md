@@ -9,6 +9,7 @@
 - **Rumor**: the record may leave, but it is labelled `[RUMOR: …]` wherever it appears.
 - **Withhold words**: the words (a minor's name, say) become `[withheld]` in every summary that leaves the case, and an original file whose text holds them is held back.
 - **Withhold a kind of fact**: facts of that field (for example `birth_date`) are left out of every share.
+- **Ask first or counsel first on a kind of fact** (for example `home_address`): those facts stay in the case and are left out of every share, but the share preview offers each one with a box for the approval. When it is relevant (an address needed for service of process, say), type who approved it and why: those facts go, and the approval is logged on the rule and printed in the summary. The share is never refused for it.
 
 A rule is about one record: a person or organization (it covers their facts), an evidence item, a connection, a finding or a data table; or about words, or a kind of fact. A rule on a connection shows on the pages of both people it joins.
 

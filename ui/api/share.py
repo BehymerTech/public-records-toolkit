@@ -66,7 +66,8 @@ def collect(ctx, body):
         for ev in evidence:
             if ev["files"]:
                 texts[ev["ev_id"]] = "\n".join(t[0] or "" for t in con.execute("SELECT text_md FROM evidence_files WHERE ev_id=? AND text_md IS NOT NULL", (ev["ev_id"],)))
-        rules = caserules.check(con, entities=list(ents), evidence=[e["ev_id"] for e in evidence], file_texts=texts, signoffs=b.get("signoffs") or {})
+        rules = caserules.check(con, entities=list(ents), evidence=[e["ev_id"] for e in evidence], file_texts=texts, signoffs=b.get("signoffs") or {},
+                                fields={f["field"] for e in ents.values() for f in e["facts"]})
         withheld_facts = 0
         for e in ents.values():
             keep = [f for f in e["facts"] if f["field"] not in rules["fields"]]
@@ -168,7 +169,7 @@ def register(routes, ctx):
         return 200, {"markdown": summary(sel), "people": len(sel["entities"]), "facts": sum(len(e["facts"]) for e in sel["entities"]),
                      "evidence": [{"ev_id": e["ev_id"], "title": e["title"], "files": len(e["files"])} for e in sel["evidence"]],
                      "bytes": sel["bytes"], "skipped_birth": sel["skipped_birth"], "withheld_facts": sel["withheld_facts"],
-                     "rules": {k: sel["rules"][k] for k in ("blocked", "needs_signoff", "signed", "held_files")}, "refusal": caserules.refusal(sel["rules"])}
+                     "rules": {k: sel["rules"][k] for k in ("blocked", "needs_signoff", "signed", "may_release", "held_files")}, "refusal": caserules.refusal(sel["rules"])}
 
     def bundle(ctx, m, body, q=None):
         try:
@@ -176,7 +177,7 @@ def register(routes, ctx):
         except ValueError as e:
             return 400, {"error": str(e)}
         if caserules.refusal(sel["rules"]):
-            return 400, {"error": caserules.refusal(sel["rules"]), "rules": {k: sel["rules"][k] for k in ("blocked", "needs_signoff", "signed", "held_files")}}
+            return 400, {"error": caserules.refusal(sel["rules"]), "rules": {k: sel["rules"][k] for k in ("blocked", "needs_signoff", "signed", "may_release", "held_files")}}
         name = f"share-{datetime.date.today().isoformat()}.zip"
         return 200, Raw(build_zip(ctx, sel), "application/zip", {"Content-Disposition": f'attachment; filename="{name}"'})
 
@@ -189,7 +190,7 @@ def register(routes, ctx):
         except ValueError as e:
             return 400, {"error": str(e)}
         if caserules.refusal(sel["rules"]):
-            return 400, {"error": caserules.refusal(sel["rules"]), "rules": {k: sel["rules"][k] for k in ("blocked", "needs_signoff", "signed", "held_files")}}
+            return 400, {"error": caserules.refusal(sel["rules"]), "rules": {k: sel["rules"][k] for k in ("blocked", "needs_signoff", "signed", "may_release", "held_files")}}
         data = build_zip(ctx, sel)
         sid = uuid.uuid4().hex[:12]
         d = shares_dir(ctx) / sid

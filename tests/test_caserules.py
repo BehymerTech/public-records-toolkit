@@ -33,5 +33,18 @@ class CaseRules(unittest.TestCase):
         caserules.update(self.con, lr, active=False, actor="t")
         self.assertEqual([h["what"] for h in caserules.history(self.con, lr)], ["created", "off"])
 
+    def test_a_field_can_leave_only_with_an_approval(self):
+        with self.assertRaises(ValueError):
+            caserules.add(self.con, "rumor", "field", "home_address")
+        with self.assertRaises(ValueError):
+            caserules.add(self.con, "ask_first", "field", "Home Address")
+        rid = caserules.add(self.con, "ask_first", "field", "home_address", "home addresses", "kept in the case; shared only when relevant")
+        r = caserules.check(self.con, entities=[self.a], fields={"role"})                 # no address in the selection: nothing asked
+        self.assertEqual((r["may_release"], "home_address" in r["fields"]), ([], True))
+        r = caserules.check(self.con, entities=[self.a], fields={"role", "home_address"})
+        self.assertEqual(([x["rule_id"] for x in r["may_release"]], "home_address" in r["fields"], caserules.refusal(r)), ([rid], True, ""))   # left out, never a refusal
+        r = caserules.check(self.con, entities=[self.a], fields={"home_address"}, signoffs={rid: "founder approved 2026-12-16: needed for service"})
+        self.assertEqual((r["may_release"], "home_address" in r["fields"], r["signed"][0]["signoff"]), ([], False, "founder approved 2026-12-16: needed for service"))
+
 if __name__ == "__main__":
     unittest.main()

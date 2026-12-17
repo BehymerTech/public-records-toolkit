@@ -915,6 +915,27 @@ class ShareApi(Base):
         self.assertEqual(call("GET", f"/api/share/saved/{rec['id']}/zip")[0], 404)
         self.assertEqual(call("DELETE", "/api/share/saved/../../x")[0], 404)
 
+    def test_a_field_rule_leaves_facts_out_until_approved(self):
+        def call(method, path, body=None):
+            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+            c.request(method, path, json.dumps(body) if body is not None else None, {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json"})
+            r = c.getresponse(); data = r.read(); c.close()
+            return r.status, json.loads(data) if data else {}
+        pid, d = self.person_with_facts()
+        f = next(x for x in d["facts"] if x["field"] not in ("birth_date", "birth_year"))
+        body = {"entity_ids": [pid], "fact_ids": [x["id"] for x in d["facts"]]}
+        s, r = call("POST", "/api/caserules", {"kind": "ask_first", "target_type": "field", "target_id": f["field"], "label": "share only when relevant"})
+        self.assertEqual(s, 200, r)
+        try:
+            s, p = call("POST", "/api/share/preview", body)
+            self.assertEqual((s, p["refusal"], p["rules"]["may_release"][0]["rule_id"]), (200, "", r["id"]))
+            self.assertGreaterEqual(p["withheld_facts"], 1)
+            s, p = call("POST", "/api/share/preview", {**body, "signoffs": {r["id"]: "founder approved: relevant here"}})
+            self.assertEqual((p["rules"]["may_release"], p["withheld_facts"]), ([], 0))
+            self.assertIn("founder approved: relevant here", p["markdown"])
+        finally:
+            call("PUT", f"/api/caserules/{r['id']}", {"active": False})
+
     def test_case_rules_stop_need_signoff_label_and_withhold(self):
         def call(method, path, body=None):
             c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
@@ -960,8 +981,8 @@ class ShareApi(Base):
             hist = next(r for r in call("GET", "/api/caserules")[1]["rules"] if r["id"] == r2)["history"]
             self.assertEqual(hist[-1]["what"], "signed_off"); self.assertIn(rec["id"], hist[-1]["detail"])
             self.assertTrue(any(r["kind"] == "rumor" for r in call("GET", f"/api/caserules/for?type=entity&id={pid}")[1]["rules"]))
-            self.assertEqual(len(call("GET", "/api/caserules?all=1")[1]["rules"]), 5)
-            self.assertEqual(len(call("GET", "/api/caserules")[1]["rules"]), 4)
+            self.assertEqual(len([r for r in call("GET", "/api/caserules?all=1")[1]["rules"] if r["id"] in made]), 5)
+            self.assertEqual(len([r for r in call("GET", "/api/caserules")[1]["rules"] if r["id"] in made]), 4)
         finally:
             for rid in made:
                 call("PUT", f"/api/caserules/{rid}", {"active": False})

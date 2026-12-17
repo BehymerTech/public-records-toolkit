@@ -301,7 +301,7 @@ async function detail(root, api, id, all = false, tab = "") {
   } else if (tab === "edit") {
     root.append(editPanel(api, e, again), aliasBlock(api, e, d.aliases, again), photosBlock(api, e, d.photos || [], again), historyBlock(api, id));
   } else {
-    root.append(h("dl", { class: "kv" }, h("dt", {}, "Sources"), h("dd", {}, evLinks(e.source_evidence)), h("dt", {}, "Last updated"), h("dd", {}, e.updated || "")));
+    root.append(h("dl", { class: "kv" }, h("dt", {}, "Sources"), h("dd", {}, evLinks(e.source_evidence)), h("dt", {}, "Last updated"), h("dd", {}, e.updated || "")), sameAddressBlock(d.same_address || []));
     const byRecord = h("button", { class: "secondary", type: "button" }, sessionStorage.getItem("prt-fact-view") === "record" ? "Show facts by field" : "Show facts by record");
     byRecord.addEventListener("click", () => { sessionStorage.setItem("prt-fact-view", sessionStorage.getItem("prt-fact-view") === "record" ? "field" : "record"); again(); });
     root.append(h("p", {}, byRecord, " ", h("span", { class: "small" }, "By record groups the facts that came from one record (a court case, a finding, a filing) together.")));
@@ -682,6 +682,19 @@ function connectionsBlock(rows, id) {
 }
 
 // Findings and claims recorded about this entity.
+// Others at the same address: records in the case with an address fact at the same street address, and the other registrants a voter or court
+// record lists there (co_resident facts). Addresses stay in the case: case rules decide whether one may leave it (datastore/households.py).
+function sameAddressBlock(groups) {
+  const shown = groups.filter((g) => g.others.length || g.co_residents.length);
+  if (!shown.length) return "";
+  return h("div", { class: "fieldblock" }, h("h2", {}, "Others at the same address"),
+    ...shown.map((g) => h("div", {}, g.address ? h("p", {}, h("strong", {}, g.address), h("span", { class: "small" }, ` (${g.field.replace(/_/g, " ")}${g.source_evidence ? ", " : ""}`, evLinks(g.source_evidence), ")")) : "",
+      g.others_total > 8 ? h("p", { class: "small" }, `${g.others_total} records in the case share this street address: probably a multi-unit building, not one household. Units are not compared.`) : "",
+      g.others.length ? h("ul", { class: "runs" }, g.others.map((o) => h("li", {}, h("a", { href: "#entities/" + o.entity_id }, o.name), ` (${o.type}; ${o.field.replace(/_/g, " ")}: ${o.value}) `, h("span", { class: "small" }, evLinks(o.source_evidence))))) : "",
+      g.co_residents.length ? [h("p", { class: "small" }, "Also registered at this address (not records in the case):"), h("ul", { class: "runs" }, g.co_residents.map((c) => h("li", {}, c.value, c.note ? h("span", { class: "small" }, ` · ${c.note} `) : " ", h("span", { class: "small" }, evLinks(c.source_evidence)))))] : "")),
+    h("p", { class: "small" }, "A shared address is a lead, not a relationship: confirm it before relying on it. Addresses stay in the case unless a case rule's approval lets one go."));
+}
+
 function findingsBlock(findings, claims) {
   if (!findings.length && !claims.length) return "";
   const box = h("div", { class: "fieldblock" }, h("h2", {}, `Findings and claims (${findings.length + claims.length})`));

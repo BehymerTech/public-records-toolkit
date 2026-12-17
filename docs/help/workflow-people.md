@@ -9,6 +9,13 @@
 4. Joins are logged. **Merge history** lists them and each can be undone.
 5. Add a **comment** on the person for anything you checked and why.
 
+## Others at the same address
+A person's or business's Facts tab lists **Others at the same address**: every other record in the case with an address at the same street address (a relative, a business registered at the home, a property whose tax bill is mailed there), and the people a voter or court record lists at that address (`co_resident` facts). Addresses are matched on house number, street and ZIP, written any way; units are not compared, so an apartment building gathers its tenants and the page says so. Record a home address as a `home_address` fact with its source.
+
+A shared address is a lead, not a relationship. Home addresses stay in the case: a case rule (ask first, on the `home_address` field) leaves them out of every share unless you record the approval. See [case rules](workflow-caserules.md).
+
+![Others at the same address on the synthetic sample case](../screenshots/same-address-light.png)
+
 ## Check your work
 - Never join on a name alone. Write down what made you sure (a shared ID, an address, a document that names both).
 - Two people with the same name and different birth years are two people.
