@@ -1,0 +1,36 @@
+{
+ "person": {
+  "UUID": "00000000-0000-0000-0000-000000000205",
+  "StateID": "ZZ0000205",
+  "FirstName": "Ines",
+  "LastName": "Varga",
+  "BirthYear": 1981
+ },
+ "profile_url": "https://example.org/educator-profile/ZZ0000205",
+ "credentials": {
+  "MyCredentials": [
+   {
+    "Title": "5 Year Professional Principal License",
+    "TeachingFields": [],
+    "IssueDate": "2021-07-01T00:00:00",
+    "ExpirationDate": "2099-06-30T00:00:00",
+    "PublicStatus": "Active"
+   }
+  ]
+ },
+ "assignments": {
+  "Assignment": {
+   "EducatorAssignments": [
+    {
+     "SchoolYear": 2025,
+     "DistrictTitle": "Riverton City",
+     "BuildingTitle": "Riverton High",
+     "PositionTitle": "Principal"
+    }
+   ]
+  }
+ },
+ "discipline": {
+  "HasPublicDiscipline": false
+ }
+}

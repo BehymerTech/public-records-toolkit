@@ -1,0 +1,36 @@
+{
+ "person": {
+  "UUID": "00000000-0000-0000-0000-000000000201",
+  "StateID": "ZZ0000201",
+  "FirstName": "Orla",
+  "LastName": "Quennell",
+  "BirthYear": 1979
+ },
+ "profile_url": "https://example.org/educator-profile/ZZ0000201",
+ "credentials": {
+  "MyCredentials": [
+   {
+    "Title": "5 Year Professional School Nurse License",
+    "TeachingFields": [],
+    "IssueDate": "2022-07-01T00:00:00",
+    "ExpirationDate": "2099-06-30T00:00:00",
+    "PublicStatus": "Active"
+   }
+  ]
+ },
+ "assignments": {
+  "Assignment": {
+   "EducatorAssignments": [
+    {
+     "SchoolYear": 2025,
+     "DistrictTitle": "Riverton City",
+     "BuildingTitle": "Riverton High",
+     "PositionTitle": "School Nurse"
+    }
+   ]
+  }
+ },
+ "discipline": {
+  "HasPublicDiscipline": false
+ }
+}

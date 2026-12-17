@@ -304,6 +304,40 @@ class Lifecycle(Base):
         self.assertEqual((s, r["done"]), (200, 2))
         self.assertEqual(self.get(f"/api/actions/{p['id']}")[1]["children"], [])
 
+    def test_sweeps(self):
+        s, r = self.call("POST", "/api/sweeps", {"name": "Riverton Nurses", "title": "Riverton nurses", "title_filter": "NURSE"})
+        self.assertEqual(s, 200)
+        self.assertEqual(self.call("POST", "/api/sweeps", {"name": "lists"})[0], 400)
+        self.assertEqual(self.call("POST", "/api/sweeps", {"name": "bad", "title_filter": "(["})[0], 400)
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        c.request("POST", "/api/sweeps/riverton-nurses/roster?name=roster.csv", b"Last,First,Title\nQuennell,Orla,School Nurse\nNemo,Cato,Teacher\n",
+                  {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/octet-stream"})
+        r = c.getresponse(); out = json.loads(r.read()); c.close()
+        self.assertEqual((r.status, out), (200, {"added": 1, "filtered": 1, "already": 0}))
+        d = self.get("/api/sweeps/riverton-nurses")[1]
+        self.assertEqual((d["total"], d["counts"]["pending"], d["sweep"]["task_ref"]), (1, 1, "SWEEP-riverton-nurses"))
+        mid = d["members"][0]["id"]
+        self.assertEqual(self.call("PUT", f"/api/sweeps/member/{mid}/match", {"state_id": "zz0000201", "note": "badge photo"})[0], 200)
+        self.assertEqual(self.call("PUT", f"/api/sweeps/member/{mid}/review", {"status": "cleared", "note": "ok"})[0], 200)
+        self.assertEqual(self.call("PUT", f"/api/sweeps/member/{mid}/review", {"status": "maybe"})[0], 400)
+        m = self.get(f"/api/sweeps/member/{mid}")[1]
+        self.assertEqual((m["state_id"], m["match_manual"], m["review_status"]), ("ZZ0000201", 1, "cleared"))
+        self.assertGreaterEqual(len(m["events"]), 3)
+        self.assertEqual(self.get("/api/sweeps/riverton-nurses?match=pending")[1]["total"], 0)
+        st, hd, body = self.raw("/api/sweeps/riverton-nurses/export.csv")
+        self.assertEqual(st, 200); self.assertIn("text/csv", hd["Content-Type"]); self.assertIn(b"Quennell,Orla", body)
+        self.assertEqual(self.call("PUT", "/api/sweeps/variants", {"alias": "Quenell, Orla", "canonical": "Quennell, Orla"})[0], 200)
+        self.assertEqual(self.call("PUT", "/api/sweeps/variants", {"alias": "Orla", "canonical": "Quennell, Orla"})[0], 400)
+        lists = self.get("/api/sweeps/lists")[1]
+        self.assertEqual(lists["variants"][0]["alias"], "Quenell, Orla")
+        self.assertTrue(lists["rules"])
+        self.assertEqual(self.call("DELETE", "/api/sweeps/variants?alias=Quenell%2C%20Orla")[1], {"deleted": 1})
+        s, w = self.call("PUT", "/api/sweeps/riverton-nurses/watch", {"schedule": "monthly"})
+        self.assertEqual((s, w["watch"]), (200, "monthly"))
+        self.assertEqual(self.call("PUT", "/api/sweeps/riverton-nurses/watch", {"schedule": "hourly"})[0], 400)
+        self.assertEqual(self.get("/api/sweeps")[1][0]["watch"], "monthly")
+        self.assertEqual(self.get("/api/sweeps/nope")[0], 404)
+
     def test_pending_request_goes_stale_and_events_move_it(self):
         import datetime
         old = (datetime.date.today() - datetime.timedelta(days=30)).isoformat()

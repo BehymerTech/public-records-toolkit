@@ -1,0 +1,36 @@
+{
+ "person": {
+  "UUID": "00000000-0000-0000-0000-000000000203",
+  "StateID": "ZZ0000203",
+  "FirstName": "Pat",
+  "LastName": "Twinley",
+  "BirthYear": 1970
+ },
+ "profile_url": "https://example.org/educator-profile/ZZ0000203",
+ "credentials": {
+  "MyCredentials": [
+   {
+    "Title": "Resident Educator License",
+    "TeachingFields": [],
+    "IssueDate": "2020-07-01T00:00:00",
+    "ExpirationDate": "2099-06-30T00:00:00",
+    "PublicStatus": "Active"
+   }
+  ]
+ },
+ "assignments": {
+  "Assignment": {
+   "EducatorAssignments": [
+    {
+     "SchoolYear": 2025,
+     "DistrictTitle": "Riverton City",
+     "BuildingTitle": "Riverton High",
+     "PositionTitle": "Teacher"
+    }
+   ]
+  }
+ },
+ "discipline": {
+  "HasPublicDiscipline": false
+ }
+}

@@ -469,3 +469,71 @@ CREATE TABLE IF NOT EXISTS social_items (
   last_capture  TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (page_key, kind, item_key)
 );
+
+-- Staff sweeps (datastore/sweeps.py): a list of people (a staff directory, a board's roster, a list of coaches) checked one by one against a licensing source.
+-- The people, how each was identified and what the check found live here, not in CSV files; Workflows > Sweeps shows them and exports a CSV when one is wanted.
+CREATE TABLE IF NOT EXISTS sweeps (
+  id             TEXT PRIMARY KEY,                          -- uuid4
+  name           TEXT NOT NULL UNIQUE,                      -- short id, lower-case: 'nurses-2026'
+  title          TEXT NOT NULL DEFAULT '',
+  description    TEXT NOT NULL DEFAULT '',
+  title_filter   TEXT NOT NULL DEFAULT '',                  -- regular expression: only roster rows whose job title matches are added ('' = all)
+  exclude_filter TEXT NOT NULL DEFAULT '',                  -- regular expression: roster rows whose job title matches are left out
+  source         TEXT NOT NULL DEFAULT 'oh-educator-core',  -- the licensing source looked up
+  action_id      TEXT REFERENCES actions(id) ON DELETE SET NULL,   -- the sweep's Triage task; changes found later are sub-tasks of it
+  created        TEXT NOT NULL,
+  updated        TEXT,
+  checked        TEXT                                       -- when the last check finished
+);
+CREATE TABLE IF NOT EXISTS sweep_members (
+  id            TEXT PRIMARY KEY,                           -- uuid4
+  sweep_id      TEXT NOT NULL REFERENCES sweeps(id) ON DELETE CASCADE,
+  last          TEXT NOT NULL,
+  first         TEXT NOT NULL DEFAULT '',
+  title         TEXT NOT NULL DEFAULT '',                   -- job title as the roster gives it
+  location      TEXT NOT NULL DEFAULT '',
+  roster_name   TEXT NOT NULL DEFAULT '',                   -- the name exactly as the roster wrote it, when a name variant changed it
+  entity_id     TEXT REFERENCES entities(id) ON DELETE SET NULL,
+  state_id      TEXT NOT NULL DEFAULT '',
+  match         TEXT NOT NULL DEFAULT 'pending' CHECK (match IN ('pending','matched','ambiguous','no_record','excluded')),
+  match_basis   TEXT NOT NULL DEFAULT '',                   -- how the identity was settled: 'one exact name match', 'state ID printed in EV-0012', 'set by jdoe'
+  match_manual  INTEGER NOT NULL DEFAULT 0,                 -- 1 = a person settled it; automatic steps never change it
+  candidates    TEXT NOT NULL DEFAULT '',                   -- JSON list of {state_id, name, birth_year} when ambiguous
+  flag          TEXT NOT NULL DEFAULT '',                   -- '' (not assessed) | ok | discipline | no_role_credential | license_gap | credential_action | several, comma separated
+  flag_detail   TEXT NOT NULL DEFAULT '',
+  summary       TEXT NOT NULL DEFAULT '',                   -- current credentials in a line
+  review_status TEXT NOT NULL DEFAULT '',                   -- a person's verdict: '' | open | cleared | concern | historical
+  review_note   TEXT NOT NULL DEFAULT '',
+  extra         TEXT NOT NULL DEFAULT '',                   -- JSON: other roster columns kept as written
+  checked       TEXT,
+  updated       TEXT,
+  UNIQUE (sweep_id, last, first, title, location)
+);
+CREATE INDEX IF NOT EXISTS idx_sweep_members_sweep ON sweep_members(sweep_id, match);
+CREATE INDEX IF NOT EXISTS idx_sweep_members_entity ON sweep_members(entity_id);
+-- What happened to each person in a sweep: identified (and from what), flag changed, a person's review. Replaces the identity-resolution CSV logs.
+CREATE TABLE IF NOT EXISTS sweep_events (
+  id         INTEGER PRIMARY KEY,
+  sweep_id   TEXT NOT NULL REFERENCES sweeps(id) ON DELETE CASCADE,
+  member_id  TEXT REFERENCES sweep_members(id) ON DELETE CASCADE,
+  at         TEXT NOT NULL,
+  kind       TEXT NOT NULL,                                 -- added | identified | ambiguous | no_record | flag | review | note
+  text       TEXT NOT NULL DEFAULT '',
+  actor      TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_sweep_events_member ON sweep_events(member_id);
+-- Other ways a list writes a person's name ('Quillon-Ashdown' for 'Ashdown-Quillon'): applied to roster rows before they are matched.
+CREATE TABLE IF NOT EXISTS name_variants (
+  alias      TEXT PRIMARY KEY COLLATE NOCASE,               -- 'Last, First' as a list writes it
+  canonical  TEXT NOT NULL,                                 -- 'Last, First' as the person's record has it
+  note       TEXT NOT NULL DEFAULT '',
+  created    TEXT NOT NULL
+);
+-- Which credential a job title normally needs: a person in a sweep whose title matches title_pattern and who holds no current credential matching
+-- credential_pattern is flagged no_role_credential. Both are regular expressions, case ignored. Editable on Workflows > Sweeps.
+CREATE TABLE IF NOT EXISTS role_rules (
+  id                 INTEGER PRIMARY KEY,
+  title_pattern      TEXT NOT NULL,
+  credential_pattern TEXT NOT NULL,
+  note               TEXT NOT NULL DEFAULT ''
+);

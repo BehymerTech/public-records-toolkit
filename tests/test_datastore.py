@@ -126,6 +126,11 @@ class DataTables(unittest.TestCase):
         self.assertEqual(con.execute("SELECT COUNT(*) FROM t_vendors").fetchone()[0], 4)
         tables.load_config(con, d / "c")                      # reload replaces, never duplicates
         self.assertEqual(con.execute("SELECT COUNT(*) FROM t_vendors").fetchone()[0], 4)
+        cfg = d / "c" / "config" / "tables.yaml"
+        cfg.write_text(cfg.read_text() + "exclude:\n  - " + json.loads(con.execute("SELECT '\"'||source_path||'\"' FROM data_tables WHERE name='vendors'").fetchone()[0]) + "\n")
+        self.assertEqual(tables.load_config(con, d / "c"), ([], []))      # excluded: not loaded, and the copy loaded before is dropped
+        self.assertIsNone(con.execute("SELECT 1 FROM sqlite_master WHERE name='t_vendors'").fetchone())
+        self.assertIsNone(con.execute("SELECT 1 FROM data_tables WHERE name='vendors'").fetchone())
 
     def test_headers_and_guards(self):
         from datastore import tables

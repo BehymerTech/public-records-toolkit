@@ -1,0 +1,36 @@
+{
+ "person": {
+  "UUID": "00000000-0000-0000-0000-000000000206",
+  "StateID": "ZZ0000206",
+  "FirstName": "Wren",
+  "LastName": "Ashdown",
+  "BirthYear": 1990
+ },
+ "profile_url": "https://example.org/educator-profile/ZZ0000206",
+ "credentials": {
+  "MyCredentials": [
+   {
+    "Title": "5 Year Professional Teacher License",
+    "TeachingFields": [],
+    "IssueDate": "2022-07-01T00:00:00",
+    "ExpirationDate": "2099-06-30T00:00:00",
+    "PublicStatus": "Active"
+   }
+  ]
+ },
+ "assignments": {
+  "Assignment": {
+   "EducatorAssignments": [
+    {
+     "SchoolYear": 2025,
+     "DistrictTitle": "Riverton City",
+     "BuildingTitle": "Riverton High",
+     "PositionTitle": "School Counselor"
+    }
+   ]
+  }
+ },
+ "discipline": {
+  "HasPublicDiscipline": false
+ }
+}

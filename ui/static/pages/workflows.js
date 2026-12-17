@@ -70,8 +70,10 @@ async function workflowEditor(api, saved) {
 export async function render(root, api, arg = "") {
   const sub = arg === "connectors" || arg.startsWith("connectors/");
   const body = h("div");
-  root.append(h("h2", {}, "Workflows"), tabs("#workflows", [["", "Dropbox and workflows"], ["connectors", "Connectors"], ["browser", "Browser capture"]], sub ? "connectors" : arg === "browser" ? "browser" : "", "Workflows sections"), body);
+  const sweep = arg === "sweeps" || arg.startsWith("sweeps/");
+  root.append(h("h2", {}, "Workflows"), tabs("#workflows", [["", "Dropbox and workflows"], ["connectors", "Connectors"], ["sweeps", "Sweeps"], ["browser", "Browser capture"]], sub ? "connectors" : sweep ? "sweeps" : arg === "browser" ? "browser" : "", "Workflows sections"), body);
   if (arg === "browser") { const m = await import("/pages/browser.js"); return m.render(body, api); }
+  if (sweep) { const m = await import("/pages/sweeps.js"); return m.render(body, api, arg.slice("sweeps/".length)); }
   if (sub) { const m = await import("/pages/connectors.js"); return m.render(body, api, arg.slice("connectors/".length)); }
   return renderMain(body, api);
 }

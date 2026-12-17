@@ -8,12 +8,14 @@ tables:
     name: sweep                            # optional; defaults to the file name (a glob always uses file names)
     title: Licensure sweep                 # optional
     description: What this table is        # optional
+exclude:                                   # optional: files matching these patterns are not loaded, and a copy loaded earlier is dropped
+  - deliverables/*-sweep*.csv              #   (for example lists whose data now lives in the case's own tables, such as staff sweeps)
 
 Each file becomes table t_<name> with text columns (headers cleaned to lower_snake_case, duplicates numbered) and is listed in
 data_tables. Reloading replaces the table, so it always matches the file. Columns whose values are almost all numbers are marked
 numeric so they sort as numbers. Files over 50 MB are skipped.
 """
-import argparse, csv, datetime, glob, json, re, sys
+import argparse, csv, datetime, fnmatch, glob, json, re, sys
 from pathlib import Path
 
 from . import layout, store
@@ -75,15 +77,24 @@ def load_config(con, case_dir):
     done, problems = [], []
     if not cfg.exists():
         return done, problems
-    for entry in (yaml.safe_load(cfg.read_text()) or {}).get("tables") or []:
+    doc = yaml.safe_load(cfg.read_text()) or {}
+    skip = [str(x) for x in doc.get("exclude") or []]
+    for entry in doc.get("tables") or []:
         pattern = str(entry.get("path", ""))
         matches = sorted(glob.glob(str(Path(case_dir) / pattern))) if any(c in pattern for c in "*?[") else [str(Path(case_dir) / pattern)]
         for m in matches:
             rel = Path(m).relative_to(Path(case_dir)).as_posix()
+            if any(fnmatch.fnmatch(rel, x) for x in skip):
+                continue
             try:
                 done.append(load_csv(con, case_dir, rel, None if len(matches) > 1 else entry.get("name"), entry.get("title", ""), entry.get("description", "")))
             except (ValueError, OSError, csv.Error) as e:
                 problems.append(f"{rel}: {e}")
+    for name, src in con.execute("SELECT name, source_path FROM data_tables").fetchall():      # a file now excluded (its data moved into the case's own tables): drop the copy
+        if any(fnmatch.fnmatch(src, x) for x in skip):
+            con.execute(f'DROP TABLE IF EXISTS "t_{name}"')
+            con.execute("DELETE FROM data_tables WHERE name=?", (name,))
+    con.commit()
     return done, problems
 
 if __name__ == "__main__":
