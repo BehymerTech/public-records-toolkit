@@ -119,7 +119,7 @@ export async function render(root, api, arg = "") {
       const ref = Object.entries(state.values).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("; ");
       const name = m.save_as ? fileBase(m.save_as) + (f.name.includes(".") ? "." + f.name.split(".").pop().toLowerCase() : "") : f.name;
       try {
-        const r = await fetch("/api/dropbox" + qs({ name, connector: c.id, ref, src: m.url_input ? given() : "" }), { method: "POST", headers: { "Content-Type": f.type || "application/octet-stream" }, body: f });
+        const r = await fetch("/api/dropbox" + qs({ name, connector: c.id, ref, src: m.url_input ? given() : "" }), { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f });
         const d = await r.json();
         if (!r.ok) throw new Error(d.error || r.statusText);
         note.className = "msg ok"; note.textContent = `Uploaded as ${d.stored}. It is being read now; follow it on the Workflows page.`; fileInput.value = "";

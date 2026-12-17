@@ -135,7 +135,8 @@ def make_handler(ctx, routes):
                     if origin and urlparse(origin).netloc != self.headers.get("Host"):
                         return self._send(403, {"error": "cross-origin write refused"})
                 ctype_in = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-                if method == "POST" and ctype_in in RAW_TYPES:                # an image upload: the bytes are the body
+                raw_ok = ctype_in in RAW_TYPES or (path == "/api/dropbox" and ctype_in != "application/json")   # the dropbox takes any kind the browser names (message/rfc822, Word, ...): its own check goes by file name
+                if method == "POST" and raw_ok:                               # an upload: the bytes are the body
                     origin = self.headers.get("Origin")
                     if origin and urlparse(origin).netloc != self.headers.get("Host"):
                         return self._send(403, {"error": "cross-origin write refused"})

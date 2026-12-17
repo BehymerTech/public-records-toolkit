@@ -306,3 +306,10 @@ class ZipUploadApi(unittest.TestCase):
             z.writestr("Note.txt", "A short note about the board meeting, long enough to read.")
         s, d = self.call("POST", "/api/dropbox?name=Notes.zip", buf.getvalue(), {"Content-Type": "application/zip", "X-Filename": "Notes.zip"})
         self.assertEqual((s, d.get("stored")), (200, "Notes.zip"))
+
+    def test_an_email_upload_with_the_type_the_browser_gives_is_accepted(self):
+        data = b"From: orla@example.org\nTo: bram@example.org\nSubject: Complaint\n\nA complaint about the Riverton board, long enough to read.\n"
+        for name, ctype in (("Complaint.eml", "message/rfc822"), ("Packet.msg", "application/vnd.ms-outlook")):
+            s, d = self.call("POST", "/api/dropbox?name=" + name, data if name.endswith(".eml") else __import__("msgbuild").build(subject="Packet"), {"Content-Type": ctype, "X-Filename": name})
+            self.assertEqual((s, d.get("stored")), (200, name))
+        self.assertEqual(self.call("POST", "/api/dropbox?name=Complaint.eml", b"{}", {"Content-Type": "application/json"})[0], 400)   # JSON is still a JSON request

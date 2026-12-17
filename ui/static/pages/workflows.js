@@ -88,7 +88,7 @@ async function renderMain(root, api) {
   async function send(file) {
     msg.className = "msg"; msg.textContent = `Sending ${file.name}…`;
     try {
-      const r = await fetch("/api/dropbox?name=" + encodeURIComponent(file.name), { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream", "X-Filename": encodeURIComponent(file.name) }, body: file });
+      const r = await fetch("/api/dropbox?name=" + encodeURIComponent(file.name), { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) }, body: file });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || r.statusText);
       msg.textContent = `${file.name} is in the dropbox and is being processed.`;
