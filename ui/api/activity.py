@@ -3,6 +3,10 @@
 Sources: the connector run history (runs/runs.jsonl: runs started from the page or by the schedule, jobs included), the dropbox pipeline log
 (one row per file taken through a workflow), and evidence items created by a connector run outside those (for example from the command line),
 read from each item's source.json. Newest first.
+
+"Still failing" (the dashboard's count, and the Outcome filter of that name): a failure that nothing has replaced. A connector's failure
+counts only while it is that connector's latest run and its settings still exist (a later successful run, or deleting or renaming the
+connector, clears it); a dropbox file's failure counts only while it is that file's latest outcome (filing it again clears it).
 """
 import json
 from runner import pipeline
@@ -51,6 +55,28 @@ def all_rows(ctx):
     return rows
 
 
+BAD = ("failed", "error")
+
+
+def still_failing(ctx, rows, since=""):
+    """The failures nothing has replaced since: see the module notes. since: an ISO date; older failures are left out."""
+    latest = {}
+    for r in sorted(rows, key=lambda r: r["when"]):
+        if r["kind"] in ("Connector run", "Dropbox") and r["what"]:
+            latest[(r["kind"], r["what"])] = r
+    cfg = ctx.case_dir / "config" / "connectors"
+    out = []
+    for r in rows:
+        if r["status"] not in BAD or r["when"][:10] < since:
+            continue
+        if r["what"] and latest.get((r["kind"], r["what"])) is not r:
+            continue
+        if r["kind"] == "Connector run" and r["what"] and not (cfg / f"{r['what']}.yaml").exists():
+            continue
+        out.append(r)
+    return out
+
+
 def register(routes, ctx):
     def activity(ctx, m, body, q=None):
         q = q or {}
@@ -58,7 +84,9 @@ def register(routes, ctx):
         kinds = sorted({r["kind"] for r in rows})
         if q.get("kind"):
             rows = [r for r in rows if r["kind"] == q["kind"]]
-        if q.get("status"):
+        if q.get("status") == "still-failing":
+            rows = still_failing(ctx, rows)
+        elif q.get("status"):
             rows = [r for r in rows if r["status"] == q["status"]]
         if q.get("q"):
             t = q["q"].lower()

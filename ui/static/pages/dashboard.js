@@ -23,7 +23,7 @@ export async function render(root, api) {
     root.append(h("h3", {}, "What needs you"), h("div", { class: "tiles needs" },
       need(nd.triage_you, "Triage queue", `waiting on an investigator · ${n(nd.triage_mine)} assigned to you · ${n(nd.triage_unassigned)} unassigned`, "#triage/you", true),
       need(nd.ai_review, "AI results to review", `${n(nd.changes_waiting)} proposed changes waiting`, "#triage/ai-review", true),
-      need(nd.failed_runs, "Failed runs", "connector runs and files that failed in the last 7 days", "#settings/logs", true),
+      need(nd.failed_runs, "Failed runs", "failed in the last 7 days and not yet run again successfully", "#settings/logs/failing", true),
       need(nd.new_findings, "New findings", "findings added or changed in the last 7 days", "#findings", false)));
     root.append(h("h3", { class: "gap" }, "The case"),
       h("p", { class: "small" }, `Last change to the data: ${d.last_change || "unknown"}.`),

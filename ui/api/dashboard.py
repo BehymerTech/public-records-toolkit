@@ -4,7 +4,7 @@ from .. import who
 
 from .evidence import tier_of
 from .actions import COLS, FROM, _decorate
-from .activity import all_rows
+from .activity import all_rows, still_failing
 import datetime
 
 def register(routes, ctx):
@@ -40,7 +40,7 @@ def register(routes, ctx):
                 "triage_mine": sum(1 for r in acts if r["owner"] == "you" and r["status"] != "complete" and who.name() and r["assignee"] == who.name()),
                 "ai_review": one("SELECT COUNT(*) FROM actions WHERE review_state='needed'"),
                 "changes_waiting": one("SELECT COUNT(*) FROM ai_enrichments WHERE status='proposed'"),
-                "failed_runs": sum(1 for r in all_rows(ctx) if r["status"] in ("failed", "error") and r["when"][:10] >= week),
+                "failed_runs": len(still_failing(ctx, all_rows(ctx), since=week)),
                 "new_findings": one("SELECT COUNT(*) FROM findings WHERE COALESCE(updated,'') >= ?", week),
             }
             return 200, out

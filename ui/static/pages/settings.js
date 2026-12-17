@@ -6,20 +6,20 @@ import { EFFECTS, removeEffect, setRemoveEffect, leave, WIDTHS, cardWidth, setCa
 const fmtUp = (s) => s < 90 ? `${s} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : s < 172800 ? `${(s / 3600).toFixed(1)} hours` : `${Math.round(s / 86400)} days`;
 
 export async function render(root, api, arg = "") {
-  const tab = ["users", "themes"].includes(arg) ? arg : ["activity", "logs", "logs/raw"].includes(arg) ? "logs" : "", body = h("div");
+  const tab = ["users", "themes"].includes(arg) ? arg : ["activity", "logs", "logs/raw", "logs/failing"].includes(arg) ? "logs" : "", body = h("div");
   root.append(h("h2", {}, "Settings"), tabs("#settings", [["", "Server and tokens"], ["users", "Users"], ["themes", "Themes"], ["logs", "Logs"]], tab, "Settings sections"), body);
   if (tab === "users") return usersTab(body, api);
   if (tab === "themes") return themesTab(body);
-  if (tab === "logs") return logsTab(body, api, arg === "logs/raw");
+  if (tab === "logs") return logsTab(body, api, arg === "logs/raw", arg === "logs/failing");
   return renderMain(body, api);
 }
 
 // One Logs tab: what ran (connectors, workflows) as a table by default; the raw log files behind a switch, for troubleshooting.
-async function logsTab(root, api, raw) {
+async function logsTab(root, api, raw, failing) {
   const sw = h("p", { class: "small reflegend" }, raw ? h("a", { href: "#settings/logs" }, "← What ran (activity)") : "Showing what ran. ", raw ? " · showing the raw log files" : h("a", { href: "#settings/logs/raw", id: "raw-logs" }, "Show the raw log files instead"));
   const body = h("div"); root.append(sw, body);
   const m = await import(raw ? "/pages/logs.js" : "/pages/activity.js");
-  return m.render(body, api);
+  return m.render(body, api, failing ? "still-failing" : "");
 }
 
 async function renderMain(root, api) {
