@@ -152,14 +152,14 @@ class Pipeline(unittest.TestCase):
         memo = b"Board memo about the budget, long enough to be read as text."
         pipeline.accept(self.case, "memo.txt", memo); pipeline.run_all(self.case, CONN, log=lambda m: None)   # one file is already filed
         data = self._zip({"SUMMARY.md": "# Share", "MANIFEST.csv": "path\n", "originals/memo.txt": memo,
-                          "originals/notes.md": "# Notes on the levy vote, with enough words to read.", "originals/sheet.docx": "x",
+                          "originals/notes.md": "# Notes on the levy vote, with enough words to read.", "originals/setup.exe": "x",
                           "originals/inner.zip": "x", "__MACOSX/._notes.md": "x"})
         pipeline.accept(self.case, "bundle.zip", data)
         res = pipeline.run_all(self.case, CONN, log=lambda m: None)
         self.assertEqual(sorted((r["file"], r["status"]) for r in res), [("memo.txt", "duplicate"), ("notes.md", "done")])
         unpacked = next(e for e in pipeline.events(self.case) if e["file"] == "bundle.zip" and e["status"] == "unpacked")
         self.assertEqual(sorted(unpacked["files"]), ["memo.txt", "notes.md"])
-        self.assertEqual(sorted(s["entry"] for s in unpacked["skipped"]), ["MANIFEST.csv", "SUMMARY.md", "originals/inner.zip", "originals/sheet.docx"])
+        self.assertEqual(sorted(s["entry"] for s in unpacked["skipped"]), ["MANIFEST.csv", "SUMMARY.md", "originals/inner.zip", "originals/setup.exe"])
         self.assertTrue((self.case / "dropbox" / "processed" / "bundle.zip").exists())                     # the zip is kept, not filed as evidence
         self.assertEqual([p.name for p in (self.case / "dropbox" / "inbox").glob("*")], [])
         ev = next(r["ev_id"] for r in res if r["file"] == "notes.md")

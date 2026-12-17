@@ -1,10 +1,10 @@
 # Drop files in and get evidence
 
-**Goal:** turn a PDF, a scan, a text file or a recording you were given into a searchable evidence item with the original kept untouched. **You need:** a running case (the dropbox is created the first time you open Workflows).
+**Goal:** turn a PDF, a scan, an office document or spreadsheet, a text file or a recording you were given into a searchable evidence item with the original kept untouched. **You need:** a running case (the dropbox is created the first time you open Workflows).
 
 ## Steps
 1. Open **Workflows**.
-2. Drop one or more files on the **Dropbox** box (or click it to choose files, or paste a copied file). PDFs, images (PNG, JPEG, TIFF), text or Markdown files, and audio or video recordings (transcribed on this machine once speech to text is set up: see [Transcribe audio and video](workflow-transcribe.md)) are accepted.
+2. Drop one or more files on the **Dropbox** box (or click it to choose files, or paste a copied file). PDFs, images (PNG, JPEG, TIFF), text or Markdown files, office files (Word, Excel, PowerPoint, OpenDocument and RTF; older .doc, .xls and .ppt files need LibreOffice on this machine), saved web pages and captures, and audio or video recordings (transcribed on this machine once speech to text is set up: see [Transcribe audio and video](workflow-transcribe.md)) are accepted.
 3. Watch the file move: *waiting*, then *filed*. It takes seconds for a text PDF, a few seconds a page for a scan, and about a tenth of its length for a recording.
 4. Open the **Evidence** link in *What happened* to read the text and open the original.
 

@@ -3,7 +3,7 @@
     <case>/config/pipelines/pdf-dropbox.yaml
         pipeline: pdf-dropbox
         title: PDFs and images to searchable evidence
-        match: ["*.pdf", "*.png", ..., "*.wacz", "*.mp3", "*.mp4", ...]     (recordings are transcribed by the text step)
+        match: ["*.pdf", "*.png", ..., "*.wacz", "*.mp3", "*.mp4", ..., "*.docx", "*.xls", "*.odt", ...]     (recordings are transcribed, office files read)
         stages:
           - {id: text,     connector: tool-pdf-ocr,       inputs: {file: "{file}", work_dir: "{work_dir}"}}
           - {id: pay,      connector: tool-pay-history,   inputs: {file: "{file}", work_dir: "{work_dir}"}}   # optional: pay records in HR lists
@@ -29,7 +29,8 @@ from . import config, run as runner
 
 FOLDERS = ("inbox", "processing", "processed", "failed", "duplicates", "work")
 DEFAULT_MATCH = ["*.pdf", "*.png", "*.jpg", "*.jpeg", "*.tif", "*.tiff", "*.txt", "*.md", "*.csv", "*.tsv", "*.json", "*.html", "*.htm", "*.wacz",
-                 "*.mp3", "*.m4a", "*.wav", "*.ogg", "*.opus", "*.flac", "*.mp4", "*.m4v", "*.mov", "*.webm", "*.mkv"]     # recordings are transcribed by the text step
+                 "*.mp3", "*.m4a", "*.wav", "*.ogg", "*.opus", "*.flac", "*.mp4", "*.m4v", "*.mov", "*.webm", "*.mkv",     # recordings are transcribed by the text step
+                 "*.docx", "*.docm", "*.dotx", "*.doc", "*.rtf", "*.odt", "*.ott", "*.wpd", "*.pages", "*.xlsx", "*.xlsm", "*.xltx", "*.xlsb", "*.xls", "*.ods", "*.ots", "*.numbers", "*.pptx", "*.pptm", "*.potx", "*.ppsx", "*.ppt", "*.pps", "*.odp", "*.otp", "*.key"]     # office files: read directly, or converted by LibreOffice (datastore/doctext.py)
 DEFAULT = {"pipeline": "pdf-dropbox", "title": "PDFs and images to searchable evidence",
            "match": DEFAULT_MATCH,
            "stages": [{"id": "text", "connector": "tool-pdf-ocr", "inputs": {"file": "{file}", "work_dir": "{work_dir}"}},

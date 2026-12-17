@@ -1,0 +1,11 @@
+# System programs the toolkit uses for optional features (Debian/Ubuntu package names; other systems have the same programs).
+# Python packages are in requirements.txt. Nothing here is needed to start: each feature says plainly what is missing when it is not installed.
+# Install all of them at once on Debian or Ubuntu:   sudo apt install $(grep -v '^#' requirements-system.txt | cut -d' ' -f1)
+poppler-utils          # PDFs: pdftotext, pdfinfo, pdftoppm (dropbox text step, board watch)
+tesseract-ocr          # scanned PDF pages and images (OCR)
+libreoffice-writer     # older office files: .doc, .rtf, WordPerfect, Works, Pages (newer .docx/.odt need nothing)
+libreoffice-calc       # older spreadsheets: .xls, .xlsb, Lotus, Numbers (newer .xlsx/.ods need nothing)
+libreoffice-impress    # older presentations: .ppt, .pps, Keynote (newer .pptx/.odp need nothing)
+ffmpeg                 # audio and video: decoding for speech to text (then run "Set up speech to text" on Workflows > Connectors)
+yt-dlp                 # saving a public recording from a link (Connectors: "Save a public video or audio recording from a link")
+chromium               # packets as PDF (headless print); Google Chrome works too

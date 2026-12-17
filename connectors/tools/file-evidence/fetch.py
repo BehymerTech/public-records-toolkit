@@ -52,6 +52,8 @@ def find_mentions(texts, entities):
                 found[e["id"]] = [e, t["filename"], snip[:240], 1]
     return found
 
+OFFICE = {".docx", ".docm", ".dotx", ".dotm", ".xlsx", ".xlsm", ".xltx", ".xltm", ".pptx", ".pptm", ".potx", ".ppsx", ".odt", ".ott", ".ods", ".ots", ".odp", ".otp",
+          ".doc", ".dot", ".rtf", ".wpd", ".wps", ".pages", ".sxw", ".xls", ".xlt", ".xlsb", ".wk1", ".wks", ".numbers", ".sxc", ".ppt", ".pot", ".pps", ".key", ".sxi"}   # as datastore/doctext.OFFICE
 MEDIA = {".mp3", ".m4a", ".wav", ".ogg", ".oga", ".opus", ".flac", ".aac", ".wma", ".amr", ".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi", ".wmv", ".mpg", ".mpeg", ".3gp"}   # as datastore/speech.MEDIA
 
 def main():
@@ -111,6 +113,9 @@ def main():
     if summary:
         how = (f"Recording transcribed on this machine (speech to text); {summary.get('characters', 0):,} characters. A machine transcript: check the recording before quoting it."
                if summary.get("transcribed") else
+               f"Office file read as text: {summary.get('pages', 0)} part(s) (a spreadsheet's sheets or a presentation's slides are one part each); {summary.get('characters', 0):,} characters."
+               + (" Converted by LibreOffice first (an older format); the original file is kept unchanged." if any("LibreOffice" in w for w in summary.get("warnings") or []) else "")
+               if Path(src).suffix.lower() in OFFICE else
                f"{summary.get('pages', 0)} page(s): {summary.get('text_pages', 0)} read from the text layer, {summary.get('ocr_pages', 0)} by OCR, {summary.get('unread_pages', 0)} unread; {summary.get('characters', 0):,} characters.")
     pay_facts = [f for f in facts if f["field"] == "pay_event"]
     md0 = [f"{len(pay_facts)} pay record(s) read from the text were added to the people named (the document date, {pay_facts[0]['date'] or 'not found'}, is used for all of them)."] if pay_facts else []
@@ -131,7 +136,8 @@ def main():
         md += ["**Names in the case:** " + mention_note, ""]
     for w in summary.get("warnings") or []:
         md.append(f"- Warning: {w}")
-    md += ["", "OCR text can contain errors. Check the original before quoting it."]
+    if summary.get("ocr_pages") or not summary:
+        md += ["", "OCR text can contain errors. Check the original before quoting it."]
     print(json.dumps({"evidence": {"title": (str(a.get("source_title") or "").strip() or src.stem)[:120], "type": "recording" if Path(src).suffix.lower() in MEDIA else "document", "tier": "T3", "source_location": a.get("source_url") or f"dropbox: {src.name}", "collected": today,
                                    "content_md": "\n".join(md) + "\n", "originals": [{"filename": src.name, "copy_from": str(src)}], "text": texts}, "facts": facts}))
 

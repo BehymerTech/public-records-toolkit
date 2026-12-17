@@ -1,7 +1,7 @@
 id: tool-pdf-ocr
 kind: transform                # a pipeline step: turns a file into text; records nothing by itself
 jurisdiction: any
-title: Extract text from a PDF or image (text layer first, OCR for pages that need it), or transcribe audio and video
+title: Extract text from a PDF or image (text layer first, OCR for pages that need it), read office files, or transcribe audio and video
 tier: T3
 sensitivity: normal
 fetch: python3 fetch.py
@@ -13,4 +13,4 @@ inputs:
 emits:
   files: [text/<name>.txt, summary.json]
 rate_limit: none (local processing)
-terms_note: "Runs on this machine only: pdftotext for pages that carry a text layer, tesseract for scanned pages and images, faster-whisper (speech to text) for audio and video. Nothing is sent anywhere. OCR output can contain errors; the original file is always kept beside it."
+terms_note: "Runs on this machine only: pdftotext for pages that carry a text layer, tesseract for scanned pages and images, faster-whisper (speech to text) for audio and video, and LibreOffice (headless) to convert older office formats (.doc, .xls, .ppt, .rtf) before reading; newer Word, Excel, PowerPoint and OpenDocument files are read directly. Nothing is sent anywhere. OCR output can contain errors; the original file is always kept beside it."

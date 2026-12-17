@@ -1,1 +1,3 @@
 PyYAML>=6
+# Optional system programs (PDF and scan reading, LibreOffice for older office files, ffmpeg, yt-dlp, Chrome): see requirements-system.txt.
+# Speech to text (faster-whisper) is installed in its own folder by the "Set up speech to text" job on Workflows > Connectors.

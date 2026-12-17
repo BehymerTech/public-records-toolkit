@@ -3,7 +3,9 @@
 For a PDF: each page's text layer is read with pdftotext; a page with almost no text (a scan) is rendered with pdftoppm and read with
 tesseract. For an image: tesseract. Plain text and Markdown are passed through. Needs the poppler tools and tesseract for scans; without
 tesseract, scanned pages are reported as unread instead of failing the file. Audio and video are transcribed on this machine
-(datastore/speech.py: faster-whisper, with ffmpeg); without it the file is filed with a warning and no text. Standard library only."""
+(datastore/speech.py: faster-whisper, with ffmpeg); without it the file is filed with a warning and no text. Office documents, spreadsheets and
+presentations (Word, Excel, PowerPoint, OpenDocument, RTF and older binary formats) are read by datastore/doctext.py, with LibreOffice converting
+the older formats; each sheet or slide is a page. Standard library only."""
 import json, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
@@ -13,6 +15,8 @@ def body_chars(t):
 
 MIN_CHARS = 25                       # a page with fewer characters than this is treated as a scan
 IMAGES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".gif", ".webp"}
+OFFICE = {".docx", ".docm", ".dotx", ".dotm", ".xlsx", ".xlsm", ".xltx", ".xltm", ".pptx", ".pptm", ".potx", ".ppsx", ".odt", ".ott", ".ods", ".ots", ".odp", ".otp",
+          ".doc", ".dot", ".rtf", ".wpd", ".wps", ".pages", ".sxw", ".xls", ".xlt", ".xlsb", ".wk1", ".wks", ".numbers", ".sxc", ".ppt", ".pot", ".pps", ".key", ".sxi"}   # as datastore/doctext.OFFICE
 MEDIA = {".mp3", ".m4a", ".wav", ".ogg", ".oga", ".opus", ".flac", ".aac", ".wma", ".amr", ".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi", ".wmv", ".mpg", ".mpeg", ".3gp"}   # as datastore/speech.MEDIA
 
 def run(cmd, timeout=300):
@@ -98,6 +102,16 @@ def extract(path, dpi=200, have_ocr=None):
         return [_re.sub(r"\n\s*\n+", "\n\n", _re.sub(r"[ \t]+", " ", "".join(pl.out))).strip()], ["text"], warnings
     if suffix == ".wacz":                                         # a web capture (ArchiveWeb.page, Browsertrix): the text the browser rendered, page by page
         return wacz_pages(path, warnings), None, warnings
+    if suffix in OFFICE:                                          # an office file: Word, Excel, PowerPoint, OpenDocument, RTF, older binary formats
+        sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+        from datastore import doctext
+        text, mode = doctext.text(path.read_bytes(), path.name)
+        if not text.strip():
+            why = {"libreoffice missing": f"LibreOffice is not installed, so this older {suffix} file was not read (see the README, Optional setup)",
+                   "unreadable": "the file could not be read (damaged, password-protected, or not really this format)"}.get(mode, f"no text found ({mode})")
+            return [""], ["unread"], [why]
+        pages = text.split("\f")
+        return pages, ["text"] * len(pages), warnings + ([f"read as {mode}"] if "LibreOffice" in mode else [])
     if suffix in MEDIA:                                           # a recording: speech to text on this machine
         sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
         from datastore import speech
