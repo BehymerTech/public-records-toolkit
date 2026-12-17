@@ -130,10 +130,10 @@ async function claims(root, api, one = "") {
     catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
   });
   root.append(summary,
+    h("details", { class: "gap" }, h("summary", {}, "Add a claim"), h("p", { class: "small" }, "A claim can be marked supported only with a basis and the evidence it rests on; otherwise leave it as a draft."),
+      h("div", { class: "form" }, h("label", { for: "n-claim" }, "Claim"), text, h("label", { for: "n-st" }, "Status"), nst, h("label", { for: "n-cf" }, "Confidence"), ncf, h("label", { for: "n-basis" }, "Basis"), basis, h("label", { for: "n-ev" }, "Evidence"), nev, h("label", {}, "Findings it rests on"), nfind.el), add, msg),
     h("div", { class: "filters" }, h("div", {}, h("label", { for: "c-st" }, "Status"), st), h("div", {}, h("label", { for: "c-cf" }, "Confidence"), cf), h("div", {}, h("label", { for: "c-q" }, "Search"), search)),
-    h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "Ref", key: "ref" }, { label: "Claim", key: "claim" }, { label: "Status", key: "status" }, { label: "Confidence", key: "confidence" }, { label: "About", key: "subject" }, { label: "Evidence" }, { label: "Date", key: "updated" }], f, load), body)), pg,
-    h("details", {}, h("summary", {}, "Add a claim"), h("p", { class: "small" }, "A claim can be marked supported only with a basis and the evidence it rests on; otherwise leave it as a draft."),
-      h("div", { class: "form" }, h("label", { for: "n-claim" }, "Claim"), text, h("label", { for: "n-st" }, "Status"), nst, h("label", { for: "n-cf" }, "Confidence"), ncf, h("label", { for: "n-basis" }, "Basis"), basis, h("label", { for: "n-ev" }, "Evidence"), nev, h("label", {}, "Findings it rests on"), nfind.el), add, msg));
+    h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "Ref", key: "ref" }, { label: "Claim", key: "claim" }, { label: "Status", key: "status" }, { label: "Confidence", key: "confidence" }, { label: "About", key: "subject" }, { label: "Evidence" }, { label: "Date", key: "updated" }], f, load), body)), pg);
 
   async function load() {
     const d = await api.get("/api/claims" + qs({ ...f, limit: PAGE }));
@@ -155,7 +155,7 @@ async function claims(root, api, one = "") {
             return h("div", {}, pick.el, fm);
           })()), commentsToggle(api, "claim", r.id)),
         h("td", {}, s, note), h("td", {}, c), h("td", {}, r.subject_entity_id ? h("a", { href: "#entities/" + r.subject_entity_id }, r.subject) : ""), h("td", {}, evLinks(r.source_evidence)), h("td", { class: "small", title: r.created ? "created " + r.created : "" }, r.updated || r.created || ""));
-    }) : [h("tr", {}, h("td", { colspan: 7, class: "empty" }, "No claims yet. Add one below, or import an evidence ledger."))]));
+    }) : [h("tr", {}, h("td", { colspan: 7, class: "empty" }, "No claims yet. Add one above, or import an evidence ledger."))]));
     pager(pg, f, d.total, PAGE, load);
   }
   await load();
