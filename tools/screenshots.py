@@ -16,6 +16,11 @@ SHOTS = {
     "connectors-light": ("#workflows/connectors", "light", 1400, 900, ""),
     "connectors-neon-night": ("#workflows/connectors", "neon-night", 1400, 900, ""),
     "caserules-light": ("#caserules", "light", 1400, 900, "document.querySelector('details.gap')?.removeAttribute('open')"),
+    "packet-light": ("#share/packet", "light", 1400, 1100,
+                     "(async () => { const f = document.getElementById('pk-q'); f.value = 'on'; f.dispatchEvent(new Event('input')); await new Promise(r => setTimeout(r, 900));"
+                     " [...document.querySelectorAll('button.link')].find(b => b.textContent.startsWith('add all'))?.click();"
+                     " document.getElementById('pk-title').value = 'Findings for counsel'; document.getElementById('pk-aud').value = 'counsel';"
+                     " [...document.querySelectorAll('button.primary')].find(b => b.textContent === 'Preview')?.click(); })()"),
     "sweeps-light": ("#workflows/sweeps/riverton-staff", "light", 1400, 1000,
                      "[...document.querySelectorAll('tbody button.link')].find(b => b.textContent.startsWith('Twinley'))?.click()"),
 }

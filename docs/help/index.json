@@ -11,6 +11,7 @@
  {"id": "workflow-backup", "title": "Back up the case automatically", "path": "docs/help/workflow-backup.md", "group": "Workflows", "summary": "Nightly backups that keep the newest few copies."},
  {"id": "workflow-caserules", "title": "Set handling rules for sensitive records", "path": "docs/help/workflow-caserules.md", "group": "Workflows", "summary": "Internal only, counsel first, rumors, withheld names: enforced on every share."},
  {"id": "workflow-share", "title": "Share findings with someone", "path": "docs/help/workflow-share.md", "group": "Workflows", "summary": "Build a bundle with hashes and originals; you send it."},
+ {"id": "workflow-packet", "title": "Build a packet for counsel or a reporter", "path": "docs/help/workflow-packet.md", "group": "Workflows", "summary": "Chosen findings as a report with sources, fingerprints and chain of custody."},
  {"id": "workflow-social", "title": "Track social media handles", "path": "docs/help/workflow-social.md", "group": "Workflows", "summary": "Record accounts and who runs them."},
  {"id": "workflow-cleanup", "title": "Clean up entity data", "path": "docs/help/workflow-cleanup.md", "group": "Workflows", "summary": "Edit, correct and delete with a trail."},
  {"id": "sources-and-methods", "title": "Sources and methods", "path": "docs/help/sources-and-methods.md", "group": "Start here", "summary": "How records were gathered, weighed and matched; live counts for this case."},

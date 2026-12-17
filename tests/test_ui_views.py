@@ -945,6 +945,51 @@ class ShareApi(Base):
             for rid in made:
                 call("PUT", f"/api/caserules/{rid}", {"active": False})
 
+    def test_packet_from_findings(self):
+        import io, zipfile
+        from datastore import packet
+        def call(method, path, body=None):
+            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
+            c.request(method, path, json.dumps(body) if body is not None else None, {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json"})
+            r = c.getresponse(); data = r.read(); c.close()
+            return r.status, data
+        rows = self.get("/api/findings?limit=10")[1]["rows"]
+        fids = [r["id"] for r in rows if "EV-" in (r["source_evidence"] or "")]
+        self.assertTrue(fids)
+        self.assertEqual(call("POST", "/api/packets/preview", {"finding_ids": []})[0], 400)
+        orig_chrome = packet.chrome; packet.chrome = lambda: ""                                   # no PDF in this test (printing is tested on its own)
+        try:
+            s, raw = call("POST", "/api/packets/preview", {"finding_ids": fids, "title": "Sample packet", "audience": "counsel"})
+            p = json.loads(raw)
+            self.assertEqual((s, p["findings"], p["refusal"]), (200, len(fids), ""))
+            self.assertIn("# Sample packet", p["markdown"]); self.assertIn("Prepared ", p["markdown"]); self.assertIn("for counsel", p["markdown"])
+            self.assertIn("## Evidence", p["markdown"]); self.assertIn("E1.", p["markdown"])
+            s, r = call("POST", "/api/caserules", {"kind": "internal_only", "target_type": "finding", "target_id": fids[0]})
+            rid = json.loads(r)["id"]
+            try:
+                self.assertIn("Internal only", json.loads(call("POST", "/api/packets/preview", {"finding_ids": fids})[1])["refusal"])
+                self.assertEqual(call("POST", "/api/packets", {"finding_ids": fids, "title": "x"})[0], 400)
+            finally:
+                call("PUT", f"/api/caserules/{rid}", {"active": False})
+            self.assertEqual(call("POST", "/api/packets", {"finding_ids": fids})[0], 400)                    # needs a title
+            s, raw = call("POST", "/api/packets", {"finding_ids": fids, "title": "Sample packet", "include_originals": True})
+            rec = json.loads(raw)
+            self.assertEqual((s, rec["pdf"]), (200, False))
+            s, data = call("GET", f"/api/packets/{rec['id']}/zip")
+            z = zipfile.ZipFile(io.BytesIO(data))
+            names = z.namelist()
+            self.assertTrue({"REPORT.md", "REPORT.html", "CUSTODY.csv", "MANIFEST.csv"} <= set(names))
+            self.assertIn("<h1>Sample packet</h1>", z.read("REPORT.html").decode())
+            self.assertIn("ev_id,at,action,detail", z.read("CUSTODY.csv").decode())
+            ev = rec["evidence"][0]
+            self.assertTrue(self.q("SELECT 1 FROM evidence_events WHERE ev_id=? AND action='exported' AND detail LIKE ?", ev, f"%{rec['id']}%"))
+            self.assertEqual(call("GET", f"/api/packets/{rec['id']}/pdf")[0], 404)
+            self.assertIn(rec["id"], [x["id"] for x in json.loads(call("GET", "/api/packets")[1])["packets"]])
+            self.assertEqual(call("DELETE", f"/api/packets/{rec['id']}")[0], 200)
+            self.assertEqual(call("GET", f"/api/packets/{rec['id']}/zip")[0], 404)
+        finally:
+            packet.chrome = orig_chrome
+
     def test_a_stored_path_outside_the_case_never_enters_a_bundle(self):
         import io, zipfile
         pid, d = self.person_with_facts()

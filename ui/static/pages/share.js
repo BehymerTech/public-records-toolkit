@@ -1,8 +1,12 @@
 // Share: pick people and facts, build a bundle (summary, hashes, original documents), then send it yourself.
 // Nothing leaves this computer until you use your own mail program or your device's share sheet.
-import { h, qs } from "/app.js";
+import { h, qs, tabs } from "/app.js";
 
 export async function render(root, api, arg = "") {
+  if (arg === "packet") {
+    root.append(h("h2", {}, "Share"), tabs("#share", [["", "Records"], ["packet", "Packet from findings"]], "packet", "Share sections"));
+    const m = await import("/pages/packet.js"); return m.render(root, api);
+  }
   const picked = new Map();                 // entity id -> {entity, facts, chosen:Set}
   const opts = { include_originals: true, include_birth: false };
   const people = h("div"), out = h("div"), msg = h("p", { class: "msg", role: "status" });
@@ -134,7 +138,7 @@ export async function render(root, api, arg = "") {
     catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
   });
 
-  root.append(h("h2", {}, "Share"), h("p", { class: "small" }, "Choose entities and the facts to include. The cited originals can come along. You get a summary, a hash manifest and the original files; you send them yourself."),
+  root.append(h("h2", {}, "Share"), tabs("#share", [["", "Records"], ["packet", "Packet from findings"]], "", "Share sections"), h("p", { class: "small" }, "Choose entities and the facts to include. The cited originals can come along. You get a summary, a hash manifest and the original files; you send them yourself."),
     h("div", {}, h("label", { for: "s-q" }, "Add"), find), hits, people,
     h("div", { class: "filters" }, h("label", { class: "check", for: "s-orig" }, orig, "include the original documents the facts cite"), h("label", { class: "check", for: "s-birth" }, birth, "include birth dates (left out by default)"), h("label", { for: "s-mb" }, "size limit (MB, up to 500)"), " ", maxMb),
     h("div", { class: "fieldblock" }, h("h3", {}, "Write-up and evidence"), h("p", { class: "small" }, "Optional: give the share a title and a write-up, and list evidence items by id (one per line, with a note on why each is there). Saved shares keep the zip exactly as built."),
