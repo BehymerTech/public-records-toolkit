@@ -54,5 +54,27 @@ class CaseRules(unittest.TestCase):
         r = caserules.check(self.con, entities=[self.a], fields={"home_address"}, signoffs={rid: "founder approved 2026-12-16: needed for service"})
         self.assertEqual((r["may_release"], "home_address" in r["fields"], r["signed"][0]["signoff"]), ([], False, "founder approved 2026-12-16: needed for service"))
 
+    def test_edit_a_rule_in_place(self):
+        """A rule's kind, label, why and (for words or a fact field) its words can change; the checks for adding still apply and each change is logged."""
+        ev = "EV-0001"
+        self.con.execute("INSERT INTO evidence(ev_id,title,collected,folder) VALUES (?,?,?,?)", (ev, "voter extract", "2026-12-18", "EV-0001-x"))
+        rid = caserules.add(self.con, "internal_only", "evidence", ev, "voter file", "never leaves")
+        caserules.update(self.con, rid, kind="reference_only", note="public record: cite it, keep the file")
+        r = caserules.rules(self.con)[0]
+        self.assertEqual((r["kind"], r["label"], r["note"]), ("reference_only", "voter file", "public record: cite it, keep the file"))
+        self.assertIn("internal_only -> reference_only", " ".join(x["detail"] for x in caserules.history(self.con, rid)))
+        with self.assertRaises(ValueError):
+            caserules.update(self.con, rid, kind="withhold_term")                  # a kind that does not fit an evidence item
+        with self.assertRaises(ValueError):
+            caserules.update(self.con, rid, target_id="EV-0002")                   # a rule on a record keeps its record
+        t = caserules.add(self.con, "withhold_term", "term", "Quennell")
+        caserules.update(self.con, t, target_id="Orla Quennell")
+        self.assertEqual([x["target_id"] for x in caserules.rules(self.con) if x["id"] == t], ["Orla Quennell"])
+        with self.assertRaises(ValueError):
+            caserules.update(self.con, t, target_id="ab")                          # too short, as when adding
+        caserules.add(self.con, "withhold_term", "term", "Dunmorrow")
+        with self.assertRaises(ValueError):
+            caserules.update(self.con, t, target_id="Dunmorrow")                   # would duplicate a rule in force
+
 if __name__ == "__main__":
     unittest.main()

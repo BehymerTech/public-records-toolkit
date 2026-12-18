@@ -38,7 +38,8 @@ def _target_exists(con, ttype, tid):
          "finding": "SELECT 1 FROM findings WHERE id=?", "table": "SELECT 1 FROM data_tables WHERE name=?"}.get(ttype)
     return True if q is None else con.execute(q, (tid,)).fetchone() is not None
 
-def add(con, kind, target_type, target_id, label="", note="", actor=""):
+def _validate(con, kind, target_type, target_id, skip_id=None):
+    """The checks a rule must pass, on adding it and on changing it. Returns the cleaned target id."""
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {', '.join(KINDS)}")
     if target_type not in TARGETS:
@@ -60,19 +61,38 @@ def add(con, kind, target_type, target_id, label="", note="", actor=""):
         raise ValueError("a fact field is written like home_address")
     if not _target_exists(con, target_type, target_id):
         raise ValueError(f"no {target_type} {target_id} in this case")
-    if con.execute("SELECT 1 FROM case_rules WHERE kind=? AND target_type=? AND target_id=? AND active=1", (kind, target_type, target_id)).fetchone():
+    if con.execute("SELECT 1 FROM case_rules WHERE kind=? AND target_type=? AND target_id=? AND active=1 AND id<>?", (kind, target_type, target_id, skip_id or "")).fetchone():
         raise ValueError("that rule is already in force")
+    return target_id
+
+def add(con, kind, target_type, target_id, label="", note="", actor=""):
+    target_id = _validate(con, kind, target_type, target_id)
     rid = store.new_id()
     con.execute("INSERT INTO case_rules(id,kind,target_type,target_id,label,note,active,created,updated,actor) VALUES (?,?,?,?,?,?,1,?,?,?)",
                 (rid, kind, target_type, target_id, label or "", note or "", _now(), _now(), actor or ""))
     _log(con, rid, "created", f"{kind} on {target_type} {target_id}" + (f": {note}" if note else ""), actor)
     return rid
 
-def update(con, rule_id, label=None, note=None, active=None, actor=""):
-    r = con.execute("SELECT label, note, active FROM case_rules WHERE id=?", (rule_id,)).fetchone()
+def update(con, rule_id, label=None, note=None, active=None, actor="", kind=None, target_id=None):
+    """Change a rule in place: its label and why, its kind (internal only to reference only, say), and for a rule on words or a fact field the words or
+    field themselves. What it is about (the record) does not change: turn the rule off and add a new one for that. Every change is logged in its history."""
+    r = con.execute("SELECT label, note, active, kind, target_type, target_id FROM case_rules WHERE id=?", (rule_id,)).fetchone()
     if r is None:
         raise ValueError("no such rule")
-    if label is not None or note is not None:
+    if target_id is not None and r[4] not in ("term", "field") and " ".join(str(target_id).split()) != r[5]:
+        raise ValueError("a rule on a record keeps its record: turn it off and add a new rule for another one")
+    new_kind = kind if kind not in (None, "") else r[3]
+    new_target = target_id if target_id not in (None, "") and r[4] in ("term", "field") else r[5]
+    if (new_kind, " ".join(str(new_target).split())) != (r[3], r[5]):
+        new_target = _validate(con, new_kind, r[4], new_target, skip_id=rule_id)
+        con.execute("UPDATE case_rules SET kind=?, target_id=?, updated=? WHERE id=?", (new_kind, new_target, _now(), rule_id))
+        what = []
+        if new_kind != r[3]:
+            what.append(f"rule: {r[3]} -> {new_kind}")
+        if new_target != r[5]:
+            what.append(f"{r[4]}: {r[5]} -> {new_target}")
+        _log(con, rule_id, "changed", "; ".join(what), actor)
+    if (label is not None and label != r[0]) or (note is not None and note != r[1]):
         con.execute("UPDATE case_rules SET label=COALESCE(?,label), note=COALESCE(?,note), updated=? WHERE id=?", (label, note, _now(), rule_id))
         _log(con, rule_id, "changed", f"label: {label if label is not None else r[0]}; note: {note if note is not None else r[1]}", actor)
     if active is not None and bool(active) != bool(r[2]):

@@ -19,7 +19,8 @@ A rule is about one record: a person or organization (it covers their facts), an
 2. Give a short label ("possibly sealed", "voter-file extract") and say why and who decided. The label shows on the record's page.
 3. When you build a share, the preview lists anything a rule stops or that needs a sign-off. Type the sign-off beside each one and build the preview again.
 4. To find a rule, type in **Find** at the top of the Case rules page: a name, an EV id, words from the label or the reason, or who made it. Every word must match. Narrow by kind with **Rule**, and tick **show rules that are turned off** to search those too.
-5. To lift a rule, **turn off** it on the Case rules page. Its history (made, changed, turned off, every sign-off) stays.
+5. To change a rule, choose **edit** beside it. You can change its kind (for example from internal only to reference only on an evidence item; the list offers only the kinds that fit), its label and reason, and for a rule on words or a kind of fact, the words or the field. **Save** checks it the same way as adding a rule, and the change goes in its History. A rule stays on the same record: to put it on another one, turn it off and add a new rule.
+6. To lift a rule, **turn off** it on the Case rules page. Its history (made, changed, turned off, every sign-off) stays.
 
 ## Check your work
 - The rules are part of the case, not the toolkit: nothing about your case is written into the program.

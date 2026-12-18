@@ -16,7 +16,7 @@ export async function render(root, api) {
   const find = h("input", { id: "cr-find", type: "search", size: 30, placeholder: "name, EV id, label, why…", autocomplete: "off" });
   const only = h("select", { id: "cr-only" }, h("option", { value: "" }, "every kind"), Object.entries(KIND).map(([k, t]) => h("option", { value: k }, t)));
   const count = h("p", { class: "small", role: "status" });
-  let data = { rules: [], kinds: {} }, findTimer;
+  let data = { rules: [], kinds: {} }, findTimer, editing = "";
   find.addEventListener("input", () => { clearTimeout(findTimer); findTimer = setTimeout(paint, 150); });
   only.addEventListener("change", paint);
   const hay = (r) => [KIND[r.kind], r.kind, r.target_name, r.target_id, r.target_type, r.label, r.note, r.actor, r.created].join(" ").toLowerCase();
@@ -31,15 +31,44 @@ export async function render(root, api) {
     count.textContent = words.length || only.value ? `${rules.length} of ${d.rules.length} rules match.` : `${d.rules.length} rules.`;
     list.replaceChildren(rules.length ? h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Rule", "About", "Label and why", "Made", ""].map((c) => h("th", { scope: "col" }, c)))),
       h("tbody", {}, rules.map((r) => {
+        if (r.id === editing) return editRow(r);
         const tog = h("button", { class: "link", type: "button" }, r.active ? "turn off" : "turn on");
+        const ed = h("button", { class: "link", type: "button", "aria-label": `Edit the ${KIND[r.kind]} rule on ${r.target_name}` }, "edit");
+        ed.addEventListener("click", () => { editing = r.id; paint(); document.getElementById("cre-kind")?.focus(); });
         tog.addEventListener("click", async () => { try { await api.put("/api/caserules/" + r.id, { active: !r.active }); draw(); } catch (e) { fail(e); } });
         const href = { entity: "#entities/", evidence: "#evidence/", finding: "#findings/", table: "#documents/tables/" }[r.target_type];
         return h("tr", { class: r.active ? "" : "muted" }, h("td", {}, h("span", { class: "badge " + (r.kind === "internal_only" ? "new" : r.kind === "rumor" ? "pending" : "") }, KIND[r.kind]), h("div", { class: "small" }, d.kinds[r.kind])),
           h("td", { class: "cell-title" }, href ? h("a", { href: href + r.target_id }, r.target_name) : r.target_name, h("div", { class: "small" }, r.target_type)),
           h("td", {}, r.label, r.note ? h("div", { class: "small" }, r.note) : "",
             r.history.length > 1 ? h("details", { class: "small" }, h("summary", {}, `History (${r.history.length})`), h("ul", {}, r.history.map((x) => h("li", {}, `${x.at} ${x.what}${x.detail ? ": " + x.detail : ""}${x.actor ? ` (${x.actor})` : ""}`)))) : ""),
-          h("td", { class: "small nowrap" }, r.created.slice(0, 10), r.actor ? h("div", {}, r.actor) : ""), h("td", {}, tog));
+          h("td", { class: "small nowrap" }, r.created.slice(0, 10), r.actor ? h("div", {}, r.actor) : ""), h("td", { class: "nowrap" }, ed, " · ", tog));
       })))) : h("p", { class: "small" }, d.rules.length ? "No rule matches." : "No case rules yet."));
+  }
+
+  // Edit a rule in place: its kind (only the kinds that fit what it is about), its label and why, and for a rule on words or a fact field the words
+  // themselves. The record a rule is about stays: to move a rule to another record, turn it off and add a new one. Each change goes in its History.
+  function editRow(r) {
+    const kinds = Object.keys(KIND).filter((k) => TARGET_FOR[k].includes(r.target_type));
+    const k = h("select", { id: "cre-kind" }, kinds.map((x) => h("option", { value: x, selected: x === r.kind }, KIND[x])));
+    const words = ["term", "field"].includes(r.target_type) ? h("input", { id: "cre-target", size: 30, value: r.target_id }) : null;
+    const lab = h("input", { id: "cre-label", size: 30, value: r.label || "" }), why = h("input", { id: "cre-note", size: 50, value: r.note || "" });
+    const err = h("p", { class: "msg err", role: "alert" });
+    const save = h("button", { class: "primary", type: "button" }, "Save"), cancel = h("button", { class: "secondary", type: "button" }, "Cancel");
+    cancel.addEventListener("click", () => { editing = ""; paint(); });
+    save.addEventListener("click", async () => {
+      const body = { kind: k.value, label: lab.value, note: why.value };
+      if (words) body.target_id = words.value;
+      try { await api.put("/api/caserules/" + r.id, body); editing = ""; msg.className = "msg"; msg.textContent = "Rule changed."; draw(); }
+      catch (e) { err.textContent = e.message; }
+    });
+    const about = { entity: "#entities/", evidence: "#evidence/", finding: "#findings/", table: "#documents/tables/" }[r.target_type];
+    return h("tr", { class: "editing" }, h("td", { colspan: 5 },
+      h("div", { class: "form" },
+        h("span", {}, "About"), h("div", {}, about ? h("a", { href: about + r.target_id }, r.target_name) : (words ? "" : r.target_name), h("div", { class: "small" }, r.target_type + (words ? "" : ": stays the same"))),
+        h("label", { for: "cre-kind" }, "Rule"), k,
+        ...(words ? [h("label", { for: "cre-target" }, r.target_type === "term" ? "Words" : "Fact field"), words] : []),
+        h("label", { for: "cre-label" }, "Label"), lab, h("label", { for: "cre-note" }, "Why"), why),
+      h("div", {}, save, " ", cancel), err));
   }
 
   // ---- add a rule ----

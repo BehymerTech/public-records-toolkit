@@ -54,7 +54,7 @@ def register(routes, ctx):
 
     def change(ctx, m, body, q=None):
         b = body or {}
-        return write(lambda con: caserules.update(con, m.group(1), b.get("label"), b.get("note"), b.get("active"), who.name()) or {"ok": True})
+        return write(lambda con: caserules.update(con, m.group(1), b.get("label"), b.get("note"), b.get("active"), who.name(), kind=b.get("kind"), target_id=b.get("target_id")) or {"ok": True})
 
     def for_target(ctx, m, body, q=None):
         q = q or {}
