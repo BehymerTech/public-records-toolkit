@@ -83,8 +83,24 @@ def _company_key(name):
     t = re.sub(r"[^a-z0-9 ]+", " ", name.lower().replace("&", " and "))
     return " ".join(STREET.get(w, w) for w in t.split() if w not in LEGAL)
 
+def separate(con, a, b, reason="", actor=""):
+    """Record that two records are different people (or businesses): the pair is never a duplicate candidate again and a join of them is refused.
+    The reason says what showed it (for example both names on different lines of the same meeting's HR list). The caller commits."""
+    if a == b:
+        raise ValueError("a record cannot be different from itself")
+    x, y = sorted((a, b))
+    con.execute("INSERT OR REPLACE INTO not_duplicates(a,b,reason,actor,created) VALUES (?,?,?,?,?)", (x, y, str(reason)[:500], actor, store.today()))
+
+def separated(con):
+    """Every pair recorded as different, as a set of frozensets."""
+    return {frozenset(r) for r in con.execute("SELECT a, b FROM not_duplicates")}
+
 def candidates(con):
-    """[(id_a, id_b, reason, confidence)] for every pair that may be the same entity."""
+    """[(id_a, id_b, reason, confidence)] for every pair that may be the same entity (pairs recorded as different are left out)."""
+    apart = separated(con)
+    return [c for c in _candidates(con) if frozenset(c[:2]) not in apart]
+
+def _candidates(con):
     state, years, dates = _vals(con, "state_id"), _vals(con, "birth_year"), _vals(con, "birth_date")
     buckets = {r[0] for r in con.execute("SELECT entity_id FROM facts WHERE field='bucket'")}
     out = []

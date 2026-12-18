@@ -147,6 +147,16 @@ CREATE TABLE IF NOT EXISTS tag_overrides (
 CREATE INDEX IF NOT EXISTS idx_evevents_ev ON evidence_events(ev_id, at);
 
 -- Merge log: every join of two or more people into one, with enough to undo it.
+-- Two records a person (or the duplicate review) found to be different people or businesses: never offered as possible duplicates again, and a join of them is refused.
+CREATE TABLE IF NOT EXISTS not_duplicates (
+  a       TEXT NOT NULL,                       -- the smaller id of the pair
+  b       TEXT NOT NULL,
+  reason  TEXT NOT NULL DEFAULT '',
+  actor   TEXT NOT NULL DEFAULT '',
+  created TEXT,
+  PRIMARY KEY (a, b)
+);
+
 CREATE TABLE IF NOT EXISTS merges (
   id          TEXT PRIMARY KEY,                             -- uuid4
   merged_at   TEXT NOT NULL,                                -- ISO timestamp

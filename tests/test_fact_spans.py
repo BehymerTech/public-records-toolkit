@@ -76,3 +76,28 @@ class KeepUnreviewed(unittest.TestCase):
         aiqueue.review(con, a, True, "joe")                            # a reviewed result is not copied twice when sent back
         aiqueue.hand_off(con, a, "ai", "joe")
         self.assertEqual(con.execute("SELECT COUNT(*) FROM comments WHERE target_id=? AND kind='ai'", (a,)).fetchone()[0], 2)
+
+
+class NotDuplicates(unittest.TestCase):
+    """Two records recorded as different people are no longer offered as duplicates, and joining them is refused."""
+    def test_separate_pair(self):
+        from datastore import duplicates, merge
+        con = store.connect(":memory:")
+        a = store.person(con, "Orla Quennell")[0]; b = store.person(con, "Orlah Quennell")[0]
+        self.assertTrue(any({a, b} == {x, y} for x, y, *_ in duplicates.candidates(con)))
+        duplicates.separate(con, a, b, "both on different lines of one HR list", "joe")
+        self.assertFalse(any({a, b} == {x, y} for x, y, *_ in duplicates.candidates(con)))
+        self.assertIn("recorded as different", " ".join(merge.check(con, [a, b])["conflicts"]))
+        with self.assertRaises(merge.MergeError):
+            merge.merge(con, a, [b])
+
+
+class PayLineDocuments(unittest.TestCase):
+    """A pay line's document is its file address, not its file name: many meetings attach a file called HR.pdf."""
+    def test_doc_is_the_file_address(self):
+        from datastore import careers
+        con = store.connect(":memory:")
+        a = store.person(con, "Pat Example")[0]
+        store.add_fact(con, a, "pay_event", "$100", note="ADMINISTRATION New Hire 11/26/18 001 Administration Clerk $100 Annually [BoardDocs attachment (HR.pdf)]",
+                       date="2018-11-13", url="https://example.org/files/AAA/$file/")
+        self.assertEqual([e["doc"] for e in careers.events(con, a)], ["https://example.org/files/AAA/$file/"])

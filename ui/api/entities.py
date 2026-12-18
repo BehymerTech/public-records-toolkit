@@ -284,6 +284,9 @@ def register(routes, ctx):
         try:
             ids = ids_of(body)
             n = 0
+            for i, a in enumerate(ids):              # every chosen pair is recorded as different, so a join of them is refused later too
+                for b in ids[i + 1:]:
+                    dups.separate(con, a, b, "marked not duplicates on Manage possible duplicates", "investigator")
             for e in ids:
                 if con.execute("SELECT 1 FROM entity_tags WHERE entity_id=? AND tag_id=?", (e, dups.TAG)).fetchone():
                     tags.remove(con, e, dups.TAG); n += 1

@@ -27,6 +27,8 @@ def check(con, ids):
     if len({r[1] for r in rows}) != 1 or rows[0][1] not in ("Person", "Address", "Business"):
         raise MergeError("only people, businesses or addresses can be joined, and only with the same kind")
     typ = rows[0][1]
+    for r in con.execute(f"SELECT a, b, reason FROM not_duplicates WHERE a IN ({','.join('?' * len(ids))}) AND b IN ({','.join('?' * len(ids))})", ids + ids):
+        out["conflicts"].append(f"These were recorded as different: {r[2] or 'no reason given'}")
     for r in rows:
         eid = r[0]
         out["people"].append({

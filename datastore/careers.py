@@ -45,9 +45,10 @@ def parse(note, value, date):
 
 def events(con, eid):
     out = []
-    for value, note, date in con.execute("SELECT value, note, date FROM facts WHERE entity_id=? AND field='pay_event'", (eid,)):
+    for value, note, date, url in con.execute("SELECT value, note, date, source_url FROM facts WHERE entity_id=? AND field='pay_event'", (eid,)):
         p = parse(note, value, date)
         if p:
+            p["doc"] = url or p["src"]          # the document itself: many meetings attach a file with the same name ("HR.pdf"), so the name alone is not one document
             out.append(p)
     return out
 
@@ -70,7 +71,8 @@ def align(ea, eb):
         for y in eb:
             if x["date"] is None or y["date"] is None:
                 continue
-            if x["src"] and x["src"] == y["src"]:
+            dx, dy = x.get("doc") or x["src"], y.get("doc") or y["src"]
+            if dx and dx == dy:
                 if x["date"] == y["date"] and x["kind"] != "supplemental":
                     apart.append((x, y))
                 continue
