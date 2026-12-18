@@ -236,7 +236,7 @@ flowchart LR
 | **Collect** | Dropbox · Connectors · Browser capture · Sweeps · Board watch |
 | **Release** | Share · Packet · Case rules |
 
-Help and Settings (Server and tokens, Users, Themes, Logs) are the two icons at the end. The **search box** in the header is on every page: as you type it offers people, organizations and addresses, evidence items (type `EV-12` to jump to EV-0012) and Triage tasks; Enter searches the case's text and comments (Search, with a Browse files tab). A record's page shows where it sits (for example Records › Entities ›) above its title. Every page keeps the address it had before the menu was regrouped, and older addresses (`#people`, `#actions`, `#connectors`, `#tables`, `#board-notes`, `#activity`) still lead to the right place.
+Help and Settings (Server and tokens, Users, Themes, Logs) are the two icons at the end. The **search box** in the header is on every page: as you type it offers records first, grouped as People, Businesses and Social accounts (each with its best matches: the whole name, then a whole word, then the start of a word, so a common name cannot crowd the others out), then evidence items (type `EV-12` to jump to EV-0012), Triage tasks and addresses; the list stays inside the window at any width; Enter searches the case's text and comments (Search, with a Browse files tab). A record's page shows where it sits (for example Records › Entities ›) above its title. Every page keeps the address it had before the menu was regrouped, and older addresses (`#people`, `#actions`, `#connectors`, `#tables`, `#board-notes`, `#activity`) still lead to the right place.
 
 ![The menu: five sections, the Records tabs, a breadcrumb and the header search offering records](docs/screenshots/menu-light.png)
 

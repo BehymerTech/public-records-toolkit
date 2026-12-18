@@ -51,6 +51,14 @@ def register(routes, ctx):
             limit, offset = _db.intval(q.get("limit"), 50, 1, 200), _db.intval(q.get("offset"), 0, 0, 10**9)
             dflt = "e.name_key, e.id" if flag == "dupes" else "e.name COLLATE NOCASE, e.id"
             order = _db.order_by(q, SORTS, dflt, dflt)
+            oargs = []
+            if q.get("sort") == "match" and (q.get("q") or "").strip():        # best match first (the header search): the whole name, then a whole word, then the start of a word
+                t = (q.get("q") or "").strip().lower()
+                e_ = _db.like(t)[1:-1]                                        # escaped, without the % around it
+                esc = " ESCAPE '\\'"
+                order = ("ORDER BY CASE WHEN lower(e.name)=? THEN 0 WHEN lower(e.name) LIKE ?" + esc + " THEN 1 WHEN (lower(e.name) LIKE ?" + esc + " OR lower(e.name) LIKE ?" + esc + ") THEN 2 "
+                         "WHEN lower(e.name) LIKE ?" + esc + " THEN 3 WHEN lower(e.name) LIKE ?" + esc + " THEN 4 ELSE 5 END, e.name COLLATE NOCASE, e.id")
+                oargs = [t, e_ + " %", "% " + e_ + " %", "% " + e_, e_ + "%", "% " + e_ + "%"]
             rows = [dict(r) for r in con.execute(
                 f"""SELECT e.id, e.type, e.name, e.raw_name, e.name_key, e.description, e.source_evidence, e.updated,
                            (SELECT COUNT(*) FROM facts f WHERE f.entity_id=e.id) AS fact_count,
@@ -58,7 +66,7 @@ def register(routes, ctx):
                            (SELECT value FROM facts f WHERE f.entity_id=e.id AND f.field IN ('birth_date','birth_year') ORDER BY f.field LIMIT 1) AS birth,
                            CASE WHEN e.type='Person' AND e.name_key!='' THEN (SELECT COUNT(*) FROM entities x WHERE x.type='Person' AND x.name_key=e.name_key) ELSE 1 END AS same_name,
                            EXISTS (SELECT 1 FROM facts f WHERE f.entity_id=e.id AND f.field='bucket') AS ambiguous
-                    FROM entities e {w} {order} LIMIT ? OFFSET ?""", args + [limit, offset])]
+                    FROM entities e {w} {order} LIMIT ? OFFSET ?""", args + oargs + [limit, offset])]
             tg = tags.of_entities(con, [r["id"] for r in rows])
             main = {a: b for a, b in con.execute(f"SELECT entity_id, id FROM entity_photos WHERE is_primary=1 AND entity_id IN ({','.join('?' * len(rows))})", [r["id"] for r in rows])} if rows else {}
             for r in rows:

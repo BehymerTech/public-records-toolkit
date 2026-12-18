@@ -353,17 +353,32 @@ function headerSearch() {
     const v = q.value.trim(), me = ++seq;
     if (v.length < 2) { close(); return; }
     const evId = /^ev-?\d{1,4}$/i.test(v) ? "EV-" + v.replace(/\D/g, "").padStart(4, "0") : "";
-    const [ents, acts, evs] = await Promise.all([api.get("/api/entities" + qs({ q: v, limit: 6 })).catch(() => ({})), api.get("/api/actions" + qs({ q: v })).catch(() => ({})),
-      api.get("/api/evidence" + qs({ q: v, limit: 4 })).catch(() => ({}))]);
+    // records first, people before businesses before social accounts; each looked up on its own (best match first: sort=match) so a big list of people cannot crowd out the others
+    const ent = (type, n) => api.get("/api/entities" + qs({ q: v, type, limit: 25, sort: "match" })).then((d) => (d.rows || []).slice(0, n)).catch(() => []);
+    const [people, biz, social, places, acts, evs] = await Promise.all([ent("Person", 5), ent("Business", 3), ent("Social", 3), ent("Address", 2),
+      api.get("/api/actions" + qs({ q: v })).catch(() => ({})), api.get("/api/evidence" + qs({ q: v, limit: 3 })).catch(() => ({}))]);
     if (me !== seq) return;
-    const rows = [];
-    if (evId) rows.push(["#evidence/" + evId, evId, "evidence item"]);
-    for (const e of (ents.rows || []).slice(0, 6)) rows.push(["#entities/" + e.id, e.name, [e.type, e.state_id].filter(Boolean).join(" · ") + (e.same_name > 1 && !e.state_id ? " · same name as another" : "")]);
-    for (const e of (evs.rows || []).slice(0, 4)) if (e.ev_id !== evId) rows.push(["#evidence/" + e.ev_id, `${e.ev_id}: ${e.title}`, "evidence"]);
-    for (const a of (acts.rows || []).slice(0, 4)) rows.push(["#triage/" + a.id, `${a.ref}: ${a.title}`, "Triage"]);
-    rows.push(["#search/" + encodeURIComponent(v), `Search the text for "${v}"`, "all evidence and comments"]);
-    list.replaceChildren(...rows.map(([href, text, kind], i) => h("li", { role: "presentation" }, h("a", { href, id: "hs-" + i, role: "option", "aria-selected": "false" }, h("span", {}, text), h("span", { class: "small" }, kind)))));
+    const groups = [];
+    const entRow = (e) => ["#entities/" + e.id, e.name, [e.state_id, e.same_name > 1 && !e.state_id ? "same name as another" : ""].filter(Boolean).join(" · ")];
+    if (evId) groups.push(["Evidence", [["#evidence/" + evId, evId, "open this item"]]]);
+    for (const [label, rows] of [["People", people], ["Businesses", biz], ["Social accounts", social]]) if (rows.length) groups.push([label, rows.map(entRow)]);
+    const ev = (evs.rows || []).filter((e) => e.ev_id !== evId).map((e) => ["#evidence/" + e.ev_id, `${e.ev_id}: ${e.title}`, ""]);
+    if (ev.length) groups.push(["Evidence", ev]);
+    const tasks = (acts.rows || []).slice(0, 3).map((a) => ["#triage/" + a.id, `${a.ref}: ${a.title}`, a.status || ""]);
+    if (tasks.length) groups.push(["Triage", tasks]);
+    if (places.length) groups.push(["Addresses", places.map(entRow)]);
+    groups.push(["", [["#search/" + encodeURIComponent(v), `Search all text for "${v}"`, "evidence and comments"]]]);
+    let i = 0;
+    list.replaceChildren(...groups.flatMap(([label, rows]) => [label ? h("li", { role: "presentation", class: "hsgroup" }, label) : "",
+      ...rows.map(([href, text, kind]) => h("li", { role: "presentation" }, h("a", { href, id: "hs-" + i++, role: "option", "aria-selected": "false" }, h("span", {}, text), kind ? h("span", { class: "small" }, kind) : "")))]));
     list.hidden = false; q.setAttribute("aria-expanded", "true"); active = -1;
+    keepOnScreen();
+  }
+  // the list hangs from the right edge of the box; on a narrow window it is moved right so it never runs off the left side of the page
+  function keepOnScreen() {
+    list.style.transform = "";
+    const r = list.getBoundingClientRect();
+    if (r.left < 8) list.style.transform = `translateX(${8 - r.left}px)`;
   }
   q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(suggest, 250); });
   q.addEventListener("keydown", (e) => {
