@@ -39,6 +39,17 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.holders("teacher-no-case"), {self.a})
         self.assertEqual(self.holders("both"), {self.a})                                        # a tag clause sees tags computed earlier in the run
 
+    def test_the_reason_quotes_what_matched_and_follows_the_facts(self):
+        tags.apply(self.con, RULES)
+        why = lambda e, t: self.con.execute("SELECT basis FROM entity_tags WHERE entity_id=? AND tag_id=?", (e, t)).fetchone()[0]
+        self.assertEqual(why(self.a, "revoked"), "issue: “License revoked in 2024”")
+        self.assertNotIn("\\", why(self.a, "revoked")); self.assertNotIn("rule:", why(self.a, "revoked"))
+        self.assertEqual(why(self.a, "teacher-no-case"), "role is “teacher”")
+        self.assertEqual(why(self.a, "both"), "is tagged Revoked; is a Person")
+        self.con.execute("UPDATE facts SET value='License revoked in 2019, restored 2020' WHERE entity_id=? AND field='issue'", (self.a,))
+        tags.apply(self.con)
+        self.assertIn("restored 2020", why(self.a, "revoked"))
+
     def test_rerun_follows_the_data_but_never_overrides_people(self):
         tags.apply(self.con, RULES)
         tags.add_manual(self.con, self.c, "revoked", "seen elsewhere")

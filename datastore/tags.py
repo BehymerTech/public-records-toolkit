@@ -148,15 +148,93 @@ def matching(con, rule, applied):
         result -= _ids(con, c, applied)
     return result
 
+def _snip(value, pattern=None, room=70):
+    """The words of a fact worth quoting: around the regex match when there is one, else the start."""
+    v = " ".join(str(value or "").split())
+    m = None
+    if pattern:
+        try:
+            m = re.search(pattern, v, re.I)
+        except re.error:
+            m = None
+    if m and len(v) > room * 2:
+        a, b = max(0, m.start() - room), min(len(v), m.end() + room)
+        return ("…" if a else "") + v[a:b].strip() + ("…" if b < len(v) else "")
+    return v[:room * 2] + ("…" if len(v) > room * 2 else "")
+
+def _clause_reason(con, clause, eid, applied, labels):
+    """Why `eid` satisfies one clause, in words, or None when it does not."""
+    (kind, spec), = clause.items()
+    if kind == "type":
+        r = con.execute("SELECT 1 FROM entities WHERE id=? AND type=?", (eid, spec)).fetchone()
+        return f"is a {spec}" if r else None
+    if kind == "tag":
+        return f"is tagged {labels.get(spec, spec)}" if eid in applied.get(spec, ()) else None
+    if kind == "has":
+        if spec == "social":
+            r = con.execute("SELECT e.name FROM links l JOIN entities e ON e.id=l.a_entity_id WHERE l.b_entity_id=? AND l.kind='account of' LIMIT 1", (eid,)).fetchone()
+            return f"owns the account {r[0]}" if r else None
+        if eid in _ids(con, clause, applied):
+            return {"photo": "has a photo", "alias": "has an alias", "link": "has a connection"}.get(spec, f"has {spec}")
+        return None
+    if kind == "link":
+        q, a = ("SELECT l.kind, e.name, l.source_evidence FROM links l JOIN entities e ON e.id=l.b_entity_id WHERE l.a_entity_id=?", [eid])
+        if spec.get("kind"):
+            q += " AND l.kind=?"; a.append(spec["kind"])
+        if spec.get("status"):
+            q += " AND l.status=?"; a.append(spec["status"])
+        rows = con.execute(q, a).fetchall()
+        if spec.get("to"):
+            from . import employment
+            targets = {t for n in spec["to"] for t in ([n] if con.execute("SELECT 1 FROM entities WHERE id=?", (n,)).fetchone() else [employment.find_org(con, n)]) if t}
+            names = {r[0] for t in targets for r in con.execute("SELECT name FROM entities WHERE id=?", (t,))}
+            rows = [r for r in rows if r[1] in names]
+        if not rows:
+            return None
+        k, n, ev = rows[0]
+        return f"{k} {n}" + (f" ({ev})" if ev else "")
+    q, a = f"SELECT field, value, source_evidence FROM facts WHERE entity_id=? AND field IN ({','.join('?' * len(spec['field']))})", [eid, *spec["field"]]
+    rows = []
+    for f, v, ev in con.execute(q, a):
+        if "equals" in spec and str(v or "").lower() != str(spec["equals"]).lower():
+            continue
+        if "matches" in spec and not _regexp(spec["matches"], v):
+            continue
+        if "not_matches" in spec and _regexp(spec["not_matches"], v):
+            continue
+        rows.append((f, v, ev))
+    if len(rows) < spec.get("min", 1):
+        return None
+    f, v, ev = rows[0]
+    more = f" (and {len(rows) - 1} more)" if len(rows) > 1 else ""
+    if "equals" in spec:
+        return f"{f} is “{v}”" + (f" ({ev})" if ev else "") + more
+    return f"{f.replace('_', ' ')}: “{_snip(v, spec.get('matches'))}”" + (f" ({ev})" if ev else "") + more
+
+def explain(con, rule, eid, applied, labels=None):
+    """Why a rule tag applies to one record, in words: the facts, links or accounts that matched, with their evidence (stored as the basis)."""
+    labels = labels or {}
+    bits = []
+    for c in rule.get("any", []):
+        r = _clause_reason(con, c, eid, applied, labels)
+        if r:
+            bits.append(r); break
+    for c in rule.get("all", []):
+        r = _clause_reason(con, c, eid, applied, labels)
+        if r:
+            bits.append(r)
+    return ("; ".join(bits) or describe(rule))[:400]
+
 def describe(rule):
     """One line saying why a rule tag was applied (stored as the basis)."""
     def one(c):
         (k, s), = c.items()
         if k == "fact":
-            bits = [f"a {'/'.join(s['field'])} fact"]
-            for key, word in (("equals", "equal to"), ("matches", "matching"), ("not_matches", "not matching")):
+            fields = "/".join(x.replace("_", " ") for x in s["field"])
+            bits = [f"an {fields} fact" if fields[:1] in "aeiou" else f"a {fields} fact"]
+            for key, word in (("equals", "equal to"), ("matches", "matching the pattern"), ("not_matches", "and not the pattern")):
                 if key in s:
-                    bits.append(f"{word} '{s[key]}'")
+                    bits.append(f"{word} {s[key]}" if key != "equals" else f"{word} “{s[key]}”")
             return " ".join(bits)
         return f"{k} {s}" if not isinstance(s, dict) else f"{k} " + ", ".join(f"{a}={b}" for a, b in s.items())
     parts = [("any of: " if len(rule[g]) > 1 and g == "any" else "") + "; ".join(one(c) for c in rule[g]) for g in ("any", "all") if rule.get(g)]
@@ -224,15 +302,20 @@ def apply(con, rules=None):
         _, problems = sync_config(con, rules)
     defs = [(r[0], json.loads(r[1])) for r in con.execute("SELECT id, rule_json FROM tag_defs WHERE source='config' AND rule_json!='' ORDER BY position")]
     applied, summary = {}, {}
+    labels = dict(con.execute("SELECT id, label FROM tag_defs"))
     for tid, rule in defs:
         ids = matching(con, rule, applied)
         applied[tid] = ids
         keep = {r[0]: r[1] for r in con.execute("SELECT entity_id, source FROM entity_tags WHERE tag_id=?", (tid,))}
         want = {e for e in ids if keep.get(e) not in ("manual", "suppressed")}
-        why = describe(rule)
+        had = {r[0]: r[1] for r in con.execute("SELECT entity_id, basis FROM entity_tags WHERE tag_id=? AND source='rule'", (tid,))}
         added = 0
-        for e in want - {e for e, s in keep.items() if s == "rule"}:
-            con.execute("INSERT OR REPLACE INTO entity_tags(entity_id,tag_id,source,basis,created) VALUES (?,?,'rule',?,?)", (e, tid, why, store.today())); added += 1
+        for e in want:                                                  # the basis says what matched, and is refreshed when the facts behind it change
+            why = explain(con, rule, e, applied, labels)
+            if e not in had:
+                con.execute("INSERT OR REPLACE INTO entity_tags(entity_id,tag_id,source,basis,created) VALUES (?,?,'rule',?,?)", (e, tid, why, store.today())); added += 1
+            elif had[e] != why:
+                con.execute("UPDATE entity_tags SET basis=? WHERE entity_id=? AND tag_id=? AND source='rule'", (why, e, tid))
         removed = [e for e, s in keep.items() if s == "rule" and e not in want]
         for e in removed:
             con.execute("DELETE FROM entity_tags WHERE entity_id=? AND tag_id=? AND source='rule'", (e, tid))
