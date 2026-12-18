@@ -8,7 +8,7 @@ Open **Workflows > Connectors**, choose **Set up read-aloud on this machine** an
 ## Listen
 1. Press the speaker button beside the text: under **Description** and **AI narrative** on a person, business or account; beside **Summary** on an evidence item; above **What the AI wrote** on a Triage task; at the top of a help page.
 2. A bar appears at the bottom of the page. The first words play within a couple of seconds (pointing at the button starts making them, so they are often ready by the time you press it); the rest is made while you listen, each part ready before the one playing ends.
-3. In the bar: **pause** and resume, **skip** to the next part, **stop**, the **voice** (US and UK, female and male) and the **speed**. Changing the voice or speed starts again from the part being read. Your choice is kept in this browser.
+3. In the bar: **pause** and resume, **skip** to the next part, **stop**, the **voice** (US and UK, female and male, and *Ship's computer*: an original science-fiction voice blended from the model's own voices, with an intercom sound and a short chirp before it speaks) and the **speed**. Changing the voice or speed starts again from the part being read. Your choice is kept in this browser.
 4. Press the speaker button again, or open another page, to stop.
 
 ## Check your work

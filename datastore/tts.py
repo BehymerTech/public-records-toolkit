@@ -35,6 +35,23 @@ VOICES = [
 ]
 DEFAULT_VOICE = "af_heart"
 
+# Presets: original voices made from Kokoro's own (a weighted blend of voice styles), with their own pace, a sound treatment and an opening chirp.
+# None imitates a real person. fx names an ffmpeg filter chain below; chirp opens the first part of a reading.
+PRESETS = {
+    "x_computer": {"label": "Ship's computer (original sci-fi voice)", "blend": {"af_sarah": 0.5, "af_nicole": 0.3, "bf_isabella": 0.2}, "speed": 0.94,
+                   "fx": "computer", "chirp": True},
+}
+VOICES += [(k, v["label"]) for k, v in PRESETS.items()]
+FX = {
+    # a bridge intercom: the very low and very high ends trimmed, evened out, and a short, soft room reflection
+    "computer": "highpass=f=170,lowpass=f=7800,acompressor=threshold=-20dB:ratio=3:attack=5:release=90:makeup=2,aecho=0.85:0.55:24|41:0.16|0.09,volume=0.95",
+}
+# an original two-tone chirp (rising), soft edges so it does not click
+CHIRP = ("sine=f=1480:d=0.065:sample_rate=24000,afade=t=in:d=0.008,afade=t=out:st=0.05:d=0.015,volume=0.2[c1];"
+         "anullsrc=r=24000:cl=mono,atrim=0:0.03[g1];"
+         "sine=f=1975:d=0.09:sample_rate=24000,afade=t=in:d=0.008,afade=t=out:st=0.07:d=0.02,volume=0.2[c2];"
+         "anullsrc=r=24000:cl=mono,atrim=0:0.22[g2];")
+
 class TTSError(RuntimeError):
     pass
 
@@ -87,15 +104,20 @@ class Worker:
         self.voices = set(hello.get("voices") or ())
 
     def say(self, text, voice, speed, out):
-        """Write `text` spoken by `voice` to the WAV file `out`. Returns seconds of audio."""
+        """Write `text` spoken by `voice` (a voice id or a preset id) to the WAV file `out`. Returns seconds of audio."""
+        pre = PRESETS.get(voice)
+        blend = pre["blend"] if pre else None
         with self.lock:
             for attempt in (1, 2):                                   # a worker that died (killed, out of memory) is started again once
                 if self.proc is None or self.proc.poll() is not None:
                     self._start()
-                if voice not in self.voices:
+                if (set(blend) if blend else {voice}) - self.voices:
                     raise TTSError(f"no voice named {voice}")
+                req = {"text": text, "voice": voice, "speed": speed * (pre["speed"] if pre else 1.0), "lang": lang_of(voice), "out": str(out)}
+                if blend:
+                    req["blend"] = blend
                 try:
-                    self.proc.stdin.write(json.dumps({"text": text, "voice": voice, "speed": speed, "lang": lang_of(voice), "out": str(out)}) + "\n")
+                    self.proc.stdin.write(json.dumps(req) + "\n")
                     self.proc.stdin.flush()
                     r = json.loads(self.proc.stdout.readline() or "{}")
                 except (BrokenPipeError, ValueError):
@@ -139,6 +161,8 @@ def warm():
     threading.Thread(target=go, daemon=True).start()
 
 def lang_of(voice):
+    if voice in PRESETS:
+        voice = max(PRESETS[voice]["blend"], key=PRESETS[voice]["blend"].get)
     return "en-gb" if voice[:1] == "b" else "en-us"
 
 # ---------- text ----------
@@ -285,8 +309,8 @@ def cache_dir(case):
     d.mkdir(parents=True, exist_ok=True)
     return d
 
-def part_id(text, voice, speed, model=""):
-    return hashlib.sha256(json.dumps([text, voice, speed, model or (model_path().name if model_path() else "")]).encode()).hexdigest()[:32]
+def part_id(text, voice, speed, model="", extra=""):
+    return hashlib.sha256(json.dumps([text, voice, speed, model or (model_path().name if model_path() else "")] + ([extra] if extra else [])).encode()).hexdigest()[:32]
 
 def plan(case, text, voice=None, speed=1.0):
     """Split `text` for reading: [{id, chars}] (each part's text is kept beside its future audio, so audio() needs only the id)."""
@@ -296,7 +320,7 @@ def plan(case, text, voice=None, speed=1.0):
     if len(text) > MAX_TEXT:
         raise ValueError(f"the text is too long to read aloud at once ({len(text):,} characters; the limit is {MAX_TEXT:,})")
     voice = voice or DEFAULT_VOICE
-    if not re.fullmatch(r"[a-z]{2}_[a-z]+", voice):
+    if not re.fullmatch(r"[a-z]{2}_[a-z]+", voice) and voice not in PRESETS:
         raise ValueError("no such voice")
     try:
         speed = float(speed)
@@ -305,11 +329,13 @@ def plan(case, text, voice=None, speed=1.0):
     if not 0.5 <= speed <= 2.0:
         raise ValueError("speed must be between 0.5 and 2")
     d, out = cache_dir(case), []
-    for p in split_parts(prepare_text(text), PART, FIRST):
-        pid = part_id(p, voice, speed)
+    chirp = bool(PRESETS.get(voice, {}).get("chirp"))
+    for i, p in enumerate(split_parts(prepare_text(text), PART, FIRST)):
+        lead = chirp and i == 0                                                  # the chirp opens a reading, not every part
+        pid = part_id(p, voice, speed, extra=f"{FX.get(PRESETS[voice].get('fx'), '')}|{lead}" if voice in PRESETS else "")
         j = d / f"{pid}.json"
         if not j.exists():
-            j.write_text(json.dumps({"text": p, "voice": voice, "speed": speed}))
+            j.write_text(json.dumps({"text": p, "voice": voice, "speed": speed, "chirp": lead}))
         out.append({"id": pid, "chars": len(p)})
     if not out:
         raise ValueError("nothing to read")
@@ -333,7 +359,12 @@ def audio(case, pid):
     out = d / f"{pid}.wav"
     if shutil.which("ffmpeg"):
         ogg = d / f"{pid}.tmp.ogg"
-        r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-c:a", "libopus", "-b:a", "40k", "-f", "ogg", str(ogg)], capture_output=True, timeout=120)
+        fx = FX.get(PRESETS.get(spec["voice"], {}).get("fx"), "")
+        if spec.get("chirp"):
+            graph = ["-filter_complex", CHIRP + f"[0:a]{fx or 'anull'}[s];[c1][g1][c2][g2][s]concat=n=5:v=0:a=1[o]", "-map", "[o]"]
+        else:
+            graph = ["-af", fx] if fx else []
+        r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(wav), *graph, "-c:a", "libopus", "-b:a", "40k", "-f", "ogg", str(ogg)], capture_output=True, timeout=120)
         if r.returncode == 0 and ogg.exists():
             ogg.replace(d / f"{pid}.ogg"); wav.unlink(missing_ok=True); out = d / f"{pid}.ogg"
     if out.suffix == ".wav":

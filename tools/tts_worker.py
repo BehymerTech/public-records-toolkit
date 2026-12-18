@@ -28,7 +28,11 @@ def main(argv):
     for line in sys.stdin:
         try:
             r = json.loads(line)
-            samples, rate = k.create(str(r["text"]), voice=str(r["voice"]), speed=float(r.get("speed") or 1.0), lang=str(r.get("lang") or "en-us"))
+            voice = str(r["voice"])
+            if r.get("blend"):                                            # a preset: a weighted mix of voice styles
+                ws = {str(v): float(w) for v, w in r["blend"].items()}
+                voice = sum(np.asarray(k.get_voice_style(v), dtype="float32") * (w / sum(ws.values())) for v, w in ws.items()).astype("float32")
+            samples, rate = k.create(str(r["text"]), voice=voice, speed=float(r.get("speed") or 1.0), lang=str(r.get("lang") or "en-us"))
             pcm = (np.clip(np.asarray(samples, dtype="float32"), -1.0, 1.0) * 32767).astype("<i2").tobytes()
             with wave.open(str(r["out"]), "wb") as w:
                 w.setnchannels(1); w.setsampwidth(2); w.setframerate(int(rate)); w.writeframes(pcm)

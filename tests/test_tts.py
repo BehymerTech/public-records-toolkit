@@ -1,4 +1,4 @@
-import os, shutil, sys, tempfile, unittest, wave
+import json, os, shutil, subprocess, sys, tempfile, unittest, wave
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -10,9 +10,12 @@ class Kokoro:
     def __init__(self, model, voices):
         open(model).close(); open(voices).close()
     def get_voices(self):
-        return ["af_heart", "bm_george"]
+        return ["af_heart", "bm_george", "af_sarah", "af_nicole", "bf_isabella"]
+    def get_voice_style(self, name):
+        return np.full((510, 1, 256), 0.1, dtype="float32")
     def create(self, text, voice, speed, lang):
         if "BOOM" in text: raise RuntimeError("bad text")
+        if not isinstance(voice, str): assert voice.dtype == np.float32 and voice.shape == (510, 1, 256)
         n = int(24000 * 0.1 * max(1, len(text) // 10) / speed)
         return (0.2 * np.sin(np.arange(n) / 10.0)).astype("float32"), 24000
 '''
@@ -92,6 +95,20 @@ class Engine(unittest.TestCase):
         with self.assertRaises(ValueError): tts.plan(self.case, "x" * (tts.MAX_TEXT + 1))
         with self.assertRaises(ValueError): tts.plan(self.case, "Hi.", "../../etc")
         with self.assertRaises(ValueError): tts.plan(self.case, "Hi.", speed=9)
+
+    def test_a_preset_blends_voices_and_opens_with_a_chirp(self):
+        import shutil as sh
+        parts = tts.plan(self.case, "First sentence here. " * 30, "x_computer", 1.0)
+        specs = [json.loads((tts.cache_dir(self.case) / f"{p['id']}.json").read_text()) for p in parts]
+        self.assertEqual([s["chirp"] for s in specs], [True] + [False] * (len(specs) - 1))
+        a = tts.audio(self.case, parts[0]["id"]); b = tts.audio(self.case, parts[1]["id"])
+        self.assertTrue(a.exists() and b.exists())
+        self.assertNotEqual(parts[0]["id"], tts.plan(self.case, "First sentence here. " * 30, "af_sarah", 1.0)[0]["id"])
+        self.assertIn("x_computer", [v["id"] for v in tts.status(fresh=True)["voices"]])
+        if sh.which("ffprobe"):
+            dur = lambda p: float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(p)], capture_output=True, text=True).stdout)
+            plain = tts.audio(self.case, tts.plan(self.case, "First sentence here. " * 30, "af_heart", 1.0 / tts.PRESETS["x_computer"]["speed"])[0]["id"])
+            self.assertGreater(dur(a), dur(plain) + 0.3)                                     # the chirp and its pause come first
 
     def test_warming_starts_the_worker_in_the_background(self):
         import time
