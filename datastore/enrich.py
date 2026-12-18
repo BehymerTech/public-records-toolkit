@@ -30,12 +30,66 @@ def settings(case_dir):
     mode = str(cfg.get("auto_apply", "high")).lower()
     return {"auto_apply": mode if mode in ("high", "off") else "high", "fields": tuple(cfg.get("fields") or ALLOWED_FIELDS)}
 
+def snippet(text, n):
+    """Text cut to at most n characters at a word boundary, ending in "…" when anything was cut (a summary line, never the stored value)."""
+    t = " ".join(str(text or "").split())
+    if len(t) <= n:
+        return t
+    cut = t[:n - 1]
+    sp = cut.rfind(" ")
+    if sp > n // 2:
+        cut = cut[:sp]
+    return cut.rstrip(" ,;:-–—(") + "…"
+
+_END = '.!?"”’)]'
+
+WRAP = 60     # a line at least this long that breaks without closing punctuation is a soft wrap (emails are wrapped near 72-78), not the end of a sentence
+
+def quote_cuts(text, quote):
+    """Whether an exact quote starts and ends partway through a sentence of the evidence text: (cut_before, cut_after). The quote is found
+    word for word (spacing and case ignored). A sentence goes on across a line break when the line is long (a wrapped email) and does not close
+    with punctuation; a short line (a title, a list item, a signature) is whole. When the quote is not found it is judged on its own."""
+    q = " ".join(str(quote or "").split())
+    if not q:
+        return False, False
+    m = re.search(r"\s+".join(re.escape(w) for w in q.split(" ")), text or "", re.I) if text else None
+    if m is None:
+        return q[0].islower(), q[-1] not in _END
+    mark = " \t*_>"
+    # after the quote
+    cut_after = False
+    if q[-1] not in _END:
+        rest = text[m.end():]
+        line_rest, _, below = rest.partition("\n")
+        if line_rest.strip(mark):
+            cut_after = True                                                        # the sentence goes on on the same line
+        else:
+            line = text[:m.end()].rsplit("\n", 1)[-1]
+            nxt = below.lstrip(" \t").split("\n", 1)[0].strip(mark)
+            cut_after = len(line.strip()) >= WRAP and bool(nxt) and not nxt.startswith(("-", "•", "--"))
+    # before the quote
+    head = text[:m.start()]
+    line_head, _, = head.rsplit("\n", 1)[-1], None
+    if line_head.strip(mark):
+        cut_before = not line_head.rstrip(mark).endswith(tuple('.!?:;"”'))
+    else:
+        prev = head.rstrip(" \t").rstrip("\n").rsplit("\n", 1)[-1] if "\n" in head else ""
+        p_ = prev.strip(mark)
+        cut_before = bool(p_) and len(prev.strip()) >= WRAP and not p_.endswith(tuple('.!?:;"”'))
+    return cut_before, cut_after
+
 def evidence_text(con, ev):
     parts = [r[0] for r in con.execute("SELECT text_md FROM evidence_files WHERE ev_id=? AND text_md IS NOT NULL AND text_md!=''", (ev,))]
     r = con.execute("SELECT title, content_md FROM evidence WHERE ev_id=?", (ev,)).fetchone()
     if r is None:
         return None
     return squash("\n".join(parts + [r[0] or "", r[1] or ""]))
+
+def raw_text(con, ev):
+    """The evidence text with its line breaks kept (evidence_text squashes them for quote checks; where a quote stops needs the lines)."""
+    parts = [r[0] for r in con.execute("SELECT text_md FROM evidence_files WHERE ev_id=? AND text_md IS NOT NULL AND text_md!=''", (ev,))]
+    r = con.execute("SELECT title, content_md FROM evidence WHERE ev_id=?", (ev,)).fetchone()
+    return "\n".join(parts + ([r[0] or "", r[1] or ""] if r else []))
 
 def resolve(con, ref):
     """(entity_id, '') for one exact match by id or name, else ('', reason)."""
@@ -132,7 +186,7 @@ def process(con, action_id, proposals, cfg=None, actor="ai"):
             if why: problems.append(why)
             if len(issue) < 10: problems.append("no issue stated")
             payload = {"entity": eid, "category": cat, "issue": issue, "detail": detail, "entity_name": str(p.get("entity") or "")[:200]}
-            summary = f"Finding ({cat})" + (f" on {_name(con, eid)}" if eid else "") + f": {issue[:160]}"
+            summary = f"Finding ({cat})" + (f" on {_name(con, eid)}" if eid else "") + f": {snippet(issue, 160)}"
         else:
             a, wa = resolve(con, p.get("from")); b, wb = resolve(con, p.get("to"))
             kind = store.norm(str(p.get("kind", "")))[:80]
@@ -164,7 +218,7 @@ def process(con, action_id, proposals, cfg=None, actor="ai"):
         auto = not problems and conf == "high" and cfg["auto_apply"] == "high" and p["type"] != "finding"
         reason = "; ".join(problems) if problems else ("" if auto else ("findings are always approved by a person" if p["type"] == "finding" else "automatic changes are off" if conf == "high" else f"stated {conf} confidence"))
         con.execute("INSERT INTO ai_enrichments(id,action_id,kind,payload,summary,confidence,evidence,quote,status,reason,created) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                    (eid_, action_id, p["type"], json.dumps(payload), summary[:300], conf, ev if text is not None else ev[:20], quote[:600], "proposed", reason, store.today()))
+                    (eid_, action_id, p["type"], json.dumps(payload), snippet(summary, 300), conf, ev if text is not None else ev[:20], quote[:600], "proposed", reason, store.today()))
         if auto:
             apply(con, eid_, actor, auto=True)
             out["applied"] += 1
@@ -299,11 +353,22 @@ def for_actions(con, ids):
     """{action_id: [change dicts]} for the Triage list."""
     if not ids:
         return {}
-    out = {}
+    out, texts = {}, {}
     q = ",".join("?" * len(ids))
     for r in con.execute(f"SELECT id,action_id,kind,summary,confidence,evidence,quote,status,reason,decided_by,payload FROM ai_enrichments WHERE action_id IN ({q}) ORDER BY created, rowid", list(ids)):
         d = dict(zip(("id", "action_id", "kind", "summary", "confidence", "evidence", "quote", "status", "reason", "decided_by"), r))
         d["missing"] = missing_slots(r[2], r[10], r[3], r[8], con) if r[7] == "proposed" else []        # ends that name no record yet: the person can create them when approving
+        if r[2] == "finding":                                              # the finding in full (the summary line is cut to fit a log)
+            try:
+                pl = json.loads(r[10] or "{}")
+            except ValueError:
+                pl = {}
+            d["issue"], d["detail"], d["category"] = pl.get("issue", ""), pl.get("detail", ""), pl.get("category", "")
+            d["about"] = _name(con, pl["entity"]) if pl.get("entity") else ""
+        if r[6]:                                                           # does the quote start or stop partway through a sentence: shown with "…"
+            if r[5] not in texts:
+                texts[r[5]] = raw_text(con, r[5]) if r[5] else ""
+            d["quote_cut"] = list(quote_cuts(texts[r[5]], r[6]))
         out.setdefault(r[1], []).append(d)
     return out
 

@@ -69,6 +69,17 @@ export const REF_HELP = {
 };
 export const refHelp = (ref) => REF_HELP[String(ref || "").split("-")[0]] || "";
 
+// A proposed change as one line. A finding is shown in full (its stored summary is cut to fit the log); the rest use their summary.
+function changeText(c) {
+  if (c.kind !== "finding" || !c.issue) return c.summary;
+  return `Finding (${c.category || "note"})${c.about ? " on " + c.about : ""}: ${c.issue}`;
+}
+// The exact passage the change rests on, in quotation marks, with "…" where it starts or stops partway through a sentence of the evidence.
+function quoted(c) {
+  const [before, after] = c.quote_cut || [false, false];
+  return `“${before ? "…" : ""}${c.quote}${after ? "…" : ""}”`;
+}
+
 export async function render(root, api, arg = "") {
   if (/^[0-9a-f-]{36}$/.test(arg)) return detail(root, api, arg);
   const byRef = arg.startsWith("ref:") ? decodeURIComponent(arg.slice(4)) : "";      // #triage/ref:DOC-EV-0001: that task in the list, with its AI result and proposed changes
@@ -294,8 +305,8 @@ export async function render(root, api, arg = "") {
       const makeAndApply = () => run(li, "applying…", () => api.put("/api/enrichments/" + c.id, { action: "apply",
         use: Object.fromEntries(picks.filter((x) => x.sel.value.startsWith("use:")).map((x) => [x.m.slot, x.sel.value.slice(4)])),
         create: Object.fromEntries(picks.filter((x) => x.sel.value.startsWith("new:")).map((x) => [x.m.slot, x.sel.value.slice(4)])) }), c.id);
-      li.append(h("span", { class: "badge " + (c.status === "applied" ? "complete" : c.status === "proposed" ? "new" : "") }, LABEL[c.status] || c.status), " ", h("span", { class: c.status === "dismissed" ? "struck" : "" }, c.summary),
-        h("div", { class: "small" }, "Confidence ", confidenceTag(c.confidence), " · ", c.evidence ? h("a", { href: "#evidence/" + c.evidence }, c.evidence) : "", c._same ? " · same passage as the change above" : ` · “${c.quote}”`, c.reason && c.status === "proposed" ? " · " + c.reason : ""),
+      li.append(h("span", { class: "badge " + (c.status === "applied" ? "complete" : c.status === "proposed" ? "new" : "") }, LABEL[c.status] || c.status), " ", h("span", { class: c.status === "dismissed" ? "struck" : "" }, changeText(c)), c.kind === "finding" && c.detail ? h("div", { class: "small chgdetail" }, c.detail) : "",
+        h("div", { class: "small" }, "Confidence ", confidenceTag(c.confidence), " · ", c.evidence ? h("a", { href: "#evidence/" + c.evidence }, c.evidence) : "", c._same ? " · same passage as the change above" : ` · ${quoted(c)}`, c.reason && c.status === "proposed" ? " · " + c.reason : ""),
         h("div", { class: "small chgoutcome" }, outcome(c)), h("span", { class: "small chgstate", role: "status" }), h("span", { class: "small msg err chgerr" }), " ",
         c.status === "applied" ? btn("Undo", decide("undo", "undoing…")) : c.status === "proposed" && c.evidence && c.quote ? h("span", {},
           picks.length ? h("div", { class: "small chgcreate" }, "No record is named exactly this: ", picks.map((x) => h("div", {}, `“${x.m.name}” → `, x.sel)), btn("Apply with this choice", makeAndApply, "primary")) : btn("Apply", decide("apply", "applying…"), "primary"), " ", btn("Dismiss", decide("dismiss", "dismissing…"))) : "");
