@@ -11,7 +11,7 @@ export function h(tag, attrs = {}, ...kids) {
   return el;
 }
 
-// A confidence level as a lozenge in the Traffic Light Protocol style (black pill, coloured capitals, the same in every theme):
+// A confidence level as a lozenge filled with the Traffic Light Protocol colours (dark capitals, the same in every theme):
 // high = TLP green, medium = TLP amber, low = TLP red. Anything else is shown as plain text.
 const TLP = { high: ["High", "green"], medium: ["Med", "amber"], med: ["Med", "amber"], low: ["Low", "red"] };
 export function confidenceTag(level) {

@@ -543,8 +543,8 @@ header h1 { white-space:nowrap; }
 .hsgroup { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); padding:8px 10px 2px; }
 @media (max-width: 820px) { .hslist { width:auto; } }
 
-/* Confidence lozenge (confidenceTag in app.js): TLP style, colours from chartcolors.css */
-.tlp { display:inline-block; padding:0 .6em; border-radius:999px; background:var(--tlp-bg); box-shadow:0 0 0 1px var(--line); font-size:.78rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase; line-height:1.6; vertical-align:baseline; white-space:nowrap; }
-.tlp-red { color:var(--tlp-red); }
-.tlp-amber { color:var(--tlp-amber); }
-.tlp-green { color:var(--tlp-green); }
+/* Confidence lozenge (confidenceTag in app.js): filled with the Traffic Light Protocol colours (from chartcolors.css), dark text */
+.tlp { display:inline-block; padding:0 .6em; border-radius:999px; color:var(--tlp-ink); font-size:.78rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase; line-height:1.6; vertical-align:baseline; white-space:nowrap; }
+.tlp-red { background:var(--tlp-red); }
+.tlp-amber { background:var(--tlp-amber); }
+.tlp-green { background:var(--tlp-green); }
