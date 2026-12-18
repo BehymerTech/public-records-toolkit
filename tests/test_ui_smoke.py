@@ -244,9 +244,10 @@ class Smoke(unittest.TestCase):
         use = """const rows = () => [...document.querySelectorAll('tbody tr:not(.commentrow):not(.rowgone)')];
                  const tr = rows()[rows().length - 1], id = tr.querySelector('a.refl').getAttribute('href'), was = tr.querySelector('select[aria-label^="Status of"]').value;
                  const sel = tr.querySelector('select[aria-label^="Status of"]'); sel.value = 'complete'; sel.dispatchEvent(new Event('change'));
-                 await new Promise((r) => setTimeout(r, 250)); const crt = tr.classList.contains('leave-crt'), anim = getComputedStyle(tr).animationDuration;
-                 await new Promise((r) => setTimeout(r, 1000)); const gone = !tr.isConnected;
-                 [...document.querySelectorAll('tr.rowgone button')].find((b) => b.textContent === 'Undo').click(); await new Promise((r) => setTimeout(r, 1000));
+                 const until = async (f, ms = 5000) => { for (const t0 = Date.now(); !f() && Date.now() - t0 < ms;) await new Promise((r) => setTimeout(r, 25)); return f(); };   // slow machines: wait for it, not a fixed time
+                 const crt = await until(() => tr.classList.contains('leave-crt')), anim = getComputedStyle(tr).animationDuration;
+                 const gone = await until(() => !tr.isConnected);
+                 [...document.querySelectorAll('tr.rowgone button')].find((b) => b.textContent === 'Undo').click(); await until(() => !document.querySelector('tr.rowgone'), 3000); await new Promise((r) => setTimeout(r, 1000));
                  localStorage.removeItem('prt-remove-effect'); localStorage.removeItem('prt-crt-ms');
                  return {crt, anim, gone, id};"""
         r = self.visit([["#settings", ["#fx-remove"], pick], ["#triage", ["table"], use]])
