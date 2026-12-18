@@ -21,7 +21,8 @@ MODEL_FILES = {"standard": "kokoro-v1.0.onnx", "small": "kokoro-v1.0.int8.onnx"}
 VOICES_FILE = "voices-v1.0.bin"
 RELEASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
 MAX_TEXT = 40000           # characters one request may read
-PART = 420                 # characters per part, about 25 seconds of speech
+PART = 420                 # characters per part, about 25 seconds of speech (made in about a third of that on a desktop CPU)
+FIRST = 160                # the first part is short, so playback starts within a few seconds; later parts are made while earlier ones play
 CACHE_MB = 400
 SPEEDS = (0.8, 0.9, 1.0, 1.1, 1.25, 1.5)
 
@@ -120,6 +121,22 @@ class Worker:
 
 WORKER_PROC = Worker()
 
+def warm():
+    """Start the worker in the background when read-aloud is ready and it is not running (a page with a speaker button asks for this), so the first
+    press does not wait for the model to load."""
+    w = WORKER_PROC
+    if w.proc is not None and w.proc.poll() is None or not status()["ready"] or not w.lock.acquire(blocking=False):
+        return
+    def go():
+        try:
+            if w.proc is None or w.proc.poll() is not None:
+                w._start()
+        except TTSError:
+            pass
+        finally:
+            w.lock.release()
+    threading.Thread(target=go, daemon=True).start()
+
 def lang_of(voice):
     return "en-gb" if voice[:1] == "b" else "en-us"
 
@@ -176,9 +193,11 @@ def prepare_text(text):
 
 SENT = re.compile(r"(?<=[.!?:;])[\"')\]]*\s+(?=[\"'(\[]?[A-Z0-9])")
 
-def split_parts(text, size=PART):
-    """Prepared text in parts of whole sentences, about `size` characters each (paragraphs start a new part when the current one is half full)."""
+def split_parts(text, size=PART, first=None):
+    """Prepared text in parts of whole sentences, about `size` characters each (paragraphs start a new part when the current one is half full).
+    `first`: a smaller size for the first part (whole sentences still: a long first sentence is its own part)."""
     parts, cur = [], ""
+    lim = lambda: first if first and not parts else size
     for para in [p.strip() for p in text.split("\n\n") if p.strip()]:
         para = " ".join(para.split())
         if cur and len(cur) >= size // 2:
@@ -191,7 +210,7 @@ def split_parts(text, size=PART):
                 if cur:
                     parts.append(cur); cur = ""
                 parts.append(head.strip())
-            if cur and len(cur) + 1 + len(s) > size:
+            if cur and len(cur) + 1 + len(s) > lim():
                 parts.append(cur); cur = s
             else:
                 cur = (cur + " " + s).strip()
@@ -226,7 +245,7 @@ def plan(case, text, voice=None, speed=1.0):
     if not 0.5 <= speed <= 2.0:
         raise ValueError("speed must be between 0.5 and 2")
     d, out = cache_dir(case), []
-    for p in split_parts(prepare_text(text)):
+    for p in split_parts(prepare_text(text), PART, FIRST):
         pid = part_id(p, voice, speed)
         j = d / f"{pid}.json"
         if not j.exists():

@@ -5,7 +5,10 @@ from ..responses import Raw
 
 def register(routes, ctx):
     def info(ctx_, m, body, q=None):
-        return 200, tts.status()
+        st = tts.status()
+        if st["ready"]:
+            tts.warm()                                  # a page with a speaker button is open: load the model now
+        return 200, st
 
     def prepare(ctx_, m, body, q=None):
         b = body or {}

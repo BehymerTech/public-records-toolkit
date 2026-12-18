@@ -35,7 +35,9 @@ class Text(unittest.TestCase):
         self.assertTrue(all(len(p) <= 240 for p in parts))
         self.assertTrue(all(p.endswith(".") for p in parts))
         self.assertEqual(" ".join(parts).split(), text.split())
-        self.assertTrue(all(len(p) <= 240 for p in tts.split_parts("a, " * 400, 120)))          # no sentence end at all: cut at commas
+        self.assertTrue(all(len(p) <= 240 for p in tts.split_parts("a, " * 400, 120)))
+        quick = tts.split_parts(text, 400, 60)
+        self.assertLessEqual(len(quick[0]), 60); self.assertGreater(len(quick[1]), 200)                 # a short first part, so playback starts soon          # no sentence end at all: cut at commas
 
 class Engine(unittest.TestCase):
     def setUp(self):
@@ -75,6 +77,14 @@ class Engine(unittest.TestCase):
         with self.assertRaises(ValueError): tts.plan(self.case, "x" * (tts.MAX_TEXT + 1))
         with self.assertRaises(ValueError): tts.plan(self.case, "Hi.", "../../etc")
         with self.assertRaises(ValueError): tts.plan(self.case, "Hi.", speed=9)
+
+    def test_warming_starts_the_worker_in_the_background(self):
+        import time
+        tts.status(fresh=True); tts.warm()
+        for _ in range(50):
+            if tts.WORKER_PROC.proc is not None and not tts.WORKER_PROC.lock.locked(): break
+            time.sleep(0.1)
+        self.assertIsNotNone(tts.WORKER_PROC.proc); self.assertIsNone(tts.WORKER_PROC.proc.poll())
 
     def test_the_cache_keeps_the_most_recently_played(self):
         d = tts.cache_dir(self.case)
