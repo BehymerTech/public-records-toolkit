@@ -45,5 +45,17 @@ class FactSpans(unittest.TestCase):
     def test_the_sweep_asks_for_the_dates(self):
         self.assertIn('"start"', ai_sweep.PROMPT); self.assertIn('"end": "present"', ai_sweep.PROMPT)
 
+    def test_a_rerun_fills_in_missing_dates_on_the_same_documents_fact_only(self):
+        enrich.process(self.con, self.a, [self.title("Program Manager", "Program Manager\nNorthwind Group · Full-time")])          # first pass: no dates
+        store.add_fact(self.con, self.p, "title", "Program Manager", evidence="EV-0999", date="2020")                             # the same title from another document
+        enrich.process(self.con, self.a, [self.title("Program Manager", "Program Manager\nNorthwind Group · Full-time", start="Mar 2023", end="May 2026")])
+        rows = sorted(self.con.execute("SELECT source_evidence, date, date_end FROM facts WHERE field='title'").fetchall())
+        self.assertEqual(rows, [("EV-0401", "2023-03", "2026-05"), ("EV-0999", "2020", None)])
+        self.assertTrue(any("Dates added" in r[0] for r in self.con.execute("SELECT summary FROM action_events WHERE action_id=?", (self.a,))))
+        fid = self.con.execute("SELECT id FROM facts WHERE source_evidence='EV-0401'").fetchone()[0]
+        self.con.execute("UPDATE facts SET date='2023-04' WHERE id=?", (fid,))                                                     # a person's date is never changed
+        enrich.process(self.con, self.a, [self.title("Program Manager", "Program Manager\nNorthwind Group · Full-time", start="Mar 2023", end="May 2026")])
+        self.assertEqual(self.con.execute("SELECT date FROM facts WHERE id=?", (fid,)).fetchone()[0], "2023-04")
+
 if __name__ == "__main__":
     unittest.main()

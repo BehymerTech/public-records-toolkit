@@ -150,6 +150,20 @@ def resolve(con, ref):
 def _name(con, eid):
     return con.execute("SELECT name FROM entities WHERE id=?", (eid,)).fetchone()[0]
 
+def fill_dates(con, action_id, eid, field, value, ev, start, end, quote=""):
+    """Add a start or end date to a fact that is already recorded from the same evidence item and has none. A date it already has is never changed (a
+    person may have set it), and a fact from another document is left alone: the dates belong to the document that shows them. Logged on the task."""
+    n = 0
+    for fid, d, de in con.execute("SELECT id, date, date_end FROM facts WHERE entity_id=? AND field=? AND lower(value)=lower(?) AND source_evidence=?",
+                                  (eid, field, store.norm(value), ev)).fetchall():
+        new_d = d or (start or None)
+        new_de = de or (end or None) if field in SPAN_FIELDS else de
+        if (new_d, new_de) != (d, de):
+            con.execute("UPDATE facts SET date=?, date_end=? WHERE id=?", (new_d, new_de, fid))
+            triage.log(con, action_id, f"Dates added: {_name(con, eid)}: {field} = {value}{span_text(new_d, new_de) if field in SPAN_FIELDS else f' ({new_d})'} ({ev}: “{quote[:120]}”)", "ai")
+            n += 1
+    return n
+
 def _fact_exists(con, eid, field, value):
     return con.execute("SELECT 1 FROM facts WHERE entity_id=? AND field=? AND lower(value)=lower(?)", (eid, field, store.norm(value))).fetchone() is not None
 
@@ -212,8 +226,6 @@ def process(con, action_id, proposals, cfg=None, actor="ai"):
             if why: problems.append(why)
             if field not in cfg["fields"]: problems.append(f"{field or 'this field'} is not a field the AI pass may add")
             if not value: problems.append("no value given")
-            if eid and field and value and _fact_exists(con, eid, field, value):
-                out["skipped"] += 1; continue
             if eid and value and squash(value) not in squash(quote):
                 problems.append("the value is not in the quote")
             # when: a title, role, employer or affiliation carries its start and end ("present" if current) when the evidence states them; a date the evidence
@@ -225,6 +237,10 @@ def process(con, action_id, proposals, cfg=None, actor="ai"):
                 if d and text is not None and not date_in(text, d):
                     notes.append(f"{k} date {d} left off: not in the evidence")
                     start, end = ("", end) if k == "start" else (start, "")
+            if eid and field and value and _fact_exists(con, eid, field, value):
+                if (start or end) and not problems and conf != "low":       # already recorded: a re-run may only fill in the dates it lacks, on the fact from THIS document
+                    fill_dates(con, action_id, eid, field, value, ev, start, end, quote)
+                out["skipped"] += 1; continue
             payload = {"entity": eid, "field": field, "value": value, "date": start, "entity_name": str(p.get("entity") or "")[:200]}
             if end:
                 payload["date_end"] = end
