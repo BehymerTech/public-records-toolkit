@@ -118,3 +118,36 @@ def check_record(con, entity_id, text):
     m = re.search(rf"\b{re.escape(first)}\b(?:\s+[A-Za-z.]+)?\s+{re.escape(last)}\b", text, re.I) if first else None
     start, end = (m.start(), m.end()) if m else (0, 0)                       # the name not in the quote: an address in it still counts
     return conflict(text, start, end, r[0], places, area, middles)
+
+
+
+_SENT_END = re.compile(r"[.!?][\"'”’)\]]*\s+(?=[\"'“‘(\[]?[A-Z0-9])|\n\s*\n")
+
+def snippet(text, a, b, before=110, after=150, limit=260):
+    """The words around a name found at text[a:b], for a mention: it starts and ends on whole words, at a sentence boundary when one is near,
+    with "…" where the passage is cut. Whitespace is collapsed. The name itself is always kept."""
+    n = len(text)
+    s, e = max(0, a - before), min(n, b + after)
+    starts = [m.end() for m in _SENT_END.finditer(text, s, a)]           # a sentence that starts between s and the name
+    if starts:
+        s = starts[-1]
+    else:
+        while 0 < s < a and not text[s - 1].isspace():                    # never start inside a word
+            s += 1
+    ends = [m.start() + 1 for m in _SENT_END.finditer(text, b, e)]       # the first sentence end after the name
+    if ends:
+        e = ends[0]
+    else:
+        while b < e < n and not text[e].isspace():                        # never stop inside a word
+            e -= 1
+    cut_start, cut_end = s > 0 and not starts, e < n and not ends
+    left, right, name = text[s:a], text[b:e], " ".join(text[a:b].split())
+    lw, rw = left.split(), right.split()
+    lsp, rsp = left[-1:].isspace(), right[:1].isspace()                  # keep "**Name**" and "(Name)" joined as the text has them
+    out = lambda: " ".join(lw) + (" " if lw and lsp else "") + name + (" " if rw and rsp else "") + " ".join(rw)
+    while len(out()) > limit and (lw or rw):                              # still too long: drop whole words from the longer side
+        if len(" ".join(rw)) >= len(" ".join(lw)):
+            rw.pop(); cut_end = True
+        else:
+            lw.pop(0); cut_start = True
+    return ("…" if cut_start else "") + out() + ("…" if cut_end else "")

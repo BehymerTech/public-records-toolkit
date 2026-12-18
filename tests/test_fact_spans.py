@@ -141,3 +141,20 @@ class ClosedTasksNotWaitingForReview(unittest.TestCase):
         for ref, st in (("DOC-1", "pending"), ("DOC-2", "complete")):
             con.execute("INSERT INTO actions(id,ref,kind,title,status,review_state,ai_result) VALUES (?,?,?,?,?,?,?)", (store.new_id(), ref, "follow_up", ref, st, "needed", "write-up"))
         self.assertEqual(aiqueue.counts(con)["to_review"], 1)
+
+
+class MentionSnippets(unittest.TestCase):
+    """A mention's text starts and ends on whole words, at sentence edges when near, keeps the text's spacing, and shows "…" where it is cut."""
+    def test_whole_words_and_sentences(self):
+        from datastore.identity import snippet
+        t = ("Orla Quennell would not comment further. “No comment. It is old news,” she said when reached by a Northwind Gazette reporter. "
+             "State records say the permit was denied, which would have expired long before the Riverton vote was held this year.")
+        a = t.index("Northwind Gazette")
+        self.assertEqual(snippet(t, a, a + 17), "It is old news,” she said when reached by a Northwind Gazette reporter.")
+        long = "word " * 80 + "Orla Quennell" + " more" * 80
+        a = long.index("Orla")
+        s = snippet(long, a, a + 13)
+        self.assertTrue(s.startswith("…word ") and s.endswith("more…") and "Orla Quennell" in s and len(s) <= 262)
+        t = "list: **Orla Quennell**: clerk"
+        a = t.index("Orla")
+        self.assertIn("**Orla Quennell**:", snippet(t, a, a + 13))

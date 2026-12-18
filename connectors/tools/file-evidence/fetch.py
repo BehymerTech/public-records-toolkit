@@ -57,8 +57,7 @@ def find_mentions(texts, entities, area=(), skipped=None):
                 if e["id"] in found:
                     found[e["id"]][3] += 1
                     continue
-                snip = " ".join(t["text"][max(0, a - 90):b + 130].split())
-                found[e["id"]] = [e, t["filename"], snip[:240], 1]
+                found[e["id"]] = [e, t["filename"], identity.snippet(t["text"], a, b), 1]     # whole words, sentence edges when near, "…" where cut
     return found
 
 OFFICE = {".docx", ".docm", ".dotx", ".dotm", ".xlsx", ".xlsm", ".xltx", ".xltm", ".pptx", ".pptm", ".potx", ".ppsx", ".odt", ".ott", ".ods", ".ots", ".odp", ".otp",
