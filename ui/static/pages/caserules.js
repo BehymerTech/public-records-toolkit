@@ -12,11 +12,25 @@ export async function render(root, api) {
   const fail = (e) => { msg.className = "msg err"; msg.textContent = e.message; };
   const showAll = h("input", { type: "checkbox", id: "cr-all" });
   showAll.addEventListener("change", draw);
+  // Find a rule: words match the record, the label and why, who made it and the rule's kind; every word must match. Filters the loaded list, no reload.
+  const find = h("input", { id: "cr-find", type: "search", size: 30, placeholder: "name, EV id, label, why…", autocomplete: "off" });
+  const only = h("select", { id: "cr-only" }, h("option", { value: "" }, "every kind"), Object.entries(KIND).map(([k, t]) => h("option", { value: k }, t)));
+  const count = h("p", { class: "small", role: "status" });
+  let data = { rules: [], kinds: {} }, findTimer;
+  find.addEventListener("input", () => { clearTimeout(findTimer); findTimer = setTimeout(paint, 150); });
+  only.addEventListener("change", paint);
+  const hay = (r) => [KIND[r.kind], r.kind, r.target_name, r.target_id, r.target_type, r.label, r.note, r.actor, r.created].join(" ").toLowerCase();
 
   async function draw() {
-    const d = await api.get("/api/caserules" + qs({ all: showAll.checked ? "1" : "" }));
-    list.replaceChildren(d.rules.length ? h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Rule", "About", "Label and why", "Made", ""].map((c) => h("th", { scope: "col" }, c)))),
-      h("tbody", {}, d.rules.map((r) => {
+    data = await api.get("/api/caserules" + qs({ all: showAll.checked ? "1" : "" }));
+    paint();
+  }
+  function paint() {
+    const d = data, words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const rules = d.rules.filter((r) => (!only.value || r.kind === only.value) && words.every((w) => hay(r).includes(w)));
+    count.textContent = words.length || only.value ? `${rules.length} of ${d.rules.length} rules match.` : `${d.rules.length} rules.`;
+    list.replaceChildren(rules.length ? h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Rule", "About", "Label and why", "Made", ""].map((c) => h("th", { scope: "col" }, c)))),
+      h("tbody", {}, rules.map((r) => {
         const tog = h("button", { class: "link", type: "button" }, r.active ? "turn off" : "turn on");
         tog.addEventListener("click", async () => { try { await api.put("/api/caserules/" + r.id, { active: !r.active }); draw(); } catch (e) { fail(e); } });
         const href = { entity: "#entities/", evidence: "#evidence/", finding: "#findings/", table: "#documents/tables/" }[r.target_type];
@@ -25,7 +39,7 @@ export async function render(root, api) {
           h("td", {}, r.label, r.note ? h("div", { class: "small" }, r.note) : "",
             r.history.length > 1 ? h("details", { class: "small" }, h("summary", {}, `History (${r.history.length})`), h("ul", {}, r.history.map((x) => h("li", {}, `${x.at} ${x.what}${x.detail ? ": " + x.detail : ""}${x.actor ? ` (${x.actor})` : ""}`)))) : ""),
           h("td", { class: "small nowrap" }, r.created.slice(0, 10), r.actor ? h("div", {}, r.actor) : ""), h("td", {}, tog));
-      })))) : h("p", { class: "small" }, "No case rules yet."));
+      })))) : h("p", { class: "small" }, d.rules.length ? "No rule matches." : "No case rules yet."));
   }
 
   // ---- add a rule ----
@@ -76,7 +90,8 @@ export async function render(root, api) {
 
   root.append(h("h2", {}, "Case rules"),
     h("p", { class: "small" }, "Standing handling rules for particular records. They show on the record's page and are enforced whenever anything leaves the case: a share or packet holding an internal-only record is refused; counsel-first and ask-first records go only with a sign-off a person types (logged here and printed in the share); rumors are labelled every time; withheld words become [withheld], and an original whose text holds them stays behind; withheld kinds of fact are left out."),
-    h("div", { class: "filters" }, h("label", { class: "check", for: "cr-all" }, showAll, "show rules that are turned off")), list, msg,
+    h("div", { class: "filters" }, h("div", {}, h("label", { for: "cr-find" }, "Find"), find), h("div", {}, h("label", { for: "cr-only" }, "Rule"), only),
+      h("label", { class: "check", for: "cr-all" }, showAll, "show rules that are turned off")), count, list, msg,
     h("details", { class: "gap", open: true }, h("summary", {}, "Add a rule"),
       h("div", { class: "form" }, h("label", { for: "cr-kind" }, "Rule"), kind, h("label", { for: "cr-type" }, "About"), ttype, h("label", { for: "cr-target" }, "Which"), h("div", {}, target, pick),
         h("label", { for: "cr-label" }, "Label"), label, h("label", { for: "cr-note" }, "Why"), note), h("div", {}, add)));

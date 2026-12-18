@@ -18,7 +18,8 @@ A rule is about one record: a person or organization (it covers their facts), an
 1. Open the record (a person, an evidence item) and use **add a case rule** under its title; or open **Case rules** in the menu and use **Add a rule**, where connections, terms and fact fields can be chosen too.
 2. Give a short label ("possibly sealed", "voter-file extract") and say why and who decided. The label shows on the record's page.
 3. When you build a share, the preview lists anything a rule stops or that needs a sign-off. Type the sign-off beside each one and build the preview again.
-4. To lift a rule, **turn off** it on the Case rules page. Its history (made, changed, turned off, every sign-off) stays.
+4. To find a rule, type in **Find** at the top of the Case rules page: a name, an EV id, words from the label or the reason, or who made it. Every word must match. Narrow by kind with **Rule**, and tick **show rules that are turned off** to search those too.
+5. To lift a rule, **turn off** it on the Case rules page. Its history (made, changed, turned off, every sign-off) stays.
 
 ## Check your work
 - The rules are part of the case, not the toolkit: nothing about your case is written into the program.
