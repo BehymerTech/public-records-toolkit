@@ -58,8 +58,12 @@ def collect(ctx, body):
             if r is None:
                 raise ValueError("no such connection: " + lid)
             links.append(dict(r))
+        # facts of a kind the case does not share (unless approved) are dropped first, so the documents only they cite stay out too
+        pre = caserules.check(con, fields={f["field"] for e in ents.values() for f in e["facts"]}, signoffs=b.get("signoffs") or {})
+        dropped = {f["id"] for e in ents.values() for f in e["facts"] if f["field"] in pre["fields"]}
+        cited = [x for e in ents.values() for f in e["facts"] if f["id"] not in dropped for x in EV_RE.findall(f["source_evidence"] or "")]
         ev_ids = list(dict.fromkeys([x for x in _ids(b.get("ev_ids"), MAX_EVIDENCE + 1) if EV_RE.fullmatch(x)] +
-                                    [x for e in ents.values() for f in e["facts"] for x in EV_RE.findall(f["source_evidence"] or "")] +
+                                    cited +
                                     [x for l in links for x in EV_RE.findall(l["source_evidence"] or "")]))
         if len(ev_ids) > MAX_EVIDENCE:
             raise ValueError(f"these facts cite {len(ev_ids)} evidence items; choose fewer (at most {MAX_EVIDENCE})")

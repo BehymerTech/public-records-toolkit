@@ -936,6 +936,29 @@ class ShareApi(Base):
         finally:
             call("PUT", f"/api/caserules/{r['id']}", {"active": False})
 
+    def test_a_withheld_fact_does_not_bring_its_internal_document(self):
+        def call(method, path, body=None):
+            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+            c.request(method, path, json.dumps(body) if body is not None else None, {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json"})
+            r = c.getresponse(); data = r.read(); c.close()
+            return r.status, json.loads(data) if data else {}
+        pid, d = self.person_with_facts()
+        con = sqlite3.connect(self.db)
+        con.execute("INSERT INTO facts(id,entity_id,field,value,source_evidence,loaded_from,record_ref) VALUES ('ha-1',?,'home_address','12 Dunmorrow Dr, Riverton','EV-0003','t','ha')", (pid,))
+        con.commit(); con.close()
+        rules = []
+        try:
+            for rb in ({"kind": "withhold_field", "target_type": "field", "target_id": "home_address"}, {"kind": "internal_only", "target_type": "evidence", "target_id": "EV-0003", "label": "voter data"}):
+                s, r = call("POST", "/api/caserules", rb); self.assertEqual(s, 200, r); rules.append(r["id"])
+            others = [x["id"] for x in d["facts"] if "EV-0003" not in (x["source_evidence"] or "")]
+            s, p = call("POST", "/api/share/preview", {"entity_ids": [pid], "fact_ids": others + ["ha-1"]})
+            self.assertEqual((s, p["refusal"], p["withheld_facts"]), (200, "", 1))          # the address is left out, and so is the internal file only it cited
+            self.assertNotIn("EV-0003", [e["ev_id"] for e in p["evidence"]]); self.assertNotIn("Dunmorrow", p["markdown"])
+        finally:
+            for rid in rules:
+                call("PUT", f"/api/caserules/{rid}", {"active": False})
+            con = sqlite3.connect(self.db); con.execute("DELETE FROM facts WHERE id='ha-1'"); con.commit(); con.close()
+
     def test_case_rules_stop_need_signoff_label_and_withhold(self):
         def call(method, path, body=None):
             c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
