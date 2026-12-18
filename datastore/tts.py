@@ -38,8 +38,10 @@ DEFAULT_VOICE = "af_heart"
 # Presets: original voices made from Kokoro's own (a weighted blend of voice styles), with their own pace, a sound treatment and an opening chirp.
 # None imitates a real person. fx names an ffmpeg filter chain below; chirp opens the first part of a reading.
 PRESETS = {
-    "x_computer": {"label": "Ship's computer (original sci-fi voice)", "blend": {"af_sarah": 0.5, "af_nicole": 0.3, "bf_isabella": 0.2}, "speed": 0.94,
+    "x_computer": {"label": "Ship's computer A (original sci-fi voice)", "blend": {"af_sarah": 0.5, "af_nicole": 0.3, "bf_isabella": 0.2}, "speed": 0.94,
                    "fx": "computer", "chirp": True},
+    "x_computerb": {"label": "Ship's computer B (softer)", "blend": {"af_nicole": 0.6, "af_sarah": 0.4}, "speed": 0.94, "fx": "computer", "chirp": True},
+    "x_computerc": {"label": "Ship's computer C (crisper, British)", "blend": {"bf_emma": 0.5, "af_sarah": 0.5}, "speed": 0.94, "fx": "computer", "chirp": True},
 }
 VOICES += [(k, v["label"]) for k, v in PRESETS.items()]
 FX = {
