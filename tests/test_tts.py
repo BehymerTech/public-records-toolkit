@@ -36,6 +36,7 @@ class Text(unittest.TestCase):
                          "Lives at 12 Dunmorrow Drive, Riverton, Ohio, 4 5 4 0 2. Doctor Quennell and Doctor Varga.")
         self.assertEqual(say("136 S. Ashdown St., Apt 7; St. Orla's Church; 9 W Twinley Ave"),
                          "136 South Ashdown Street, apartment 7; Saint Orla's Church; 9 West Twinley Avenue")
+        self.assertEqual(say("Near 9 W Twinley Ave. The next one."), "Near 9 West Twinley Avenue. The next one.")
         self.assertEqual(say("ADA QUENNELL 12 LAKE RD STE 4 LAKEPORT OH 43614-0001"), "ADA QUENNELL 12 LAKE Road suite 4 LAKEPORT Ohio, 4 3 6 1 4, 0 0 0 1")
 
     def test_long_text_is_split_at_sentences(self):
