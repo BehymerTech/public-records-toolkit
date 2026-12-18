@@ -13,6 +13,13 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "screenshots"
 # name: (route, theme, width, height, optional JavaScript run after the page loads, before the picture)
 SHOTS = {
+    "menu-light": ("#entities/70dc450a-e929-446e-9dee-9db97426d733", "light", 1400, 700,
+                   "(async () => { const q = document.getElementById('hs-q'); q.focus(); q.value = 'jor'; q.dispatchEvent(new Event('input')); await new Promise(r => setTimeout(r, 1200)); })()"),
+    "actions-neon-night": ("#triage", "neon-night", 1400, 900, ""),
+    "board-notes-neon-night": ("#boards/notes", "neon-night", 1400, 900, ""),
+    "connectors-neon-night": ("#workflows/connectors", "neon-night", 1400, 900, ""),
+    "phone-triage-light": ("#triage", "light", 402, 874, ""),
+    "phone-menu-light": ("#evidence", "light", 402, 874, "document.getElementById('navtoggle').click()"),
     "connectors-light": ("#workflows/connectors", "light", 1400, 900, ""),
     "connectors-neon-night": ("#workflows/connectors", "neon-night", 1400, 900, ""),
     "caserules-light": ("#caserules", "light", 1400, 900, "document.querySelector('details.gap')?.removeAttribute('open')"),
@@ -47,14 +54,17 @@ async def shoot(ws_url, base, name, route, theme, w, h, js):
                     if "error" in m:
                         raise RuntimeError(f"{method}: {m['error']}")
                     return m.get("result", {})
-        await call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+        phone = w <= 500                                   # a phone-sized shot is taken as an iPhone 17 Pro: 402 x 874 CSS pixels at 3x, the phone's Safari
+        await call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=3 if phone else 1, mobile=phone)
+        if phone:
+            await call("Emulation.setUserAgentOverride", userAgent="Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1")
         await call("Page.navigate", url=base + "/")
         await asyncio.sleep(1.5)
         await call("Runtime.evaluate", expression=f"sessionStorage.setItem('prt-no-login','1'); localStorage.setItem('prt-theme', {json.dumps(theme)}); 1")
         await call("Page.navigate", url=f"{base}/?theme={theme}{route}")
         await asyncio.sleep(3)
         if js:
-            await call("Runtime.evaluate", expression=js)
+            await call("Runtime.evaluate", expression=js, awaitPromise=True)
             await asyncio.sleep(2)
         shot = await call("Page.captureScreenshot", format="png")
         OUT.mkdir(parents=True, exist_ok=True)
