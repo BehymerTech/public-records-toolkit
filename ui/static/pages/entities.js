@@ -1,6 +1,7 @@
 // Entities page (route #entities): search people, businesses and addresses; open one for its facts grouped by field, with sources.
 import { h, qs, evLinks, pager, sortHead, commentsPanel, tabs, rulesBanner } from "/app.js";
 import { captureForm } from "/capture.js";
+import { speakButton } from "/speak.js";
 import { candidatesBlock } from "/exemptpick.js";
 import { icon, typeIcon, platformBadge, platformOf } from "/icons.js";
 
@@ -346,8 +347,8 @@ function descriptionBlock(api, e, task) {
   });
   show(task);
   return h("div", { class: "descblock" },
-    human ? h("p", { class: "small" }, human) : "",
-    m ? h("div", { class: "narrative small" }, h("div", { class: "narrhead" }, icon("robot"), ` AI narrative · ${m[1]}`), ...m[2].trim().split(/\n{2,}/).map((p) => h("p", {}, p))) : "",
+    human ? h("p", { class: "small" }, human, human.length > 120 ? [" ", speakButton(() => human, `${e.name}: description`, "Read the description aloud")] : "") : "",
+    m ? h("div", { class: "narrative small" }, h("div", { class: "narrhead" }, icon("robot"), ` AI narrative · ${m[1]} `, speakButton(() => m[2], `${e.name}: AI narrative`, "Read the narrative aloud")), ...m[2].trim().split(/\n{2,}/).map((p) => h("p", {}, p))) : "",
     h("p", { class: "small" }, go, status));
 }
 

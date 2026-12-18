@@ -468,3 +468,15 @@ tr.subrow > td { background:var(--surface-2); }
 th.col-status, td.col-status { text-align:right; }
 td.col-status select { margin-left:auto; }
 td.nowrap { white-space:nowrap; }
+
+/* Read aloud (speak.js): the speaker button beside long text, and the one player bar at the bottom of the page */
+.speakbtn { vertical-align: middle; padding: 0 .2rem; }
+.speakbtn[disabled] { opacity: .45; }
+.speakbtn.speaking { color: var(--accent); }
+.ttsbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: .8rem; z-index: 50; display: flex; align-items: center; gap: .45rem; flex-wrap: wrap;
+  max-width: min(92vw, 56rem); padding: .45rem .7rem; border-radius: .6rem; background: var(--surface); border: 1px solid var(--line);
+  box-shadow: var(--shadow); }
+.ttsbar[hidden] { display: none; }
+.ttsbar .ttstitle { font-weight: 600; max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ttsbar button { padding: .2rem .45rem; line-height: 1; }
+.ttsbar select { font-size: .85em; }

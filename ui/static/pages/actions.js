@@ -1,6 +1,7 @@
 // Actions page: records requests, outreach, drafts and follow-ups. Statuses are guesses until a person confirms them.
 import { leave } from "/effects.js";
 import { icon } from "/icons.js";
+import { speakButton } from "/speak.js";
 import { h, qs, evLinks, sortHead, commentsPanel, md } from "/app.js";
 
 const STATUSES = ["new", "pending", "with_agency", "on_hold", "complete"];
@@ -331,7 +332,7 @@ export async function render(root, api, arg = "") {
       yes.addEventListener("click", dec(true)); no.addEventListener("click", dec(false));
       const decision = h("div", { class: "review-decision" }, note, h("div", {}, thenSel, " ", yes, " ", no));
       if (a.review_state !== "accepted") {                                           // an accepted write-up is already in the comments above; do not show it twice
-        box.append(h("details", { open: a.review_state === "needed" }, h("summary", {}, "What the AI wrote (a suggestion; check it against the evidence)"), md(a.ai_result, "aiout"),
+        box.append(h("details", { open: a.review_state === "needed" }, h("summary", {}, "What the AI wrote (a suggestion; check it against the evidence)"), h("p", { class: "small" }, speakButton(() => a.ai_result, `${a.ref}: AI write-up`, "Read the write-up aloud"), " Read aloud"), md(a.ai_result, "aiout"),
           a.review_state === "needed" ? decision : ""));
       }
     }

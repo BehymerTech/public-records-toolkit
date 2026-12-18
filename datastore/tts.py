@@ -1,0 +1,273 @@
+"""Read aloud: text to speech on this machine, CPU only, with Kokoro (an open 82M-parameter voice model, Apache-2.0) run by ONNX Runtime. Nothing is
+sent anywhere. Standard library here; the engine runs in tools/tts_worker.py under the Python that has kokoro-onnx:
+
+    PRT_TTS_PYTHON                                        a Python with kokoro-onnx installed, if set
+    ~/.local/share/public-records-toolkit/tts/bin/python  the toolkit's own environment (Workflows > Connectors > Set up read-aloud)
+
+The model files live in ~/.local/share/public-records-toolkit/tts/models (PRT_TTS_MODELS): kokoro-v1.0.onnx (or the smaller int8 file) and
+voices-v1.0.bin. One worker process stays loaded while the server runs, so each part takes about as long to make as a fraction of its playing time.
+
+Text is prepared deterministically (prepare_text): Markdown marks dropped, links read by their text, case references, dates, months and money written
+out the way they are said. Long text is split into parts of a few sentences (split_parts) so playback starts quickly and the next part is made while
+one plays. Audio is cached per case in <case>/runs/tts-cache (the text is case data: it stays with the case), oldest first out past CACHE_MB."""
+import hashlib, json, os, re, shutil, subprocess, sys, threading, time
+from pathlib import Path
+
+HOME = Path.home() / ".local" / "share" / "public-records-toolkit" / "tts"
+VENV = HOME / "bin" / "python"
+MODELS = Path(os.environ.get("PRT_TTS_MODELS") or HOME / "models")
+WORKER = Path(__file__).resolve().parents[1] / "tools" / "tts_worker.py"
+MODEL_FILES = {"standard": "kokoro-v1.0.onnx", "small": "kokoro-v1.0.int8.onnx"}
+VOICES_FILE = "voices-v1.0.bin"
+RELEASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+MAX_TEXT = 40000           # characters one request may read
+PART = 420                 # characters per part, about 25 seconds of speech
+CACHE_MB = 400
+SPEEDS = (0.8, 0.9, 1.0, 1.1, 1.25, 1.5)
+
+# The voices offered first: Kokoro's best-rated English voices. Every voice in the voices file can be used; these have names people can pick from.
+VOICES = [
+    ("af_heart", "Heart (US, female)"), ("af_bella", "Bella (US, female)"), ("af_nicole", "Nicole (US, female, soft)"), ("af_sarah", "Sarah (US, female)"),
+    ("am_michael", "Michael (US, male)"), ("am_fenrir", "Fenrir (US, male)"), ("am_puck", "Puck (US, male)"), ("am_eric", "Eric (US, male)"),
+    ("bf_emma", "Emma (UK, female)"), ("bf_isabella", "Isabella (UK, female)"), ("bm_george", "George (UK, male)"), ("bm_fable", "Fable (UK, male)"),
+]
+DEFAULT_VOICE = "af_heart"
+
+class TTSError(RuntimeError):
+    pass
+
+# ---------- the engine ----------
+
+def engine():
+    """The Python that runs the worker, or None when read-aloud is not set up."""
+    for py in (os.environ.get("PRT_TTS_PYTHON"), str(VENV) if VENV.exists() else None, sys.executable):
+        if py and subprocess.run([py, "-c", "import kokoro_onnx"], capture_output=True).returncode == 0:
+            return py
+    return None
+
+def model_path():
+    """The model file to use: the standard one when present, else the small one; None when neither has been fetched."""
+    for k in ("standard", "small"):
+        p = MODELS / MODEL_FILES[k]
+        if p.exists() and p.stat().st_size > 1_000_000:
+            return p
+    return None
+
+_status = {"at": 0, "value": None}
+
+def status(fresh=False):
+    """{ready, problem, model, voices}: whether read-aloud can run here and, if not, what to do. Checked at most once a minute."""
+    if not fresh and _status["value"] and time.time() - _status["at"] < 60:
+        return _status["value"]
+    py, model, voices = engine(), model_path(), (MODELS / VOICES_FILE)
+    problem = ("read-aloud is not set up on this machine: run \"Set up read-aloud on this machine\" on Workflows > Connectors" if not py else
+               "the voice model has not been fetched: run \"Set up read-aloud on this machine\" on Workflows > Connectors" if not model or not voices.exists() else "")
+    v = {"ready": not problem, "problem": problem, "model": model.name if model else "", "voices": [{"id": i, "label": l} for i, l in VOICES], "default": DEFAULT_VOICE,
+         "speeds": list(SPEEDS)}
+    _status.update(at=time.time(), value=v)
+    return v
+
+class Worker:
+    """One long-lived tools/tts_worker.py process: the model is loaded once. Requests are one JSON line each way, one at a time."""
+    def __init__(self):
+        self.proc, self.lock = None, threading.Lock()
+
+    def _start(self):
+        py, model = engine(), model_path()
+        if not py or not model or not (MODELS / VOICES_FILE).exists():
+            raise TTSError(status(fresh=True)["problem"] or "read-aloud is not set up")
+        self.proc = subprocess.Popen([py, str(WORKER), str(model), str(MODELS / VOICES_FILE)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, text=True, bufsize=1)
+        hello = json.loads(self.proc.stdout.readline() or "{}")
+        if not hello.get("ready"):
+            self.stop()
+            raise TTSError("the voice model could not be loaded: " + str(hello.get("error") or "no detail")[:300])
+        self.voices = set(hello.get("voices") or ())
+
+    def say(self, text, voice, speed, out):
+        """Write `text` spoken by `voice` to the WAV file `out`. Returns seconds of audio."""
+        with self.lock:
+            for attempt in (1, 2):                                   # a worker that died (killed, out of memory) is started again once
+                if self.proc is None or self.proc.poll() is not None:
+                    self._start()
+                if voice not in self.voices:
+                    raise TTSError(f"no voice named {voice}")
+                try:
+                    self.proc.stdin.write(json.dumps({"text": text, "voice": voice, "speed": speed, "lang": lang_of(voice), "out": str(out)}) + "\n")
+                    self.proc.stdin.flush()
+                    r = json.loads(self.proc.stdout.readline() or "{}")
+                except (BrokenPipeError, ValueError):
+                    self.stop(); r = {}
+                    if attempt == 2:
+                        raise TTSError("the read-aloud worker stopped")
+                    continue
+                if r.get("error"):
+                    raise TTSError(str(r["error"])[:300])
+                return float(r.get("seconds") or 0)
+
+    def stop(self):
+        if self.proc is not None:
+            try:
+                self.proc.kill(); self.proc.wait(timeout=5)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            for f in (self.proc.stdin, self.proc.stdout):
+                try:
+                    f and f.close()
+                except OSError:
+                    pass
+            self.proc = None
+
+WORKER_PROC = Worker()
+
+def lang_of(voice):
+    return "en-gb" if voice[:1] == "b" else "en-us"
+
+# ---------- text ----------
+
+MONTHS = {"jan": "January", "feb": "February", "mar": "March", "apr": "April", "jun": "June", "jul": "July", "aug": "August", "sep": "September",
+          "sept": "September", "oct": "October", "nov": "November", "dec": "December"}
+FULL_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+ABBR = [(r"\be\.g\.", "for example"), (r"\bi\.e\.", "that is"), (r"\betc\.", "and so on"), (r"\bvs\.?(?=\s)", "versus"), (r"\bapprox\.", "about"),
+        (r"\bDr\.(?=\s+[A-Z])", "Doctor"), (r"\bMr\.(?=\s+[A-Z])", "Mister"), (r"\bMrs\.(?=\s+[A-Z])", "Missus"), (r"\bMs\.(?=\s+[A-Z])", "Miz"),
+        (r"\bSt\.(?=\s+[A-Z])", "Saint"), (r"\bNo\.(?=\s*\d)", "number"), (r"\bR\.C\.", "Revised Code"), (r"&", " and "), (r"\s/\s", " or "), (r"§+", "section ")]
+REF = re.compile(r"\b(?:(DOC|NAR|CAP|CLM|BIZ|ID)-)?EV-0*(\d+)\b")
+
+def _money(m):
+    whole, cents = m.group(1).replace(",", ""), m.group(2)
+    scale = {"k": " thousand", "m": " million", "b": " billion"}.get((m.group(3) or "").lower(), "")
+    if scale:
+        return f"{m.group(1)}{('.' + cents) if cents else ''}{scale} dollars"
+    s = f"{int(whole):,} dollar{'s' if whole != '1' else ''}"
+    return s + (f" and {int(cents)} cent{'s' if cents != '01' else ''}" if cents and int(cents) else "")
+
+def _iso(m):
+    y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    return f"{FULL_MONTHS[mo - 1]} {d}, {y}" if 1 <= mo <= 12 and 1 <= d <= 31 else m.group(0)
+
+def prepare_text(text):
+    """Text as it should be said: Markdown and links reduced to their words, references and dates written out. Deterministic."""
+    t = str(text or "")
+    t = re.sub(r"```.*?```", " ", t, flags=re.S)                                   # code blocks are not read
+    t = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", t)                                     # images
+    t = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", t)                                  # [text](link) -> text
+    t = re.sub(r"https?://\S+", "a link", t)
+    t = re.sub(r"\[AI narrative (\d{4}-\d{2}-\d{2})\]", r"AI narrative, written \1.", t)
+    t = re.sub(r"^\s{0,3}#{1,6}\s*(.+?)\s*#*\s*$", r"\1.", t, flags=re.M)           # headings end a sentence
+    t = re.sub(r"^\s*>\s?", "", t, flags=re.M)
+    t = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", t, flags=re.M)                     # list marks
+    t = re.sub(r"^\s*\|?\s*:?-{3,}.*$", "", t, flags=re.M)                          # table rules
+    t = t.replace("|", ", ")
+    t = re.sub(r"(\*\*|__|\*|_|`|~~)(?=\S)(.+?)(?<=\S)\1", r"\2", t)                 # emphasis and code marks
+    t = re.sub(r"[*_`#]{2,}", " ", t)
+    t = REF.sub(lambda m: {"DOC": "the review of ", "NAR": "the narrative of ", "CAP": "the capture task for ", "CLM": "claim on ", "BIZ": "the business task for ",
+                           "ID": "the identity task for "}.get(m.group(1) or "", "") + f"evidence {int(m.group(2))}", t)
+    t = re.sub(r"\b(\d{4})-(\d{2})-(\d{2})\b", _iso, t)
+    t = re.sub(r"\$\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?(?:\s?([kKmMbB])\b)?", _money, t)
+    t = re.sub(r"\b(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.(?=\s*\d)", lambda m: MONTHS[m.group(1).lower()], t)
+    for pat, rep in ABBR:
+        t = re.sub(pat, rep, t)
+    t = re.sub(r"(\d)\s?%", r"\1 percent", t)
+    t = re.sub(r"(?<=\d)\s?[–—-]\s?(?=\d)", " to ", t)                             # 2014-2017, 3–4
+    t = re.sub(r"\s*[—–]\s*", ", ", t)
+    t = re.sub(r"[ \t]+", " ", t)
+    t = re.sub(r"\n{2,}", "\n\n", t)
+    return "\n".join(x.strip() for x in t.splitlines()).strip()
+
+SENT = re.compile(r"(?<=[.!?:;])[\"')\]]*\s+(?=[\"'(\[]?[A-Z0-9])")
+
+def split_parts(text, size=PART):
+    """Prepared text in parts of whole sentences, about `size` characters each (paragraphs start a new part when the current one is half full)."""
+    parts, cur = [], ""
+    for para in [p.strip() for p in text.split("\n\n") if p.strip()]:
+        para = " ".join(para.split())
+        if cur and len(cur) >= size // 2:
+            parts.append(cur); cur = ""
+        for s in SENT.split(para):
+            while len(s) > size * 2:                                                   # one very long "sentence" (a list run together): cut at a comma
+                cut = s.rfind(", ", 0, size * 2)
+                cut = cut if cut > size // 2 else size * 2
+                head, s = s[:cut + 1], s[cut + 1:].strip()
+                if cur:
+                    parts.append(cur); cur = ""
+                parts.append(head.strip())
+            if cur and len(cur) + 1 + len(s) > size:
+                parts.append(cur); cur = s
+            else:
+                cur = (cur + " " + s).strip()
+    if cur:
+        parts.append(cur)
+    return parts
+
+# ---------- parts and the cache ----------
+
+def cache_dir(case):
+    d = Path(case) / "runs" / "tts-cache"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+def part_id(text, voice, speed, model=""):
+    return hashlib.sha256(json.dumps([text, voice, speed, model or (model_path().name if model_path() else "")]).encode()).hexdigest()[:32]
+
+def plan(case, text, voice=None, speed=1.0):
+    """Split `text` for reading: [{id, chars}] (each part's text is kept beside its future audio, so audio() needs only the id)."""
+    text = str(text or "")
+    if not text.strip():
+        raise ValueError("nothing to read")
+    if len(text) > MAX_TEXT:
+        raise ValueError(f"the text is too long to read aloud at once ({len(text):,} characters; the limit is {MAX_TEXT:,})")
+    voice = voice or DEFAULT_VOICE
+    if not re.fullmatch(r"[a-z]{2}_[a-z]+", voice):
+        raise ValueError("no such voice")
+    try:
+        speed = float(speed)
+    except (TypeError, ValueError):
+        raise ValueError("speed must be a number")
+    if not 0.5 <= speed <= 2.0:
+        raise ValueError("speed must be between 0.5 and 2")
+    d, out = cache_dir(case), []
+    for p in split_parts(prepare_text(text)):
+        pid = part_id(p, voice, speed)
+        j = d / f"{pid}.json"
+        if not j.exists():
+            j.write_text(json.dumps({"text": p, "voice": voice, "speed": speed}))
+        out.append({"id": pid, "chars": len(p)})
+    if not out:
+        raise ValueError("nothing to read")
+    return out
+
+def audio(case, pid):
+    """The audio file for part `pid` (made now when not cached): an Ogg Opus file when ffmpeg is here (about a tenth of the size), else WAV."""
+    if not re.fullmatch(r"[0-9a-f]{32}", pid or ""):
+        raise LookupError("no such part")
+    d = cache_dir(case)
+    for ext in (".ogg", ".wav"):
+        if (d / f"{pid}{ext}").exists():
+            os.utime(d / f"{pid}{ext}")
+            return d / f"{pid}{ext}"
+    j = d / f"{pid}.json"
+    if not j.exists():
+        raise LookupError("no such part: read the text again")
+    spec = json.loads(j.read_text())
+    wav = d / f"{pid}.tmp.wav"
+    WORKER_PROC.say(spec["text"], spec["voice"], spec["speed"], wav)
+    out = d / f"{pid}.wav"
+    if shutil.which("ffmpeg"):
+        ogg = d / f"{pid}.tmp.ogg"
+        r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-c:a", "libopus", "-b:a", "40k", "-f", "ogg", str(ogg)], capture_output=True, timeout=120)
+        if r.returncode == 0 and ogg.exists():
+            ogg.replace(d / f"{pid}.ogg"); wav.unlink(missing_ok=True); out = d / f"{pid}.ogg"
+    if out.suffix == ".wav":
+        wav.replace(out)
+    _trim(d)
+    return out
+
+def _trim(d, limit=None):
+    """Keep the cache under CACHE_MB: the least recently played audio goes first (its text stays, so it can be made again)."""
+    limit = (limit if limit is not None else CACHE_MB) * 1024 * 1024
+    files = sorted((p for p in d.iterdir() if p.suffix in (".ogg", ".wav") and ".tmp" not in p.name), key=lambda p: p.stat().st_mtime)
+    total = sum(p.stat().st_size for p in files)
+    for p in files:
+        if total <= limit:
+            break
+        total -= p.stat().st_size; p.unlink(missing_ok=True)

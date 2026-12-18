@@ -1,6 +1,7 @@
 // Help: the README first, then the pages listed in docs/help/index.json (workflows, reference). Rendered from the Markdown files themselves.
 import { h } from "/app.js";
 import { render as md } from "/markdown.js";
+import { speakButton } from "/speak.js";
 
 export async function render(root, api, arg = "") {
   const pages = await api.get("/api/help");
@@ -31,7 +32,7 @@ export async function render(root, api, arg = "") {
     jump(id) { const t = article.querySelector("#md-" + CSS.escape(id)); if (t) t.scrollIntoView({ block: "start" }); },
   };
   article.append(md(d.markdown, opts));
-  article.prepend(h("p", { class: "small" }, `From ${d.path}. Edit that file to change this page.`));
+  article.prepend(h("p", { class: "small" }, speakButton(() => d.markdown, cur.title || "Help", "Read this page aloud"), ` From ${d.path}. Edit that file to change this page.`));
   if (cur.id === "sources-and-methods") article.append(await liveSources(api));
 }
 

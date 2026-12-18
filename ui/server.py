@@ -32,6 +32,7 @@ def reexec():
     os.execv(sys.executable, [sys.executable] + sys.orig_argv[1:])
 
 OPEN_PATHS = {"/api/auth/me", "/api/auth/login", "/api/auth/setup", "/api/auth/logout"}
+READ_ONLY_POSTS = {"/api/tts/prepare"}          # POSTs that change nothing in the case (the text is too long for a GET): viewers may use them
 
 class Context:
     def __init__(self, case_dir, connectors_dir=None, allowed_hosts=()):
@@ -124,7 +125,7 @@ def make_handler(ctx, routes):
                     u = who.user()
                     if u is None:
                         return self._send(401, {"error": "sign in", "login_required": True})
-                    if u["role"] == "viewer" and method != "GET":
+                    if u["role"] == "viewer" and method != "GET" and not (method == "POST" and path in READ_ONLY_POSTS):
                         return self._send(403, {"error": "your account can read but not change the case"})
                 fn, mt, allowed = routes.find(method, path)
                 if fn is None:

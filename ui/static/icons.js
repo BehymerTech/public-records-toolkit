@@ -43,6 +43,11 @@ export const ICON = {
   folder: "M3 6.5V19h18V8.5H11L9 6.5z",
   menu: "M4 6.5h16M4 12h16M4 17.5h16",
   close: "M6 6l12 12M18 6L6 18",
+  speaker: "M3.5 9.5h4l5-4.5v14l-5-4.5h-4zM16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11",
+  pause: "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z",
+  play: "M7 4.5v15l12-7.5z",
+  stop: "M6 6h12v12H6z",
+  skip: "M5 5v14l9-7zM16 5h3v14h-3z",
 };
 
 const NS = "http://www.w3.org/2000/svg";

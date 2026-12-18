@@ -60,6 +60,7 @@ class Login(unittest.TestCase):
         self.assertEqual(self.sign_in("vera", "another long pass"), 200)
         self.assertEqual(self.call("GET", "/api/actions")[0], 200)
         self.assertEqual(self.call("PUT", f"/api/actions/{aid}/assign", {"assignee": "me"})[0], 403)           # a viewer cannot change anything
+        self.assertIn(self.call("POST", "/api/tts/prepare", {"text": "Hello."})[0], (200, 503))                # but may have text read aloud (changes nothing)
         self.assertEqual(self.call("GET", "/api/users")[0], 403)
         self.assertEqual(self.call("GET", "/api/users", cookie=joe)[0], 200)
         self.call("POST", "/api/auth/logout", {}); self.assertEqual(self.call("GET", "/api/actions")[0], 401)

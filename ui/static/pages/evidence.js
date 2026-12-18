@@ -1,6 +1,7 @@
 // Evidence page: search items (optionally inside file text), open one for its summary, files and citations.
 import { h, qs, evLinks, pager, sortHead, commentsPanel, md, rulesBanner } from "/app.js";
 import { preview as filePreview, canPreview } from "/preview.js";
+import { speakButton } from "/speak.js";
 
 const PAGE = 50;
 
@@ -81,7 +82,7 @@ async function detail(root, api, id) {
       h("dt", {}, "Source"), h("dd", {}, src), h("dt", {}, "Status"), h("dd", {}, e.status), h("dt", {}, "Original SHA-256"), h("dd", {}, e.original_sha256 || "not recorded"),
       h("dt", {}, "Folder"), h("dd", {}, e.folder)),
     triageBlock(api, id, d.triage),
-    h("h2", {}, "Summary"), e.content_md ? md(e.content_md) : h("p", { class: "small" }, "(no summary recorded)"),
+    h("h2", {}, "Summary", e.content_md ? [" ", speakButton(() => e.content_md, `${e.ev_id}: summary`, "Read the summary aloud")] : ""), e.content_md ? md(e.content_md) : h("p", { class: "small" }, "(no summary recorded)"),
     h("h2", { class: "gap" }, `Files (${d.files.length})`),
     h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["File", "Role", "Size", "SHA-256", ""].map((x) => h("th", {}, x)))), h("tbody", {}, d.files.map((fl) => {
       const acts = h("td", {});

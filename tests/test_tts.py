@@ -1,0 +1,93 @@
+import os, shutil, sys, tempfile, unittest, wave
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from datastore import tts
+
+FAKE = '''
+import numpy as np
+class Kokoro:
+    def __init__(self, model, voices):
+        open(model).close(); open(voices).close()
+    def get_voices(self):
+        return ["af_heart", "bm_george"]
+    def create(self, text, voice, speed, lang):
+        if "BOOM" in text: raise RuntimeError("bad text")
+        n = int(24000 * 0.1 * max(1, len(text) // 10) / speed)
+        return (0.2 * np.sin(np.arange(n) / 10.0)).astype("float32"), 24000
+'''
+
+class Text(unittest.TestCase):
+    def test_text_is_written_the_way_it_is_said(self):
+        t = tts.prepare_text("## What was checked\n- **EV-0514** shows [the page](https://x.test/a) on 2026-12-18.\n- Cost: $812,494.19 (24.0%), see DOC-EV-0468 & Dr. Twinley, Nov. 14, 2023.")
+        self.assertIn("What was checked.", t)
+        self.assertIn("evidence 514 shows the page on December 18, 2026.", t)
+        self.assertIn("812,494 dollars and 19 cents (24.0 percent)", t)
+        self.assertIn("the review of evidence 468 and Doctor Twinley, November 14, 2023", t)
+        self.assertNotIn("*", t); self.assertNotIn("https", t)
+        self.assertIn("AI narrative, written December 18, 2026.", tts.prepare_text("[AI narrative 2026-12-18]\nText."))
+        self.assertEqual(tts.prepare_text("$2M and $1 and 2014-2017"), "2 million dollars and 1 dollar and 2014 to 2017")
+
+    def test_long_text_is_split_at_sentences(self):
+        text = " ".join(f"Sentence number {i} is here." for i in range(60)) + "\n\nA new paragraph."
+        parts = tts.split_parts(text, 120)
+        self.assertGreater(len(parts), 5)
+        self.assertTrue(all(len(p) <= 240 for p in parts))
+        self.assertTrue(all(p.endswith(".") for p in parts))
+        self.assertEqual(" ".join(parts).split(), text.split())
+        self.assertTrue(all(len(p) <= 240 for p in tts.split_parts("a, " * 400, 120)))          # no sentence end at all: cut at commas
+
+class Engine(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, self.tmp, True)
+        (self.tmp / "lib").mkdir(); (self.tmp / "lib" / "kokoro_onnx.py").write_text(FAKE)
+        models = self.tmp / "models"; models.mkdir()
+        (models / tts.MODEL_FILES["standard"]).write_bytes(b"x" * 1_000_001); (models / tts.VOICES_FILE).write_bytes(b"v")
+        self.old = (tts.MODELS, os.environ.get("PYTHONPATH"), os.environ.get("PRT_TTS_PYTHON"))
+        tts.MODELS = models; os.environ["PYTHONPATH"] = str(self.tmp / "lib"); os.environ["PRT_TTS_PYTHON"] = sys.executable
+        tts.WORKER_PROC.stop(); tts._status["value"] = None
+        self.case = self.tmp / "case"; self.case.mkdir()
+
+    def tearDown(self):
+        tts.WORKER_PROC.stop(); tts._status["value"] = None
+        tts.MODELS = self.old[0]
+        for k, v in (("PYTHONPATH", self.old[1]), ("PRT_TTS_PYTHON", self.old[2])):
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+    def test_parts_are_made_once_cached_and_errors_are_reported(self):
+        st = tts.status(fresh=True)
+        self.assertTrue(st["ready"], st["problem"])
+        parts = tts.plan(self.case, "First sentence here. " * 40, "bm_george", 1.1)
+        self.assertGreater(len(parts), 1)
+        a = tts.audio(self.case, parts[0]["id"])
+        self.assertIn(a.suffix, (".ogg", ".wav"))
+        if a.suffix == ".wav":
+            with wave.open(str(a)) as w:
+                self.assertEqual((w.getframerate(), w.getnchannels()), (24000, 1))
+        mtime = a.stat().st_mtime_ns
+        self.assertEqual(tts.audio(self.case, parts[0]["id"]), a)                     # cached: not made again
+        self.assertEqual(a.stat().st_mtime_ns >= mtime, True)
+        with self.assertRaises(tts.TTSError): tts.audio(self.case, tts.plan(self.case, "BOOM.")[0]["id"])
+        with self.assertRaises(tts.TTSError): tts.audio(self.case, tts.plan(self.case, "Hello there.", "am_nobody")[0]["id"])
+        tts.WORKER_PROC.proc.kill(); tts.WORKER_PROC.proc.wait()                         # a worker that died is started again
+        self.assertTrue(tts.audio(self.case, tts.plan(self.case, "Again, please.")[0]["id"]).exists())
+        with self.assertRaises(LookupError): tts.audio(self.case, "0" * 32)
+        with self.assertRaises(ValueError): tts.plan(self.case, "x" * (tts.MAX_TEXT + 1))
+        with self.assertRaises(ValueError): tts.plan(self.case, "Hi.", "../../etc")
+        with self.assertRaises(ValueError): tts.plan(self.case, "Hi.", speed=9)
+
+    def test_the_cache_keeps_the_most_recently_played(self):
+        d = tts.cache_dir(self.case)
+        for i in range(5):
+            p = d / f"{i:032x}.wav"; p.write_bytes(b"x" * 400_000); os.utime(p, (i, i))
+        tts._trim(d, limit=1)
+        self.assertEqual(sorted(p.name for p in d.glob("*.wav")), [f"{3:032x}.wav", f"{4:032x}.wav"])
+        self.assertEqual(len(list(d.glob("*.wav"))), 2)
+
+    def test_not_set_up_says_what_to_do(self):
+        tts.MODELS = self.tmp / "none"; tts._status["value"] = None
+        st = tts.status(fresh=True)
+        self.assertFalse(st["ready"]); self.assertIn("Set up read-aloud", st["problem"])
+
+if __name__ == "__main__":
+    unittest.main()
