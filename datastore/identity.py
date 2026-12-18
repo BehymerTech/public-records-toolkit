@@ -121,20 +121,36 @@ def check_record(con, entity_id, text):
 
 
 
-_SENT_END = re.compile(r"[.!?][\"'”’)\]]*\s+(?=[\"'“‘(\[]?[A-Z0-9])|\n\s*\n")
+_SENT_END = re.compile(r"[.!?][\"'”’)\]]*\s+(?=[\"'“‘(\[]?[A-Z0-9])|\n\s*\n|-{3} page \d+ -{3}\s*\n")      # a sentence end, a blank line, or a page marker
+
+_ABBR = {"jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec", "mr", "mrs", "ms", "dr", "st", "no", "inc", "jr", "sr",
+         "co", "corp", "ltd", "llc", "vs", "v", "gov", "sen", "rep", "rev", "prof", "gen", "lt", "sgt", "det", "ave", "blvd", "rd", "ste", "dept", "univ", "u.s", "e.g", "i.e", "etc", "approx"}
+
+def _sentence_edges(text, lo, hi):
+    """Where sentences break between lo and hi: (end of the sentence, start of the next). A period after an abbreviation ("Dec. 16", "Dr. Lolli")
+    or an initial ("Eric D. Walker") is not a break."""
+    out = []
+    for m in _SENT_END.finditer(text, lo, hi):
+        if text[m.start()] == ".":
+            w = re.search(r"([\w.]+)$", text[max(0, m.start() - 12):m.start()])
+            word = (w.group(1) if w else "").lower()
+            if word in _ABBR or (len(word) == 1 and word.isalpha()):
+                continue
+        out.append((m.start() + (1 if text[m.start()] in ".!?" else 0), m.end()))
+    return out
 
 def snippet(text, a, b, before=110, after=150, limit=260):
     """The words around a name found at text[a:b], for a mention: it starts and ends on whole words, at a sentence boundary when one is near,
     with "…" where the passage is cut. Whitespace is collapsed. The name itself is always kept."""
     n = len(text)
     s, e = max(0, a - before), min(n, b + after)
-    starts = [m.end() for m in _SENT_END.finditer(text, s, a)]           # a sentence that starts between s and the name
+    starts = [x[1] for x in _sentence_edges(text, s, a)]                # a sentence that starts between s and the name
     if starts:
         s = starts[-1]
     else:
         while 0 < s < a and not text[s - 1].isspace():                    # never start inside a word
             s += 1
-    ends = [m.start() + 1 for m in _SENT_END.finditer(text, b, e)]       # the first sentence end after the name
+    ends = [x[0] for x in _sentence_edges(text, b, e)]                  # the first sentence end after the name
     if ends:
         e = ends[0]
     else:

@@ -158,3 +158,15 @@ class MentionSnippets(unittest.TestCase):
         t = "list: **Orla Quennell**: clerk"
         a = t.index("Orla")
         self.assertIn("**Orla Quennell**:", snippet(t, a, a + 13))
+
+    def test_abbreviations_do_not_end_a_sentence(self):
+        from datastore.identity import snippet
+        t = "Riverton Board Member Orla Quennell on Tuesday, Dec. 16, met Dr. Pat Roe and Casey D. Lund. Then the meeting ended."
+        a = t.index("Orla")
+        self.assertEqual(snippet(t, a, a + 13), "Riverton Board Member Orla Quennell on Tuesday, Dec. 16, met Dr. Pat Roe and Casey D. Lund.")
+
+    def test_a_page_break_starts_a_sentence(self):
+        from datastore.identity import snippet
+        t = "the end of a page without a stop\n--- page 2 ---\nThe board barred Orla Quennell after a 2013 vote in Riverton."
+        a = t.index("Orla")
+        self.assertEqual(snippet(t, a, a + 13), "The board barred Orla Quennell after a 2013 vote in Riverton.")
