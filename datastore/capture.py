@@ -252,8 +252,10 @@ def run(case_dir, url, entity_id="", title="", connectors_root=None, render="aut
             if not browsersvc.ready(case, url):
                 return None, ""
             pages = 1 + len(browsersvc.companion_pages(url))
-            progress.stage(f"recording with the saved {socialcap.platform(url) or 'site'} login (browser service" + (f", {pages} pages" if pages > 1 else "") + ")")
-            wacz = browsersvc.crawl(case, browsersvc.profile_for(case, url), url)
+            rec = f"recording with the saved {socialcap.platform(url) or 'site'} login (browser service"
+            progress.stage(rec + (f", {pages} pages" if pages > 1 else "") + ")")
+            wacz = browsersvc.crawl(case, browsersvc.profile_for(case, url), url,
+                                    on_progress=lambda done, found: progress.stage(f"{rec}, {done} of {max(found, done, pages)} pages done)"))
             progress.stage("filing the recording and its text")
             open_task = socialcap.open_task(con, url) or ""
             f = socialcap.ingest_wacz(case, url, wacz, entity_id=entity_id, task_ref=open_task, connectors_root=root)

@@ -149,6 +149,11 @@ def process(con, action_id, proposals, cfg=None, actor="ai"):
                         problems.append(f"{_name(con, e)} is not named in the quote")
             payload = {"a": a, "b": b, "kind": kind, "a_name": str(p.get("from") or "")[:200], "b_name": str(p.get("to") or "")[:200]}
             summary = f"Link {_name(con, a) if a else p.get('from')} and {_name(con, b) if b else p.get('to')}: {kind}"
+        from . import identity                                              # a name is not identity: an address or middle name in the quote can show someone else
+        for e in ([payload.get("entity")] if p["type"] in ("fact", "finding") else [payload.get("a"), payload.get("b")]):
+            why = identity.check_record(con, e, f"{quote} {payload.get('value', '')}") if e else ""
+            if why:
+                problems.append(f"probably a different person with the same name: {why}"); conf = "low"
         other = twin(con, p["type"], payload, not_action=action_id, evidence=ev if text is not None else ev[:20])       # (the same finding from another document on THIS task stays: a second source is corroboration)
         if other:                                                           # the same finding is already waiting on another task: shown once, with a note
             also_found(con, other, ev if text is not None else ev[:20], ref)

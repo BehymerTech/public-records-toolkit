@@ -1074,6 +1074,23 @@ class SettingsApi(Base):
         time.sleep(0.2)
         self.assertEqual(calls, [1])                                          # the refused calls never restarted
 
+    def test_a_hangup_signal_restarts_with_the_same_checks(self):
+        import time
+        from runner import run as runner
+        from ui import server
+        calls, said = [], []
+        self.srv.ctx.restart = lambda: calls.append(1)
+        h = server._on_hup(self.srv.ctx, said.append)
+        with runner.RUN_LOCK:
+            h(1, None); time.sleep(1.5)
+        self.assertEqual(calls, []); self.assertIn("restart refused", said[-1])
+        h(1, None)
+        for _ in range(30):
+            if calls: break
+            time.sleep(0.2)
+        self.assertEqual(calls, [1])
+        self.assertEqual(server.pidfile("/c", 8770), Path("/c/runs/ui-server-8770.pid"))
+
     def test_restart_refuses_cross_origin(self):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
         c.request("POST", "/api/settings/restart", "{}", {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json", "Origin": "http://evil.example"})

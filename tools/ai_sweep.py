@@ -3,7 +3,9 @@
 
 usage: ai_sweep.py classify <case>              classify actions and queue the ones an AI may work first
        ai_sweep.py claim <case> [--limit N]     print up to N queued tasks (with context) as JSON and mark them working
-       ai_sweep.py submit <case> <id> [--failed] < result.md     store a write-up for a person to review
+       ai_sweep.py claim <case> --ids REF[,REF]  take exactly these tasks (refs like DOC-EV-0514, or ids), queued or not
+       ai_sweep.py submit <case> <id> [--failed] [--proposals FILE.json] < result.md     store a write-up for a person to review;
+                                                  FILE.json is a list of proposals (facts, links, findings, as below), checked like the sweep's own
        ai_sweep.py run <case> [--limit N]       classify, claim, ask the AI command to work them, submit what it returns
 The AI command is $PRT_AI_COMMAND (default: `claude -p`). It receives the prompt on stdin and must print one JSON object
 {"results": [{"id": "<task id>", "result_md": "<markdown write-up>"}]} and nothing else. It is NOT given any way to write: the sweep itself stores each
@@ -14,11 +16,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from datastore import aiqueue, store   # noqa: E402
+from datastore import aiqueue, enrich, store   # noqa: E402
 
 PROMPT = """You are the AI pass on one investigation case, working alongside the investigator. Below are tasks from its Triage list that need analysis, not outreach. For each task, use only the
 facts and history given here (and any files you can read in the case folder: {case}). Write what you found as short markdown in an impersonal, neutral voice (no "I" or "we"). Use headings such as
-"What was checked", "What the evidence shows" and "What is unknown": what was checked, what the evidence shows (cite EV-NNNN ids as given; a task with "evidence" carries that document's text), and what is still unknown.
+"What was checked", "What the evidence shows" and "What is unknown": what was checked, what the evidence shows (cite EV-NNNN ids as given; a task with "evidence" carries that document's text, and its "text_note" says whether that is the whole text), and what is still unknown.
+A name in a document is not identity. Before treating a named person as the case's record of that name, compare what the document prints with the name (an address or city, a middle name,
+an employer, an age) with the record's facts in the task; when they differ (a different city, a different middle name), say it is probably a different person and propose nothing on the record.
 Say plainly when the given material is not enough. Do not invent sources.
 Add a "Suggested next step" section ONLY when something still has to be done (a question to put to someone, a record to request, a decision for the investigator). When nothing is needed, leave the heading out.
 A task may carry "investigator_comments": the investigator's own notes, direction or corrections on that task. Read them first and follow them; where a comment disagrees with the records, say so plainly.
@@ -112,9 +116,20 @@ def main(argv):
     if cmd == "classify":
         out = aiqueue.classify_all(con)
     elif cmd == "claim":
-        out = aiqueue.claim(con, lim)
+        ids = [x.strip() for x in argv[argv.index("--ids") + 1].split(",") if x.strip()] if "--ids" in argv else None
+        out = aiqueue.claim(con, lim, refs=ids)
     else:
-        out = {"stored": aiqueue.submit(con, argv[2], sys.stdin.read(), failed="--failed" in argv)}
+        props = None
+        if "--proposals" in argv:
+            props = json.loads(Path(argv[argv.index("--proposals") + 1]).read_text())
+            props = props.get("proposals", props) if isinstance(props, dict) else props
+            if not isinstance(props, list):
+                raise SystemExit("--proposals: the file must hold a list of proposals")
+        tid = argv[2]
+        row = con.execute("SELECT id FROM actions WHERE ref=? OR id=?", (tid, tid)).fetchone()
+        out = {"stored": aiqueue.submit(con, row[0] if row else tid, sys.stdin.read(), failed="--failed" in argv, proposals=props, cfg=enrich.settings(case))}
+        if props is not None and out["stored"]:
+            out["proposals"] = dict(con.execute("SELECT status, COUNT(*) FROM ai_enrichments WHERE action_id=? GROUP BY status", (row[0] if row else tid,)).fetchall())
     con.commit(); con.close()
     print(json.dumps(out, indent=1))
 

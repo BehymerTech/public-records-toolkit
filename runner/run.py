@@ -93,12 +93,14 @@ def entity_index(con):
     out = []
     waiting = intake.proposed(con)                                 # a record nobody has kept yet is not looked for in documents
     dup = {r[0] for r in con.execute("SELECT name_key FROM entities WHERE type='Person' AND name_key!='' GROUP BY name_key HAVING COUNT(*)>1")}
-    for eid, t, name, key in con.execute("SELECT id, type, name, name_key FROM entities WHERE type IN ('Person','Business')"):
+    from datastore import identity
+    places, middles = identity.all_places(con), identity.all_middles(con)
+    for eid, t, name, key in list(con.execute("SELECT id, type, name, name_key FROM entities WHERE type IN ('Person','Business')")):
         if len(name) < 6 or len(name.split()) < 2 or (t == "Person" and key in dup) or eid in waiting or (t == "Person" and not_a_person_name(name)):
             continue
         if t == "Business" and con.execute("SELECT COUNT(*) FROM entities WHERE type='Business' AND name=?", (name,)).fetchone()[0] > 1:
             continue
-        out.append({"n": name, "t": t, "id": eid})
+        out.append({"n": name, "t": t, "id": eid, **({"z": sorted(places[eid])} if eid in places else {}), **({"m": sorted(middles[eid])} if eid in middles else {})})
     taken = {x["n"].lower() for x in out}
     for eid, t, name in con.execute("SELECT a.entity_id, e.type, a.alias FROM entity_aliases a JOIN entities e ON e.id=a.entity_id WHERE e.type IN ('Person','Business')"):
         if len(name) >= 6 and len(name.split()) >= 2 and name.lower() not in taken and con.execute("SELECT COUNT(DISTINCT entity_id) FROM entity_aliases WHERE lower(alias)=?", (name.lower(),)).fetchone()[0] == 1 \
@@ -129,7 +131,8 @@ def expand_inputs(spec, case_dir, inputs, db_path=None):
     if spec.get("entity_index"):                                   # the connector matches names in a document against what the case already holds
         con = store.connect(db_path or Path(case_dir) / "datastore" / "case.db")
         try:
-            inputs = {**inputs, "entities": entity_index(con)}
+            from datastore import identity
+            inputs = {**inputs, "entities": entity_index(con), "case_area": sorted(identity.case_area(con))}
         finally:
             con.close()
     if spec.get("cache_dir"):                                      # a folder in the case where the connector may keep what it downloaded (and the validators for the next check)

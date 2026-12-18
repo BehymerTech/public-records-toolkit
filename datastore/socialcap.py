@@ -323,6 +323,8 @@ def ingest_wacz(case_dir, url, wacz, entity_id="", task_ref="", connectors_root=
     browsersvc.scrub_wacz(wacz, url)                                    # idempotent: crawl() already did it; a .wacz from elsewhere gets it here
     left = accountchrome.leaks(browsersvc.wacz_text(wacz))
     warn = ("the page text may still hold the signed-in account's own activity (" + ", ".join(left) + "): check it before sharing; keep the .wacz internal") if left else ""
+    hard = accountchrome.hard_leaks(browsersvc.wacz_text(wacz))
+    hold = ("the page text may still hold the signed-in account's own chats or notifications (" + ", ".join(hard) + "), whose names are not the page's") if hard else ""
     con = store.connect(case / "datastore" / "case.db")
     try:
         last = last_capture(con, url)
@@ -330,7 +332,7 @@ def ingest_wacz(case_dir, url, wacz, entity_id="", task_ref="", connectors_root=
         label = label[0] if label else url
         stored = pipeline.accept(case, f"social-{slug(url)}-{now[:10].replace('-', '')}.wacz", Path(wacz).read_bytes(), source={
             "connector": "tool-browser-crawl", "url": url, "captured": now, "title": title(url, label, "full capture", now[:10]),
-            "ref": f"{how}, {now}; " + ("first capture" if not last else f"previous capture {last['date']} ({last['ev_id']})")})
+            "ref": f"{how}, {now}; " + ("first capture" if not last else f"previous capture {last['date']} ({last['ev_id']})"), **({"hold_names": hold} if hold else {})})
         res = next((r for r in pipeline.run_all(case, root, log=lambda m: None) if r.get("file") == stored), None)
         if res is None or res.get("status") == "failed":
             raise ValueError(f"filing the capture failed: {(res or {}).get('message', 'the dropbox is busy; the file waits in the inbox')}")

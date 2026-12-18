@@ -170,15 +170,22 @@ def _county_records(con, ev_ids):
     except Exception:
         return []
 
-def evidence_text(con, ev_ids, limit=9000):
-    """What the AI sees of an evidence item: its summary and the start of its extracted text."""
+TEXT_LIMIT = 30000          # characters of one document's text the AI is given; a longer text is cut and the cut is stated
+
+def evidence_text(con, ev_ids, limit=TEXT_LIMIT):
+    """What the AI sees of an evidence item: its summary and its extracted text, up to `limit` characters. When the text is longer, `text_note` says
+    how much was given, so a write-up never mistakes the cut for the end of the document (or the document for an incomplete one)."""
     out = []
     for ev in ev_ids[:3]:
         r = con.execute("SELECT title, source_location, content_md FROM evidence WHERE ev_id=?", (ev,)).fetchone()
         if not r:
             continue
         txt = "\n".join(x[0] for x in con.execute("SELECT text_md FROM evidence_files WHERE ev_id=? AND role='text' AND text_md!='' ORDER BY path", (ev,)))
-        out.append({"ev_id": ev, "title": r[0], "source": r[1], "summary": r[2][:2000], "text": txt[:limit]})
+        item = {"ev_id": ev, "title": r[0], "source": r[1], "summary": r[2][:2000], "text": txt[:limit]}
+        item["text_note"] = (f"The stored text is {len(txt):,} characters; only the first {limit:,} are given here. The rest IS in the case: never say the document is cut off, "
+                             "incomplete or missing pages because of this; say instead which part you did not see." if len(txt) > limit else
+                             f"This is the complete stored text ({len(txt):,} characters).")
+        out.append(item)
     return out
 
 def context(con, row):
@@ -233,11 +240,22 @@ def comment_added(con, action_id, actor=""):
         triage.log(con, action_id, "A new comment queued this task for the AI pass again", actor)
     return cur.rowcount == 1
 
-def claim(con, limit=5):
-    """Take up to `limit` queued tasks (oldest first), mark them working and return their context. Tasks stuck `working` past STALE_MINUTES go back to the queue first."""
+def claim(con, limit=5, refs=None):
+    """Take up to `limit` queued tasks (oldest first), mark them working and return their context. Tasks stuck `working` past STALE_MINUTES go back to the queue first.
+    `refs`: take only these tasks (refs such as DOC-EV-0514, or task ids), queued or not, in the order given; `limit` does not apply."""
     cutoff = (datetime.datetime.now() - datetime.timedelta(minutes=STALE_MINUTES)).isoformat(timespec="seconds")
     con.execute("UPDATE actions SET ai_state='queued' WHERE ai_state='working' AND COALESCE(ai_at,'')<?", (cutoff,))
-    rows = con.execute("SELECT id, ref, kind, title, status, status_text, next_step, source_evidence, subject_entity_id FROM actions WHERE ai_state='queued' AND ai_class='ai' AND status NOT IN ('on_hold','with_agency') ORDER BY COALESCE(sent_date,'') DESC, ref LIMIT ?", (limit,)).fetchall()
+    cols = "id, ref, kind, title, status, status_text, next_step, source_evidence, subject_entity_id"
+    if refs:
+        rows = []
+        for x in refs:
+            r = con.execute(f"SELECT {cols} FROM actions WHERE ref=? OR id=?", (x, x)).fetchone()
+            if r is None:
+                raise LookupError(f"no task {x}")
+            if r[0] not in {y[0] for y in rows}:
+                rows.append(r)
+    else:
+        rows = con.execute(f"SELECT {cols} FROM actions WHERE ai_state='queued' AND ai_class='ai' AND status NOT IN ('on_hold','with_agency') ORDER BY COALESCE(sent_date,'') DESC, ref LIMIT ?", (limit,)).fetchall()
     out = [context(con, r) for r in rows]
     for r in rows:
         con.execute("UPDATE actions SET ai_state='working', ai_at=? WHERE id=?", (now(), r[0]))

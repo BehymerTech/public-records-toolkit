@@ -214,6 +214,13 @@ def _ig_suggestions(lines, keep):
         else:
             i += 1
 
+# Counts in common with the signed-in account ("11 mutual friends") say how many, not who: worth a warning, not a reason to hold the capture.
+_SOFT = re.compile(r"^(mutual friends?|mutual connections|is a mutual connection)$", re.I)
+
+def hard_leaks(text):
+    """leaks() without the counts in common: what points at the account's own chats, notifications or contacts. These hold the capture's name matching."""
+    return [x for x in leaks(text) if not _SOFT.match(x)]
+
 def leaks(text):
     """The distinct phrases in `text` that still point at the signed-in account (empty when none)."""
     return sorted({m.group(0).lower() for m in _LEAK.finditer(text or "")})

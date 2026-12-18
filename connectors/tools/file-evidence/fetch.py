@@ -4,6 +4,8 @@ The original is copied by the runner (copy_from), so a large PDF never passes th
 summary of how it was read (text layer, OCR, unread pages) come from the previous pipeline step, if there was one."""
 import datetime as dt, hashlib, json, re, sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from datastore import identity
 
 def sha256(p):
     h = hashlib.sha256()
@@ -25,7 +27,7 @@ def mention_keys(e):
         keys.append(" ".join([toks[-1]] + toks[:-1]))
     return keys
 
-def find_mentions(texts, entities):
+def find_mentions(texts, entities, area=(), skipped=None):
     """{entity id: (entity, filename, snippet, count)} for entities whose full name appears in the text. Exact word-for-word matching only; a name is never matched on
     first and last name alone when the record carries more, and the runner has already left out names that belong to two records."""
     index = {}
@@ -44,10 +46,17 @@ def find_mentions(texts, entities):
                 e = index.get(" ".join(words[i:i + n]))
                 if not e:
                     continue
+                a, b = toks[i][1], toks[i + n - 1][2]
+                if e["t"] == "Person":                                  # a name is not identity: an address or middle name printed with it can show someone else
+                    why = identity.conflict(t["text"], a, b, e["n"], e.get("z") or (), area, e.get("m") or ())
+                    if why:
+                        if skipped is not None and e["id"] not in found:
+                            skipped.setdefault(e["id"], (e, why))
+                        continue
+                skipped is not None and skipped.pop(e["id"], None)
                 if e["id"] in found:
                     found[e["id"]][3] += 1
                     continue
-                a, b = toks[i][1], toks[i + n - 1][2]
                 snip = " ".join(t["text"][max(0, a - 90):b + 130].split())
                 found[e["id"]] = [e, t["filename"], snip[:240], 1]
     return found
@@ -75,6 +84,7 @@ def main():
         for i, r in enumerate(pay.get("rows") or []):
             facts.append({"entity_type": "Person", "name": r["name"], "field": "pay_event", "value": r["amounts"],
                           "note": f"{r['detail']} [dropbox: {src.name}, page {r.get('page', 1)}]"[:1500], "date": pay.get("date") or None, "record_ref": f"{sha[:12]}:{r.get('page', 1)}:{i}"})
+    sos = {}
     if work and (work / "sos_filings.json").exists():                          # from the optional Secretary of State step
         sos = json.loads((work / "sos_filings.json").read_text())
         for r in sos.get("rows") or []:
@@ -98,8 +108,10 @@ def main():
                 if prof.get(key) not in (None, ""):
                     facts.append({"entity_type": "Person", "name": prof["name"], "field": field, "value": str(prof[key]),
                                   "note": f"per {where}; as captured {today}", "date": today, "record_ref": f"{sha[:12]}:{n}:profile"})
-    mention_note = ""
-    hits = find_mentions(texts, a.get("entities")) if a.get("entities") else {}
+    mention_note, skipped = "", {}
+    hits = find_mentions(texts, a.get("entities"), set(a.get("case_area") or ()), skipped) if a.get("entities") and not a.get("hold_names") else {}
+    if a.get("hold_names"):
+        mention_note = (f"not matched yet: {a['hold_names']}. Check the text, take out what is not the page's, then press \"Match names now\" on this item's page.")
     if hits and len(hits) <= MAX_MENTIONS:
         sha0 = sha256(src)
         for e, fn, snip, cnt in hits.values():
@@ -132,7 +144,8 @@ def main():
                f"{summary.get('pages', 0)} page(s): {summary.get('text_pages', 0)} read from the text layer, {summary.get('ocr_pages', 0)} by OCR, {summary.get('unread_pages', 0)} unread; {summary.get('characters', 0):,} characters.")
     pay_facts = [f for f in facts if f["field"] == "pay_event"]
     md0 = [f"{len(pay_facts)} pay record(s) read from the text were added to the people named (the document date, {pay_facts[0]['date'] or 'not found'}, is used for all of them)."] if pay_facts else []
-    heading = (str(a.get("source_title") or "").strip() or mail_title or src.name)[:120]
+    sos_title = str(sos.get("title") or "")                           # a Secretary of State filing is titled from what it says, not the name it was saved under
+    heading = (str(a.get("source_title") or "").strip() or mail_title or sos_title or src.name)[:120]
     md = [f"# {heading}", "" if heading == src.name else f"File: {src.name}", "", f"Dropped into the case dropbox and registered {today}. Provided by: {a.get('provided_by') or 'not stated'}.",
           f"SHA-256 of the original: {sha256(src)}.", ""]
     if how:
@@ -147,11 +160,13 @@ def main():
         md += [f"- Profile warning: {w}" for w in prof.get("warnings") or []]
     if mention_note:
         md += ["**Names in the case:** " + mention_note, ""]
+    if skipped:
+        md += ["**Same name, probably someone else (not noted as mentions):** " + "; ".join(f"{e['n']}: {why}" for e, why in skipped.values()) + ".", ""]
     for w in summary.get("warnings") or []:
         md.append(f"- Warning: {w}")
     if (summary.get("ocr_pages") or not summary) and not is_mail:
         md += ["", "OCR text can contain errors. Check the original before quoting it."]
-    print(json.dumps({"evidence": {"title": (str(a.get("source_title") or "").strip() or mail_title or src.stem)[:120], "type": "recording" if Path(src).suffix.lower() in MEDIA else "email" if is_mail else "document", "tier": "T3", "source_location": a.get("source_url") or f"dropbox: {src.name}", "collected": today,
+    print(json.dumps({"evidence": {"title": (str(a.get("source_title") or "").strip() or mail_title or sos_title or src.stem)[:120], "type": "recording" if Path(src).suffix.lower() in MEDIA else "email" if is_mail else "document", "tier": "T3", "source_location": a.get("source_url") or f"dropbox: {src.name}", "collected": today,
                                    "content_md": "\n".join(md) + "\n", "originals": [{"filename": src.name, "copy_from": str(src)}], "text": texts}, "facts": facts}))
 
 if __name__ == "__main__":

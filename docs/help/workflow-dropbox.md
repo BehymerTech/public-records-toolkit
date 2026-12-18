@@ -18,7 +18,8 @@
 ## Check your work
 - OCR can make mistakes. The evidence page says how many pages were read from a text layer and how many by OCR; check the original before quoting a scanned page.
 - New evidence from the dropbox starts at tier T3 (unverified). Raise the tier once you know where the file came from.
-- This does not extract facts about people. A later step can do that (see *Writing a help page or workflow* and the connector contract); today the text is searchable evidence.
+- **Names in the case.** Where the text prints the exact full name of one person or business the case holds, the item is noted on that record as a *mention*. A name is not identity: if an address printed with a person's name is somewhere the record has never been (a different ZIP code, or outside the case's area), or the document gives a different middle name, the mention is left out and the evidence summary lists it under *Same name, probably someone else*, with the reason. Check those by hand when they matter.
+- A capture made with a saved login whose text may still hold the account's own chats or notifications is not matched: its summary says *not matched yet*. Read the text, then press **Match names now** on the evidence page.
 
 ## See and change the workflow
 The picture under **Workflow pictures** is generated from `config/pipelines/pdf-dropbox.yaml` and the connectors it names, so editing that file (for example adding a step) changes the picture. The same page shows every saved connector config as a chain from source to evidence to records, with its schedule and last run.

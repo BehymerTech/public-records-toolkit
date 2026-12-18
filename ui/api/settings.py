@@ -28,6 +28,16 @@ def repo_url():
 def restart_enabled():
     return os.environ.get("PRT_ALLOW_RESTART", "1") != "0"
 
+def safe_to_restart(force=False):
+    """(None, None) when the server may restart now, else (HTTP status, reason). Used by the Settings button and by a SIGHUP (tools/server_restart.py)."""
+    from runner import run as runner
+    if runner.RUN_LOCK.locked() and not force:
+        return 409, "a connector run is in progress; restarting now would cut it off. Wait for it to finish."
+    check = subprocess.run([sys.executable, "-c", "import ui.server, runner.run"], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    if check.returncode != 0:
+        return 500, "the code on disk does not load, so the server was NOT restarted. " + (check.stderr.strip().splitlines() or [""])[-1][:300]
+    return None, None
+
 def register(routes, ctx):
     def info(ctx, m, body, q=None):
         return 200, {
@@ -43,12 +53,9 @@ def register(routes, ctx):
     def restart(ctx, m, body, q=None):
         if not restart_enabled():
             return 403, {"error": "restart is turned off on this server (PRT_ALLOW_RESTART=0)"}
-        from runner import run as runner
-        if runner.RUN_LOCK.locked() and not (body or {}).get("force"):
-            return 409, {"error": "a connector run is in progress; restarting now would cut it off. Wait for it to finish."}
-        check = subprocess.run([sys.executable, "-c", "import ui.server, runner.run"], cwd=ROOT, capture_output=True, text=True, timeout=30)
-        if check.returncode != 0:
-            return 500, {"error": "the code on disk does not load, so the server was NOT restarted. " + (check.stderr.strip().splitlines() or [""])[-1][:300]}
+        code, why = safe_to_restart((body or {}).get("force"))
+        if code:
+            return code, {"error": why}
         threading.Timer(1.0, ctx.restart).start()           # after this reply has been sent
         return 202, {"restarting": True}
 

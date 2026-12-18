@@ -173,6 +173,24 @@ def register(routes, ctx):
         finally:
             con.close()
 
+    def match_names(ctx, m, body, q=None):
+        """Match the case's names against this item's text now (for a capture whose matching was held until its text was checked)."""
+        u = who.user()
+        if u is not None and u["role"] == "viewer":
+            return 403, {"error": "viewers cannot change the case"}
+        from datastore import mentions
+        con = _db.rw(ctx)
+        try:
+            try:
+                r = mentions.match(con, m.group(1), who.name())
+            except LookupError as e:
+                return 404, {"error": str(e)}
+            con.commit()
+            return 200, r
+        finally:
+            con.close()
+
+    routes.add("POST", r"/api/evidence/(EV-\d{4})/match-names", match_names)
     routes.add("POST", r"/api/evidence/(EV-\d{4})/triage", to_triage)
     routes.add("POST", r"/api/evidence/(EV-\d{4})/remove", remove)
     routes.add("GET", r"/api/evidence", listing)

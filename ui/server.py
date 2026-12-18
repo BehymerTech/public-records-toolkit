@@ -11,7 +11,7 @@ By default it listens on every address of the machine (IPv6 "::" is dual-stack a
 The Host header must be an IP address, localhost, this machine's hostname, or a name given with --allow-host. That blocks
 DNS-rebinding pages while letting you browse to http://<any-of-this-host's-IPs>:8770/. There is no login.
 """
-import argparse, importlib, ipaddress, json, mimetypes, os, pkgutil, re, socket, sys, time
+import argparse, importlib, ipaddress, json, mimetypes, os, pkgutil, re, signal, socket, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -201,6 +201,22 @@ def make_server(case_dir, host="::", port=8770, connectors_dir=None, allowed_hos
     srv.ctx = ctx
     return srv
 
+def pidfile(case, port):
+    """Where a running server writes its process id: <case>/runs/ui-server-<port>.pid (tools/server_restart.py reads it)."""
+    return Path(case) / "runs" / f"ui-server-{port}.pid"
+
+def _on_hup(ctx, log):
+    """SIGHUP: restart in place, with the same checks as the Settings button (no run in progress, the code on disk loads). Refused restarts are logged."""
+    def handler(signum, frame):
+        def go():
+            from .api.settings import restart_enabled, safe_to_restart
+            code, why = (403, "restart is turned off (PRT_ALLOW_RESTART=0)") if not restart_enabled() else safe_to_restart()
+            if code:
+                log(f"restart refused: {why}"); return
+            log("restarting (SIGHUP)"); ctx.restart()
+        threading.Thread(target=go, daemon=True).start()
+    return handler
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     env = os.environ.get
@@ -214,6 +230,12 @@ def main():
     a = ap.parse_args()
     srv = make_server(a.case, a.host, a.port, allowed_hosts=a.allow_host)
     print(f"serving on {a.host or 'all addresses'} port {a.port} (case: {a.case}); try http://{socket.gethostname()}:{a.port}/", flush=True)
+    pf = pidfile(a.case, a.port)
+    try:
+        pf.parent.mkdir(parents=True, exist_ok=True); pf.write_text(f"{os.getpid()}\n")
+    except OSError:
+        pass
+    signal.signal(signal.SIGHUP, _on_hup(srv.ctx, lambda m: print(m, flush=True)))
     srv.ctx.scheduler = not a.no_scheduler
     if not a.no_scheduler:
         from . import scheduler

@@ -113,7 +113,27 @@ async function detail(root, api, id) {
     ...list("Entities", c.entities, (r) => h("li", {}, h("a", { href: "#entities/" + r.id }, r.name), ` (${r.type})`)),
     ...list("Actions", c.actions, (r) => h("li", {}, h("a", { href: "#triage/" + r.id }, r.ref), `: ${r.title} `, h("span", { class: "badge " + r.status }, r.status))),
     ...list("Board notes", c.board_notes, (r) => h("li", {}, `${r.meeting_date} ${r.kind}: ${r.title}`)),
-    commentsPanel(api, "evidence", id), removeBlock(api, id));
+    commentsPanel(api, "evidence", id), matchBlock(api, id, e), removeBlock(api, id));
+}
+
+// Names the case holds, matched against this item's text on request. The dropbox does it by itself, except for a signed-in capture that may still hold
+// the account's own chats: those wait until a person has checked the text (its summary says "not matched yet").
+function matchBlock(api, id, e) {
+  const held = /not matched yet/.test((e && e.content_md) || "");
+  const go = h("button", { class: held ? "primary" : "secondary", type: "button" }, "Match names now"), msg = h("p", { class: "small", role: "status" });
+  go.addEventListener("click", async () => {
+    go.disabled = true; msg.textContent = "Matching…";
+    try {
+      const r = await api.post(`/api/evidence/${id}/match-names`, {});
+      msg.textContent = r.too_many ? "Too many of the case's names appear (a roster or agenda): none were noted one by one."
+        : `${r.added} mention(s) noted${r.already ? `, ${r.already} already noted` : ""}.` + (r.skipped.length ? ` Same name, probably someone else: ${r.skipped.map(([n, w]) => `${n} (${w})`).join("; ")}.` : "");
+    } catch (e) { msg.textContent = e.message || String(e); }
+    go.disabled = false;
+  });
+  return h("div", {}, h("h2", { class: "gap" }, "Names in the case"),
+    h("p", { class: "small" }, held ? "Names were held for this capture because its text may still hold the signed-in account's own chats or notifications. Check the text first, then match."
+      : "Notes this item on the records whose full name it prints (exact, one record per name; a name printed with another person's address or middle name is left out). Already-noted names are not repeated."),
+    h("p", {}, go), msg);
 }
 
 // Useless captures (a login page, an empty page) can be taken out. The folder is moved to investigation/evidence/removed with the reason, not destroyed.

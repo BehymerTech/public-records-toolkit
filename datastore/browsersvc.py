@@ -263,9 +263,24 @@ def crawl_options(page_load, behavior_timeout, timeout):
     extra = ["--waitUntil", WAIT_UNTIL, "--postLoadDelay", str(POST_LOAD_DELAY), "--timeLimit", str(int(timeout))]
     return env, extra
 
-def crawl(case, profile, url, name=None, behavior_timeout=None, timeout=None, page_load=None):
+def crawl_status(line):
+    """The crawler's progress from one of its log lines: (pages done, pages found), or None when the line is not a crawl-statistics line."""
+    try:
+        d = json.loads(line)
+    except ValueError:
+        return None
+    det = d.get("details") if isinstance(d, dict) and d.get("context") == "crawlStatus" else None
+    if not isinstance(det, dict) or "crawled" not in det:
+        return None
+    try:
+        return int(det.get("crawled") or 0), int(det.get("total") or 0)
+    except (TypeError, ValueError):
+        return None
+
+def crawl(case, profile, url, name=None, behavior_timeout=None, timeout=None, page_load=None, on_progress=None):
     """Capture one page with a saved login. Returns the host path of the .wacz. Raises ValueError (with the reason) when it cannot.
-    Limits in seconds: `page_load` for the page to load, `behavior_timeout` for the scrolling, `timeout` for the whole capture."""
+    Limits in seconds: `page_load` for the page to load, `behavior_timeout` for the scrolling, `timeout` for the whole capture.
+    `on_progress(done, found)` is called whenever the crawler reports its page counts."""
     from . import capture
     n = safe_name(profile); url = capture.check_url(url, allow_private=False)
     st = docker_state(case)
@@ -284,7 +299,15 @@ def crawl(case, profile, url, name=None, behavior_timeout=None, timeout=None, pa
     args = ["docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp", *env,
             "-v", f"{home / 'profiles'}:/data/profiles", "-v", f"{home / 'crawls'}:/data", s["image"], "crawl", n, url, out, *extra, "--config", "/data/prt-block-rules.yaml"]
     log(case, f"crawl {n}: {url}")
-    code, text = run_cmd(args, total + 300, stream=lambda l: log(case, "crawl: " + _short(l)))
+    def stream(line):
+        log(case, "crawl: " + _short(line))
+        got = crawl_status(line) if on_progress else None
+        if got:
+            try:
+                on_progress(*got)
+            except Exception:
+                pass                                                   # progress is a display; it never stops a capture
+    code, text = run_cmd(args, total + 300, stream=stream)
     wacz = home / "crawls" / "collections" / out / f"{out}.wacz"
     if code != 0 or not wacz.exists():
         log(case, f"crawl {n}: FAILED (exit {code})")

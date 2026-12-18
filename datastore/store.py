@@ -7,6 +7,15 @@ from .names import normalize_name
 HERE = Path(__file__).resolve().parent
 
 def connect(db_path):
+    """Open (and bring up to date) a case database. A new database is made only inside a case folder that exists: a path whose case folder is missing,
+    or that has a part starting with "-" (an option typed where the case belonged, e.g. `--help`), is refused instead of creating a folder by that name."""
+    if str(db_path) != ":memory:":
+        p = Path(db_path)
+        bad = [x for x in p.parts if x.startswith("-")]
+        if bad:
+            raise ValueError(f"{bad[0]!r} looks like an option, not a case folder: give the case folder's path")
+        if not p.exists() and not p.parent.exists() and not p.parent.parent.is_dir():
+            raise FileNotFoundError(f"no case folder at {p.parent.parent}: check the path (a new case starts from an existing folder)")
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(db_path, timeout=30)                          # wait for another writer (the UI, a connector run) instead of failing after 5 s
     con.execute("PRAGMA foreign_keys=ON")

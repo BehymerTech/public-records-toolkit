@@ -72,6 +72,12 @@ class Queue(unittest.TestCase):
         self.assertEqual(aiqueue.review(self.con, "id-1", True), "accepted"); self.assertEqual(self.row("1")[2], "accepted")
         self.assertEqual(aiqueue.classify_all(self.con)["queued"], 0)                   # an accepted task is not queued again
 
+    def test_claim_can_take_named_tasks(self):
+        aiqueue.classify_all(self.con)
+        t = aiqueue.claim(self.con, refs=["2"])
+        self.assertEqual([x["ref"] for x in t], ["2"]); self.assertEqual(self.row("2")[1], "working")
+        with self.assertRaises(LookupError): aiqueue.claim(self.con, refs=["no-such-task"])
+
     def test_rejecting_sends_it_to_a_person_for_good_and_manual_choices_stick(self):
         aiqueue.classify_all(self.con); aiqueue.claim(self.con); aiqueue.submit(self.con, "id-1", "x")
         aiqueue.review(self.con, "id-1", False)

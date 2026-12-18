@@ -166,6 +166,12 @@ class AccountChrome(unittest.TestCase):
         self.assertEqual(env, ["-e", "BT_BEHAVIOR_TIMEOUT=900", "-e", "BT_TIMEOUT=45"])
         self.assertEqual(extra[extra.index("--timeLimit") + 1], "1500")
 
+    def test_the_crawlers_page_counts_are_read_from_its_log(self):
+        line = json.dumps({"logLevel": "info", "context": "crawlStatus", "message": "Crawl statistics", "details": {"crawled": 2, "total": 5, "pending": 1}})
+        self.assertEqual(browsersvc.crawl_status(line), (2, 5))
+        self.assertIsNone(browsersvc.crawl_status(json.dumps({"context": "general", "message": "x"})))
+        self.assertIsNone(browsersvc.crawl_status("not json"))
+
     def test_a_crawl_blocks_chat_scrubs_the_wacz_and_keeps_its_hashes_right(self):
         import hashlib
         case = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, case)
