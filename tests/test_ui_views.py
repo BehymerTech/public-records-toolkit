@@ -1032,6 +1032,59 @@ class ShareApi(Base):
         finally:
             packet.chrome = orig_chrome
 
+    def test_connections_can_be_chosen_and_bring_only_the_evidence_that_establishes_them(self):
+        import io, zipfile
+        rows = self.get("/api/entities?limit=50")[1]["rows"]
+        a, b, c = rows[0]["id"], rows[1]["id"], rows[2]["id"]
+        con = sqlite3.connect(self.db)
+        con.execute("INSERT INTO links(id,a_entity_id,b_entity_id,kind,status,basis,source_evidence) VALUES ('ln-share-1',?,?,'Sibling (Quennell)','confirmed','see also EV-0003','EV-0001')", (a, b))
+        con.execute("INSERT INTO links(id,a_entity_id,b_entity_id,kind,status,basis,source_evidence) VALUES ('ln-share-2',?,?,'Friend of Dunmorrow','rumored','','')", (a, c))
+        con.commit(); con.close()
+        try:
+            d = self.get("/api/share/facts/" + a)[1]
+            listed = {l["id"]: l for l in d["links"]}
+            self.assertEqual(listed["ln-share-1"]["source_evidence"], "EV-0001"); self.assertEqual(listed["ln-share-1"]["other"], rows[1]["name"])
+            s, raw, _ = self.post_raw("/api/share/preview", {"entity_ids": [a], "link_ids": ["ln-share-1", "ln-share-2"]})
+            p = json.loads(raw)
+            self.assertEqual((s, p["links"]), (200, 2))
+            self.assertEqual([e["ev_id"] for e in p["evidence"]], ["EV-0001"])           # the link's own source, not EV-0003 named in its notes
+            self.assertIn("Sibling (Quennell) (confirmed). Evidence: EV-0001", p["markdown"])
+            self.assertIn("[RUMOR: rumored (unconfirmed)]", p["markdown"]); self.assertIn("No evidence item is recorded for it.", p["markdown"])
+            self.assertNotIn("see also", p["markdown"])                                     # notes stay in the case
+            s, raw, _ = self.post_raw("/api/share/preview", {"entity_ids": [a]})             # not chosen: no connections, no evidence
+            p = json.loads(raw)
+            self.assertEqual((p["links"], p["evidence"]), (0, []))
+            self.assertEqual(self.post_raw("/api/share/preview", {"link_ids": ["nope"]})[0], 400)
+        finally:
+            con = sqlite3.connect(self.db); con.execute("DELETE FROM links WHERE id LIKE 'ln-share-%'"); con.commit(); con.close()
+
+    def test_a_large_web_capture_goes_as_its_text_unless_asked_for_whole(self):
+        import io, zipfile
+        from ui.api import share
+        folder = self.case / "evidence" / "items" / "EV-0002-cap" / "originals"; folder.mkdir(parents=True, exist_ok=True)
+        (folder / "page-capture.wacz").write_bytes(b"PK" + b"0" * 2000)
+        con = sqlite3.connect(self.db)
+        con.execute("INSERT OR IGNORE INTO evidence(ev_id,title,type) VALUES ('EV-0002','capture','document')")
+        con.execute("INSERT INTO evidence_files(id,ev_id,path,role,ext,size_bytes,sha256,text_md) VALUES ('wz-1','EV-0002','evidence/items/EV-0002-cap/originals/page-capture.wacz','original','wacz',2002,'abc',NULL)")
+        con.execute("INSERT INTO evidence_files(id,ev_id,path,role,ext,size_bytes,sha256,text_md) VALUES ('wz-2','EV-0002','evidence/items/EV-0002-cap/page-capture.txt','text','txt',30,'def','Friends: Ines Varga, Cato Wren')")
+        con.execute("INSERT INTO evidence_files(id,ev_id,path,role,ext,size_bytes,sha256,text_md) VALUES ('wz-3','EV-0002','evidence/items/EV-0002-cap/content.md','content','md',30,'ghi','internal working note')")
+        con.commit(); con.close()
+        old = share.BIG_CAPTURE; share.BIG_CAPTURE = 1000
+        try:
+            body = {"ev_ids": ["EV-0002"], "include_originals": True}
+            s, raw, _ = self.post_raw("/api/share/bundle", body)
+            z = zipfile.ZipFile(io.BytesIO(raw))
+            self.assertIn("originals/page-capture.txt", z.namelist()); self.assertNotIn("originals/page-capture.wacz", z.namelist())
+            text = z.read("originals/page-capture.txt").decode()
+            self.assertIn("Ines Varga", text); self.assertNotIn("internal working note", text)
+            self.assertIn("text read from the web capture `page-capture.wacz`", z.read("SUMMARY.md").decode())
+            self.assertEqual(json.loads(self.post_raw("/api/share/preview", body)[1])["evidence"][0]["as_text"], 1)
+            s, raw, _ = self.post_raw("/api/share/bundle", {**body, "full_captures": True})
+            self.assertIn("originals/page-capture.wacz", zipfile.ZipFile(io.BytesIO(raw)).namelist())
+        finally:
+            share.BIG_CAPTURE = old
+            con = sqlite3.connect(self.db); con.execute("DELETE FROM evidence_files WHERE id LIKE 'wz-%'"); con.commit(); con.close()
+
     def test_a_stored_path_outside_the_case_never_enters_a_bundle(self):
         import io, zipfile
         pid, d = self.person_with_facts()

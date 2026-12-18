@@ -20,6 +20,12 @@ class Kokoro:
         return (0.2 * np.sin(np.arange(n) / 10.0)).astype("float32"), 24000
 '''
 
+FAKE_ORT = '''
+class SessionOptions: pass
+class GraphOptimizationLevel: ORT_ENABLE_ALL = 99
+def InferenceSession(*a, **k): raise RuntimeError("fake onnxruntime: the worker falls back to Kokoro(model, voices)")
+'''
+
 class Text(unittest.TestCase):
     def test_text_is_written_the_way_it_is_said(self):
         t = tts.prepare_text("## What was checked\n- **EV-0514** shows [the page](https://x.test/a) on 2026-12-18.\n- Cost: $812,494.19 (24.0%), see DOC-EV-0468 & Dr. Twinley, Nov. 14, 2023.")
@@ -61,6 +67,7 @@ class Engine(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, self.tmp, True)
         (self.tmp / "lib").mkdir(); (self.tmp / "lib" / "kokoro_onnx.py").write_text(FAKE)
+        (self.tmp / "lib" / "onnxruntime.py").write_text(FAKE_ORT)               # the tests need numpy only, not the real engine
         models = self.tmp / "models"; models.mkdir()
         (models / tts.MODEL_FILES["standard"]).write_bytes(b"x" * 1_000_001); (models / tts.VOICES_FILE).write_bytes(b"v")
         self.old = (tts.MODELS, os.environ.get("PYTHONPATH"), os.environ.get("PRT_TTS_PYTHON"))

@@ -8,7 +8,7 @@ export async function render(root, api, arg = "") {
     const m = await import("/pages/packet.js"); return m.render(root, api);
   }
   const picked = new Map();                 // entity id -> {entity, facts, chosen:Set}
-  const opts = { include_originals: true, include_birth: false };
+  const opts = { include_originals: true, include_birth: false, full_captures: false };
   const people = h("div"), out = h("div"), msg = h("p", { class: "msg", role: "status" });
   const find = h("input", { id: "s-q", type: "search", size: 30, placeholder: "find an entity (person, business or address)", autocomplete: "off", "aria-label": "Find an entity to add" });
   const hits = h("ul", { class: "runs" });
@@ -30,7 +30,7 @@ export async function render(root, api, arg = "") {
   async function add(id) {
     if (picked.has(id)) return;
     const d = await api.get("/api/share/facts/" + id);
-    picked.set(id, { entity: d.entity, facts: d.facts, capped: d.capped, chosen: new Set() });
+    picked.set(id, { entity: d.entity, facts: d.facts, capped: d.capped, chosen: new Set(), links: d.links || [], linksCapped: d.links_capped, chosenLinks: new Set() });
     drawPeople();
   }
 
@@ -45,7 +45,20 @@ export async function render(root, api, arg = "") {
         return [c, f];
       });
       all.addEventListener("change", () => boxes.forEach(([c, f]) => { c.checked = all.checked; all.checked ? p.chosen.add(f.id) : p.chosen.delete(f.id); }));
-      return h("div", { class: "fieldblock" }, h("h2", {}, p.entity.name, " ", h("span", { class: "badge pending" }, p.entity.type), " ", rm),
+      // connections: each one ticked brings the evidence that establishes it (its own sources), nothing else
+      const allL = h("input", { type: "checkbox", "aria-label": "Choose every connection of " + p.entity.name });
+      const lboxes = p.links.map((l) => {
+        const c = h("input", { type: "checkbox", checked: p.chosenLinks.has(l.id), "aria-label": `${l.other}: ${l.kind}` });
+        c.addEventListener("change", () => { c.checked ? p.chosenLinks.add(l.id) : p.chosenLinks.delete(l.id); });
+        return [c, l];
+      });
+      allL.addEventListener("change", () => lboxes.forEach(([c, l]) => { c.checked = allL.checked; allL.checked ? p.chosenLinks.add(l.id) : p.chosenLinks.delete(l.id); }));
+      const linkTable = p.links.length ? h("details", {}, h("summary", {}, `Connections (${p.links.length}): tick the ones to share; each brings the evidence that establishes it`),
+        p.linksCapped ? h("p", { class: "small" }, "Only the first connections are listed here.") : "",
+        h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, allL), h("th", {}, "With"), h("th", {}, "Connection"), h("th", {}, "Status"), h("th", {}, "Evidence"))),
+          h("tbody", {}, lboxes.map(([c, l]) => h("tr", {}, h("td", {}, c), h("td", {}, `${l.other} (${l.other_type})`), h("td", { class: "cell-title" }, l.kind),
+            h("td", {}, l.status === "rumored" ? h("span", { class: "warnflag" }, "rumored") : (l.status || "unverified")), h("td", {}, l.source_evidence || "none recorded"))))))) : "";
+      return h("div", { class: "fieldblock" }, h("h2", {}, p.entity.name, " ", h("span", { class: "badge pending" }, p.entity.type), " ", rm), linkTable,
         p.capped ? h("p", { class: "small" }, "Only the first facts are listed here.") : "",
         h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, all), h("th", {}, "Field"), h("th", {}, "Value"), h("th", {}, "Date"), h("th", {}, "Source"))),
           h("tbody", {}, boxes.map(([c, f]) => h("tr", {}, h("td", {}, c), h("td", {}, f.field), h("td", { class: "cell-title" }, f.value), h("td", {}, f.date || ""), h("td", {}, f.source_evidence)))))));
@@ -70,8 +83,9 @@ export async function render(root, api, arg = "") {
   };
   const maxMb = h("input", { id: "s-mb", type: "number", min: 1, max: 500, value: 100, "aria-label": "Size limit in megabytes" });
   const signoffs = {};                                         // case rules that need a person's sign-off: rule id -> what they recorded
-  const body = () => ({ signoffs, max_mb: Number(maxMb.value) || 100, entity_ids: [...picked.keys()], fact_ids: [...picked.values()].flatMap((p) => [...p.chosen]), ...opts, ...evList(), title: titleBox.value, narrative: narrBox.value });
-  const orig = h("input", { type: "checkbox", id: "s-orig", checked: true }), birth = h("input", { type: "checkbox", id: "s-birth" });
+  const body = () => ({ signoffs, max_mb: Number(maxMb.value) || 100, entity_ids: [...picked.keys()], fact_ids: [...picked.values()].flatMap((p) => [...p.chosen]), link_ids: [...new Set([...picked.values()].flatMap((p) => [...p.chosenLinks]))], ...opts, ...evList(), title: titleBox.value, narrative: narrBox.value });
+  const orig = h("input", { type: "checkbox", id: "s-orig", checked: true }), birth = h("input", { type: "checkbox", id: "s-birth" }), full = h("input", { type: "checkbox", id: "s-full" });
+  full.addEventListener("change", () => (opts.full_captures = full.checked));
   orig.addEventListener("change", () => (opts.include_originals = orig.checked));
   birth.addEventListener("change", () => (opts.include_birth = birth.checked));
 
@@ -109,7 +123,7 @@ export async function render(root, api, arg = "") {
       if (r.held_files.length) ruleBox.push(h("p", { class: "small" }, `Originals held back because their text holds a withheld term: ${r.held_files.join(", ")}.`));
       if (d.refusal) { zip.disabled = true; dev.disabled = true; }
       out.replaceChildren(...ruleBox,
-        h("p", { class: "small" }, `${d.people} people, ${d.facts} facts, ${d.evidence.length} evidence items${opts.include_originals ? `, ${(d.bytes / 1048576).toFixed(1)} MB of originals` : ""}.${d.skipped_birth ? ` ${d.skipped_birth} birth-date facts left out.` : ""}${d.withheld_facts ? ` ${d.withheld_facts} facts of a withheld kind left out.` : ""}`),
+        h("p", { class: "small" }, `${d.people} people, ${d.facts} facts, ${d.links} connections, ${d.evidence.length} evidence items${d.evidence.some((e) => e.as_text) ? ` (${d.evidence.filter((e) => e.as_text).length} large web captures as text)` : ""}${opts.include_originals ? `, ${(d.bytes / 1048576).toFixed(1)} MB of originals` : ""}.${d.skipped_birth ? ` ${d.skipped_birth} birth-date facts left out.` : ""}${d.withheld_facts ? ` ${d.withheld_facts} facts of a withheld kind left out.` : ""}`),
         h("pre", {}, d.markdown),
         h("p", { class: "notice" }, "Check this before sending: it is case material. Make sure the person you send it to should have it, and that the sources allow redistribution. The toolkit sends nothing itself."),
         h("div", {}, zip, " ", copy, " ", mail, " ", dev));
@@ -141,9 +155,9 @@ export async function render(root, api, arg = "") {
     catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
   });
 
-  root.append(h("h2", {}, "Share"), tabs("#share", [["", "Records"], ["packet", "Packet from findings"]], "", "Share sections"), h("p", { class: "small" }, "Choose entities and the facts to include. The cited originals can come along. You get a summary, a hash manifest and the original files; you send them yourself."),
+  root.append(h("h2", {}, "Share"), tabs("#share", [["", "Records"], ["packet", "Packet from findings"]], "", "Share sections"), h("p", { class: "small" }, "Choose entities, then the facts and connections to include. The cited originals can come along. You get a summary, a hash manifest and the original files; you send them yourself."),
     h("div", {}, h("label", { for: "s-q" }, "Add"), find), hits, people,
-    h("div", { class: "filters" }, h("label", { class: "check", for: "s-orig" }, orig, "include the original documents the facts cite"), h("label", { class: "check", for: "s-birth" }, birth, "include birth dates (left out by default)"), h("label", { for: "s-mb" }, "size limit (MB, up to 500)"), " ", maxMb),
+    h("div", { class: "filters" }, h("label", { class: "check", for: "s-orig" }, orig, "include the original documents the facts cite"), h("label", { class: "check", for: "s-birth" }, birth, "include birth dates (left out by default)"), h("label", { class: "check", for: "s-full" }, full, "send large web captures whole (over 100 MB they go as their text by default)"), h("label", { for: "s-mb" }, "size limit (MB, up to 500)"), " ", maxMb),
     h("div", { class: "fieldblock" }, h("h3", {}, "Write-up and evidence"), h("p", { class: "small" }, "Optional: give the share a title and a write-up, and list evidence items by id (one per line, with a note on why each is there). Saved shares keep the zip exactly as built."),
       h("div", {}, h("label", { for: "s-title" }, "Title"), " ", titleBox), h("div", {}, h("label", { for: "s-narr" }, "Write-up")), narrBox, h("div", {}, h("label", { for: "s-ev" }, "Evidence")), evBox),
     go, " ", save, msg, out, h("h2", {}, "Saved shares"), saved);

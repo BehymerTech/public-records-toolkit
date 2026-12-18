@@ -8,6 +8,8 @@ from datastore import caserules
 from . import _db
 
 MAX_FACTS, MAX_EVIDENCE, MAX_BYTES, HARD_MB = 300, 40, 100 * 1024 * 1024, 500
+MAX_LINKS = 200
+BIG_CAPTURE = 100 * 1024 * 1024     # a web capture (.wacz) larger than this goes as its extracted text unless the full capture is asked for
 BIRTH = ("birth_date", "birth_year")
 EV_RE = re.compile(r"EV-\d{4}")
 
@@ -25,8 +27,11 @@ def collect(ctx, body):
         fact_ids = _ids(b.get("fact_ids"), MAX_FACTS + 1)
         if len(fact_ids) > MAX_FACTS:
             raise ValueError(f"choose at most {MAX_FACTS} facts per bundle")
-        if not entity_ids and not fact_ids and not _ids(b.get("ev_ids"), 1):
-            raise ValueError("choose at least one person, fact or evidence item")
+        link_ids = _ids(b.get("link_ids"), MAX_LINKS + 1)
+        if len(link_ids) > MAX_LINKS:
+            raise ValueError(f"choose at most {MAX_LINKS} connections per bundle")
+        if not entity_ids and not fact_ids and not link_ids and not _ids(b.get("ev_ids"), 1):
+            raise ValueError("choose at least one person, fact, connection or evidence item")
         ents = {}
         for i in entity_ids:
             r = con.execute("SELECT id, name, type, description FROM entities WHERE id=?", (i,)).fetchone()
@@ -45,8 +50,17 @@ def collect(ctx, body):
             e = ents.setdefault(f["entity_id"], {"id": f["entity_id"], "name": f["name"], "type": f["type"], "description": f["description"], "facts": [],
                                                  "aliases": [a[0] for a in con.execute("SELECT alias FROM entity_aliases WHERE entity_id=? ORDER BY alias", (f["entity_id"],))]})
             e["facts"].append(dict(f))
+        # a chosen connection brings the documents that establish it (its own sources), not every item its notes mention
+        links = []
+        for lid in link_ids:
+            r = con.execute("SELECT l.id, l.kind, l.status, l.source_evidence, l.a_entity_id, l.b_entity_id, a.name AS a_name, bb.name AS b_name "
+                            "FROM links l JOIN entities a ON a.id=l.a_entity_id JOIN entities bb ON bb.id=l.b_entity_id WHERE l.id=?", (lid,)).fetchone()
+            if r is None:
+                raise ValueError("no such connection: " + lid)
+            links.append(dict(r))
         ev_ids = list(dict.fromkeys([x for x in _ids(b.get("ev_ids"), MAX_EVIDENCE + 1) if EV_RE.fullmatch(x)] +
-                                    [x for e in ents.values() for f in e["facts"] for x in EV_RE.findall(f["source_evidence"] or "")]))
+                                    [x for e in ents.values() for f in e["facts"] for x in EV_RE.findall(f["source_evidence"] or "")] +
+                                    [x for l in links for x in EV_RE.findall(l["source_evidence"] or "")]))
         if len(ev_ids) > MAX_EVIDENCE:
             raise ValueError(f"these facts cite {len(ev_ids)} evidence items; choose fewer (at most {MAX_EVIDENCE})")
         evidence, total = [], 0
@@ -55,8 +69,16 @@ def collect(ctx, body):
             if r is None:
                 continue
             files = [dict(x) for x in con.execute("SELECT id, path, role, size_bytes, sha256 FROM evidence_files WHERE ev_id=? AND role='original' ORDER BY path", (ev,))] if b.get("include_originals") else []
+            as_text = []
+            if not b.get("full_captures"):                     # a very large web capture goes as the text read from it
+                for x in [x for x in files if x["path"].lower().endswith(".wacz") and (x["size_bytes"] or 0) > BIG_CAPTURE]:
+                    txt = "\n".join(t[0] or "" for t in con.execute("SELECT text_md FROM evidence_files WHERE ev_id=? AND role='text' AND text_md IS NOT NULL ORDER BY path", (ev,)))
+                    data = txt.encode()
+                    files[files.index(x)] = {"id": x["id"], "path": x["path"].rsplit(".", 1)[0] + ".txt", "role": "text", "size_bytes": len(data),
+                                             "sha256": hashlib.sha256(data).hexdigest(), "text": txt}
+                    as_text.append({"name": x["path"].replace("\\", "/").split("/")[-1], "size_bytes": x["size_bytes"], "sha256": x["sha256"]})
             total += sum(x["size_bytes"] for x in files)
-            evidence.append({**dict(r), "files": files, "why": str((b.get("ev_notes") or {}).get(ev, ""))[:400]})
+            evidence.append({**dict(r), "files": files, "as_text": as_text, "why": str((b.get("ev_notes") or {}).get(ev, ""))[:400]})
         names = unique_names([f["path"] for ev in evidence for f in ev["files"]])
         for f, n in zip([f for ev in evidence for f in ev["files"]], names):
             f["bundle_name"] = n
@@ -66,13 +88,16 @@ def collect(ctx, body):
         for ev in evidence:
             if ev["files"]:
                 texts[ev["ev_id"]] = "\n".join(t[0] or "" for t in con.execute("SELECT text_md FROM evidence_files WHERE ev_id=? AND text_md IS NOT NULL", (ev["ev_id"],)))
-        rules = caserules.check(con, entities=list(ents), evidence=[e["ev_id"] for e in evidence], file_texts=texts, signoffs=b.get("signoffs") or {},
+        rules = caserules.check(con, entities=list(ents) + [x for l in links for x in (l["a_entity_id"], l["b_entity_id"])], evidence=[e["ev_id"] for e in evidence],
+                                links=[l["id"] for l in links], file_texts=texts, signoffs=b.get("signoffs") or {},
                                 fields={f["field"] for e in ents.values() for f in e["facts"]})
         withheld_facts = 0
         for e in ents.values():
             keep = [f for f in e["facts"] if f["field"] not in rules["fields"]]
             withheld_facts += len(e["facts"]) - len(keep); e["facts"] = keep
             e["rumor"] = rules["rumor"].get(("entity", e["id"]), "")
+        for l in links:
+            l["rumor"] = rules["rumor"].get(("link", l["id"]), "") or ("rumored (unconfirmed)" if l["status"] == "rumored" else "")
         for ev in evidence:
             ev["rumor"] = rules["rumor"].get(("evidence", ev["ev_id"]), "")
             if ev["ev_id"] in rules["held_files"]:
@@ -83,7 +108,7 @@ def collect(ctx, body):
             limit = MAX_BYTES
         if total > limit:
             raise ValueError(f"the originals add up to {total // 1048576} MB; the limit is {limit // 1048576} MB. Leave some out, raise the size limit (up to {HARD_MB} MB), or share the folder another way")
-        return {"entities": list(ents.values()), "evidence": evidence, "bytes": total, "skipped_birth": skipped_birth, "rules": rules, "withheld_facts": withheld_facts,
+        return {"entities": list(ents.values()), "links": links, "evidence": evidence, "bytes": total, "skipped_birth": skipped_birth, "rules": rules, "withheld_facts": withheld_facts,
                 "title": str(b.get("title") or "").strip()[:200], "narrative": str(b.get("narrative") or "").strip()[:20000]}
     finally:
         con.close()
@@ -123,13 +148,21 @@ def summary(sel):
                 cell = lambda s: str(s or "").replace("|", "\\|").replace("\n", " ")
                 out.append(f"| {cell(f['field'])} | {cell(f['value'])} | {cell(f['date'])} | {cell(f['source_evidence'])} | {cell(f['note'])} |")
             out.append("")
+    if sel.get("links"):
+        out += ["## Connections", "", "Each connection lists the evidence that establishes it. Status: confirmed, self-reported, unverified (not yet checked) or rumored.", ""]
+        for l in sel["links"]:
+            out += [f"- {l['a_name']} — {l['b_name']}: {l['kind']} ({l['status'] or 'unverified'})" + (f" [RUMOR: {l['rumor']}]" if l.get("rumor") else "")
+                    + (f". Evidence: {l['source_evidence']}" if l["source_evidence"] else ". No evidence item is recorded for it.")]
+        out.append("")
     if sel["evidence"]:
         out += ["## Evidence", ""]
         for ev in sel["evidence"]:
             out += [f"- **{ev['ev_id']}** {ev['title']} ({ev['type']}, tier {ev['tier'] or 'n/a'}). Source: {ev['source_location'] or 'not recorded'}. Collected {ev['collected'] or 'n/a'}."
                     + (f" [RUMOR: {ev['rumor']}]" if ev.get("rumor") else "") + (" The original is held back: it names something this case does not share." if ev.get("held") else "")]
             out += [f"  - why it is here: {ev['why']}"] if ev.get("why") else []
-            out += [f"  - original: `{x['bundle_name']}` (sha256 {x['sha256'][:16] or 'n/a'}…)" for x in ev["files"]]
+            out += [f"  - original: `{x['bundle_name']}` (sha256 {x['sha256'][:16] or 'n/a'}…)" for x in ev["files"] if "text" not in x]
+            out += [f"  - text read from the web capture `{c['name']}` ({c['size_bytes'] // 1048576} MB, sha256 {(c['sha256'] or 'n/a')[:16]}…): `{x['bundle_name']}`. "
+                    "The full capture stays with the case and can be sent separately." for c, x in zip(ev.get("as_text") or [], [x for x in ev["files"] if "text" in x])]
         out.append("")
     r = sel.get("rules") or {}
     if r.get("signed"):
@@ -151,6 +184,11 @@ def build_zip(ctx, sel):
         z.writestr("SUMMARY.md", summary(sel))
         for ev in sel["evidence"]:
             for f in ev["files"]:
+                if "text" in f:                                        # a large web capture, sent as its text
+                    name = f"originals/{f['bundle_name']}"
+                    z.writestr(name, f["text"])
+                    w.writerow([name, ev["ev_id"], f["sha256"], f["size_bytes"]])
+                    continue
                 p = (ctx.case_dir / f["path"]).resolve()
                 if root not in p.parents or not p.is_file():          # a stored path must stay inside the case folder
                     continue
@@ -167,7 +205,7 @@ def register(routes, ctx):
         except ValueError as e:
             return 400, {"error": str(e)}
         return 200, {"markdown": summary(sel), "people": len(sel["entities"]), "facts": sum(len(e["facts"]) for e in sel["entities"]),
-                     "evidence": [{"ev_id": e["ev_id"], "title": e["title"], "files": len(e["files"])} for e in sel["evidence"]],
+                     "evidence": [{"ev_id": e["ev_id"], "title": e["title"], "files": len(e["files"]), "as_text": len(e["as_text"])} for e in sel["evidence"]], "links": len(sel["links"]),
                      "bytes": sel["bytes"], "skipped_birth": sel["skipped_birth"], "withheld_facts": sel["withheld_facts"],
                      "rules": {k: sel["rules"][k] for k in ("blocked", "needs_signoff", "signed", "may_release", "held_files")}, "refusal": caserules.refusal(sel["rules"])}
 
@@ -244,7 +282,11 @@ def register(routes, ctx):
             if e is None:
                 return 404, {"error": "no such person"}
             rows = [dict(r) for r in con.execute("SELECT id, field, value, note, date, source_evidence FROM facts WHERE entity_id=? ORDER BY field, date DESC, value LIMIT ?", (e["id"], MAX_FACTS + 1))]
-            return 200, {"entity": dict(e), "facts": rows[:MAX_FACTS], "capped": len(rows) > MAX_FACTS}
+            links = [dict(r) for r in con.execute(
+                "SELECT l.id, l.kind, l.status, l.source_evidence, CASE WHEN l.a_entity_id=?1 THEN bb.name ELSE a.name END AS other, "
+                "CASE WHEN l.a_entity_id=?1 THEN bb.type ELSE a.type END AS other_type FROM links l JOIN entities a ON a.id=l.a_entity_id "
+                "JOIN entities bb ON bb.id=l.b_entity_id WHERE ?1 IN (l.a_entity_id, l.b_entity_id) ORDER BY other, l.kind LIMIT ?2", (e["id"], MAX_LINKS + 1))]
+            return 200, {"entity": dict(e), "facts": rows[:MAX_FACTS], "capped": len(rows) > MAX_FACTS, "links": links[:MAX_LINKS], "links_capped": len(links) > MAX_LINKS}
         finally:
             con.close()
 

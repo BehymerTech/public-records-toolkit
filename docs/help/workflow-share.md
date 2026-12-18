@@ -5,9 +5,10 @@
 ## Steps
 1. Open a person and choose **Share**, or open **Share** and search for people to add.
 2. Tick the facts to include (the box in the header ticks them all). Each fact carries its evidence id.
-3. Decide whether the original documents the facts cite should come along. Birth dates are left out unless you tick the box; leave them out unless the recipient needs them to tell two people apart.
-4. **Build preview** and read it as the recipient would.
-5. Send it yourself: **Download bundle** and attach the zip, **Copy summary**, **Open in my email app** (the summary only; attach the zip by hand), or **Share from this device** on a phone or tablet.
+3. Open **Connections** under the person to share some of their connections (who they are tied to, how, and how well documented). A ticked connection brings only the evidence recorded as establishing it, not every document its notes mention, and its notes stay in the case. Rumored connections are labelled as rumors. Connections you do not tick, and their evidence, stay out.
+4. Decide whether the original documents the facts cite should come along. Birth dates are left out unless you tick the box; leave them out unless the recipient needs them to tell two people apart. A web capture (.wacz) over 100 MB goes as the text read from it, with the full capture's size and hash in the summary; tick **send large web captures whole** to send the capture itself.
+5. **Build preview** and read it as the recipient would.
+6. Send it yourself: **Download bundle** and attach the zip, **Copy summary**, **Open in my email app** (the summary only; attach the zip by hand), or **Share from this device** on a phone or tablet.
 
 ## Check your work
 - The bundle holds `SUMMARY.md`, `MANIFEST.csv` (a SHA-256 for every file) and `originals/`, where every file keeps its original name (a repeated name gets " (2)" before the extension). `MANIFEST.csv` shows which evidence item each file came from. The recipient can re-hash the files to confirm nothing changed.
