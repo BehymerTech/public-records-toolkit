@@ -1,4 +1,4 @@
-// Workflows > Sweeps: check everyone on a list (a staff directory, a roster of coaches) against the state's licensing records. The people, how each was
+// Collect > Sweeps: check everyone on a list (a staff directory, a roster of coaches) against the state's licensing records. The people, how each was
 // identified and what the record shows are kept in the case database (datastore/sweeps.py); this page adds the roster, runs the check, and is where a
 // person settles who someone is and records a review. A CSV export is there when one is wanted.
 import { h, qs, pager, sortHead } from "/app.js";

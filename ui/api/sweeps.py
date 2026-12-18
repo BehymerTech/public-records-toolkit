@@ -1,4 +1,4 @@
-"""API for Workflows > Sweeps (datastore/sweeps.py): sweeps and their people, the roster upload, a person's identity and review, the name variants and
+"""API for Collect > Sweeps (datastore/sweeps.py): sweeps and their people, the roster upload, a person's identity and review, the name variants and
 role rules, the CSV export, and the watch (a saved, scheduled run of the staff-sweep job). Runs themselves start through /api/runs."""
 import json, re
 from datastore import store, sweeps

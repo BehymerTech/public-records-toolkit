@@ -81,7 +81,7 @@ def create(con, name, title="", description="", title_filter="", exclude_filter=
     con.execute("""INSERT INTO actions(id,ref,kind,title,sent_date,status,status_text,status_basis,next_step,updated,loaded_from,ai_class,ai_class_basis)
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (aid, f"SWEEP-{name}", "follow_up", f"Staff sweep: {title}", store.today(), "pending", "Sweep set up", "manual",
-                 "Add the roster on Workflows > Sweeps, identify the people, run the check and review the flags.", store.today(), "sweeps", "human", "manual"))
+                 "Add the roster on Collect > Sweeps, identify the people, run the check and review the flags.", store.today(), "sweeps", "human", "manual"))
     con.execute("INSERT INTO sweeps(id,name,title,description,title_filter,exclude_filter,source,action_id,created,updated) VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (sid, name, title, description, title_filter or "", exclude_filter or "", source, aid, now(), now()))
     triage.log(con, aid, f"Sweep {name} created", actor)
@@ -426,7 +426,7 @@ def _change_task(con, s, changed, actor):
     con.execute("""INSERT INTO actions(id,ref,kind,title,sent_date,status,status_text,status_basis,next_step,updated,loaded_from,ai_class,ai_class_basis,parent_id)
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (aid, f"{base}{n}", "follow_up", f"Sweep {s['title']}: {len(changed)} change{'s' if len(changed) != 1 else ''} in the public record ({store.today()})",
-                 store.today(), "new", "Changes found by a re-check", "manual", "Read each person's record on Workflows > Sweeps and record a review.\n\n" + body,
+                 store.today(), "new", "Changes found by a re-check", "manual", "Read each person's record on Collect > Sweeps and record a review.\n\n" + body,
                  store.today(), "sweeps", "human", "manual", s["action_id"]))
     triage.log(con, aid, f"Opened by the re-check of sweep {s['name']}", actor)
     triage.log(con, s["action_id"], f"Sub-task added: {base}{n}", actor)

@@ -1,5 +1,5 @@
 id: tool-board-watch
-once: true                     # may be run from Workflows > Board watch with the watch chosen there
+once: true                     # may be run from Collect > Board watch with the watch chosen there
 kind: job                      # works on the case itself; the meetings are filed by the BoardDocs or Diligent connector as ordinary evidence
 jurisdiction: US
 title: Board watch - file new and amended public meetings with their attachments, and find the case's saved names in them
@@ -8,7 +8,7 @@ sensitivity: normal
 fetch: python3 fetch.py
 timeout: 3600
 inputs:
-  - {name: watch, type: string, required: true, note: "the watch's short name, as shown on Workflows > Board watch"}
+  - {name: watch, type: string, required: true, note: "the watch's short name, as shown on Collect > Board watch"}
   - {name: limit, type: integer, required: false, note: "new or amended meetings filed per run (default 6, at most 25)"}
   - {name: fixture, type: path, required: false, note: "offline fixture for the portal connector; used by tests"}
 emits:

@@ -21,7 +21,7 @@ def main():
     try:
         w = boardwatch.get(con, str(a.get("watch") or ""))
         if w is None:
-            raise SystemExit(f"no board watch named {a.get('watch')!r}: create it on Workflows > Board watch")
+            raise SystemExit(f"no board watch named {a.get('watch')!r}: create it on Collect > Board watch")
         known = boardwatch.known(con, w["id"])
         n_terms = len(boardwatch.terms(con, active_only=True))
     finally:

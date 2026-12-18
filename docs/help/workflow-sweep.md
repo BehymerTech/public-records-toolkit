@@ -3,7 +3,7 @@
 **Goal:** for everyone on a list (a district's staff directory, the coaches on a board agenda, the nurses in a department), know who each person is in the state's educator records, what they currently hold, and whether the record shows public discipline, a credential under formal action, a school year worked with no valid credential, or no credential for their job. **You need:** the list as a CSV, or a saved staff-directory page that holds a table.
 
 ## Steps
-1. Open **Workflows > Sweeps** and expand **New sweep**. Give it a short name and a title. To keep only some job titles, fill in *Only job titles matching* (for example `NURSE|THERAPIST`) and, if needed, *Except job titles matching* (for example `SUBSTITUTE`). Creating the sweep opens a Triage task, `SWEEP-<name>`, that tracks it.
+1. Open **Collect > Sweeps** and expand **New sweep**. Give it a short name and a title. To keep only some job titles, fill in *Only job titles matching* (for example `NURSE|THERAPIST`) and, if needed, *Except job titles matching* (for example `SUBSTITUTE`). Creating the sweep opens a Triage task, `SWEEP-<name>`, that tracks it.
 2. On the sweep's page, choose **Add roster…** and pick the file. The first row must name the columns: *Last* and *First* (or one *Name* column, written `Last, First` or `First Last`), and optionally *Title* and *Location*. Other columns are kept with each person. Adding the same file again adds no one twice.
 3. Choose **Run the check**. For each person it works out the state ID in this order, and records why:
    - a person already in the case with exactly that name and one state ID;

@@ -15,7 +15,7 @@ A folder `backups/backup-YYYYMMDD-HHMMSS/` with the database (copied so it is co
 Stop the web server, copy `case.db` from the backup over `datastore/case.db`, start the server again. Copy `config/` or `photos/` back the same way if you need them.
 
 ## Check your work
-- *Workflows* shows the backup as a chain (this case, the connector, the backups folder) with its last run and next time.
+- *Collect* shows the backup as a chain (this case, the connector, the backups folder) with its last run and next time.
 - A backup on the same disk protects against mistakes, not a failed disk: use *dest* for another drive.
 
 ## Related

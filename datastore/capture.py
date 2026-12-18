@@ -159,7 +159,7 @@ def history(con, url="", entity_id="", limit=30):
         q += " AND entity_id=?"; a.append(entity_id)
     return [dict(zip(("id", "url", "final_url", "entity_id", "ev_id", "status", "warning", "note", "captured"), r)) for r in con.execute(q + " ORDER BY captured DESC, rowid DESC LIMIT ?", a + [limit])]
 
-# Captures in progress, shown on Workflows and the record page like files moving through the dropbox. One small file per capture under
+# Captures in progress, shown on Collect and the record page like files moving through the dropbox. One small file per capture under
 # <case>/runs/captures-active, so a capture started anywhere (the page, a schedule, the AI pass) shows; a file left by a process that died is ignored and removed.
 def _active_dir(case):
     return Path(case) / "runs" / "captures-active"
@@ -241,7 +241,7 @@ def run(case_dir, url, entity_id="", title="", connectors_root=None, render="aut
             return done
         hand = social.queue_capture(con, url, why + (f"; the browser service could not capture it: {problem}" if problem else ""), entity_id or None)
         r = record("rejected", final_url=final, note=REJECTED, warning=why, summary=f"{url}: {REJECTED} ({why}). Nothing was filed"
-                   + (f". The browser service could not capture it: {problem}" if problem else ". No saved login for this site (Workflows > Browser capture)")
+                   + (f". The browser service could not capture it: {problem}" if problem else ". No saved login for this site (Collect > Browser capture)")
                    + f". Triage task {hand['ref']} ({'new' if hand['new'] else 'already open'}) holds it until the page can be captured")
         r["task"] = hand["ref"]
         return r

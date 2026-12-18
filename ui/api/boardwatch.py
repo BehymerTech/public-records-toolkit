@@ -1,4 +1,4 @@
-"""API for Workflows > Board watch (datastore/boardwatch.py): watches, the case's saved name searches, each watch's meetings and mentions, and
+"""API for Collect > Board watch (datastore/boardwatch.py): watches, the case's saved name searches, each watch's meetings and mentions, and
 its schedule (a saved run of the board-watch job). Runs themselves start through /api/runs."""
 from datastore import boardwatch, store
 from runner import config

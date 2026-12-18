@@ -3,7 +3,7 @@
 **Goal:** hand someone outside the case a report of chosen findings that they can check for themselves: each finding with its sources, and every cited record with where it came from, its SHA-256 fingerprint and its chain of custody. **You need:** findings that cite evidence (EV ids).
 
 ## Steps
-1. Open **Share > Packet from findings**.
+1. Open **Release > Packet from findings**.
 2. Find findings by a name or words from the finding and add them in the order they should appear (**add all** takes every match).
 3. Give the packet a title, say who it is for, and write an opening paragraph if you want one. Tick **include the original documents** to put the cited files in the packet.
 4. **Preview.** The report appears as it will be written. If a [case rule](workflow-caserules.md) stops something, take it out; if one needs a sign-off, type who cleared it and preview again.

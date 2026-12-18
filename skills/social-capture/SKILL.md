@@ -5,7 +5,7 @@ description: Read a social media page capture (or any page that needs a login) a
 
 # Social media page capture
 
-How it works now: the web capture cannot read a page that asks for a login, so it opens a Triage task `CAP-n`. When the **browser service** (Workflows > Browser capture) holds a saved login for that site, the toolkit captures the page itself straight away with Browsertrix Crawler: a full `.wacz`, filed as evidence with its text, tied to the record, and the CAP task is put back in the AI pass's queue pointing at that evidence. Everything that does not need judgment is done by `datastore/socialcap.py`, `datastore/browsersvc.py` and `datastore/capture.py` (deterministic, tested). **This skill is the reading part**: you do not need a browser.
+How it works now: the web capture cannot read a page that asks for a login, so it opens a Triage task `CAP-n`. When the **browser service** (Collect > Browser capture) holds a saved login for that site, the toolkit captures the page itself straight away with Browsertrix Crawler: a full `.wacz`, filed as evidence with its text, tied to the record, and the CAP task is put back in the AI pass's queue pointing at that evidence. Everything that does not need judgment is done by `datastore/socialcap.py`, `datastore/browsersvc.py` and `datastore/capture.py` (deterministic, tested). **This skill is the reading part**: you do not need a browser.
 
 Targets, in order of value: **followers / following / friends**, **people tagged in posts**, **family relationships stated in posts** ("my son Jaylen Smith"), the post text and dates, locations, hashtags. All of it is a lead for the investigator to confirm in Triage: nothing is added to the case by this skill.
 
@@ -18,8 +18,8 @@ Run every `python3 tools/...` command from the public-records-toolkit folder; `<
 
 ## 2. No capture evidence yet: say what the investigator needs to do, and finish
 If the task names no capture evidence (the browser service has no saved login for the site, or the crawl failed), do not fail the task and do not look for a browser tool. Submit a **finished** result whose next step is for the investigator:
-"Sign in to <platform> on Workflows > Browser capture (Sign in with a new profile, then Save), then capture the page again from the record's Web capture box (or Workflows > Web capture). The browser service files the full capture and this task comes back with it."
-If the evidence holds only a header or a login page (the saved login has expired), say that: "the saved <platform> login no longer works: sign in again on Workflows > Browser capture and test it".
+"Sign in to <platform> on Collect > Browser capture (Sign in with a new profile, then Save), then capture the page again from the record's Web capture box (or Collect > Web capture). The browser service files the full capture and this task comes back with it."
+If the evidence holds only a header or a login page (the saved login has expired), say that: "the saved <platform> login no longer works: sign in again on Collect > Browser capture and test it".
 
 ## 3. Judgment: propose what the text states, then submit
 Read the capture evidence (step 1, or `report_ev` from a fallback ingest). Add, as proposals for the task, only what the text states:

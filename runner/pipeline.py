@@ -21,7 +21,7 @@ password-protected, too large, a likely zip bomb, or has entries pointing outsid
 An email (.eml, or Outlook's .msg) is filed as evidence itself (headers, attachment list and message text: datastore/mail.py), and then its
 attachments are put in the inbox (expand_mail) and filed in the same run, each naming the email's evidence item in its chain of custody. A message
 attached to the email is filed the same way, as its own .eml; attachments the dropbox does not read are listed in the log.
-Every step is appended to <case>/runs/pipeline.jsonl, which the Workflows page reads. run_all() is called by the web server's scheduler
+Every step is appended to <case>/runs/pipeline.jsonl, which the Collect page reads. run_all() is called by the web server's scheduler
 and right after an upload; processing is one file at a time.
 """
 import datetime, fnmatch, hashlib, json, re, shutil, sqlite3, threading, zipfile

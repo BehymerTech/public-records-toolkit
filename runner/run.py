@@ -342,7 +342,7 @@ def once_blocked(case_dir, spec):
     if spec.get("kind") == "manual":
         return "this source is captured by hand: follow the steps and upload what you save"
     if spec.get("kind") == "transform" or (spec.get("kind") == "job" and not spec.get("once")):
-        return "this is a processing step, not a search; it runs from Workflows"
+        return "this is a processing step, not a search; it runs from Collect"
     gone = [s["name"] for s in secrets.missing_required(case_dir, spec)]
     if gone:
         return "needs " + ", ".join(gone) + " set under Settings, API tokens"

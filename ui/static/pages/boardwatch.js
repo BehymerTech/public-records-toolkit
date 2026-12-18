@@ -1,4 +1,4 @@
-// Workflows > Board watch: public meeting portals checked for new or amended meetings. Each meeting's agenda and attached files are filed as
+// Collect > Board watch: public meeting portals checked for new or amended meetings. Each meeting's agenda and attached files are filed as
 // evidence; the case's saved name searches run over their text and every mention goes to Triage. See datastore/boardwatch.py.
 import { h } from "/app.js";
 

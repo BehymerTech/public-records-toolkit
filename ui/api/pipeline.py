@@ -1,4 +1,4 @@
-"""API for the Workflows page: the dropbox (upload, what is waiting, what happened) and a generated picture of every workflow.
+"""API for the Collect page: the dropbox (upload, what is waiting, what happened) and a generated picture of every workflow.
 
 The pictures are not drawn by hand: each is built from the case's saved connector configs (config/connectors/*.yaml), the connectors'
 manifests and the pipeline definitions (config/pipelines/*.yaml), plus the run history, so a new config or pipeline shows up by itself.

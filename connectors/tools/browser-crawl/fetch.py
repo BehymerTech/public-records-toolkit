@@ -13,7 +13,7 @@ def main():
     try:
         profile = a.get("profile") or browsersvc.profile_for(case, url)
         if not profile:
-            raise ValueError("no saved login for this site: sign in to it under Workflows > Browser capture first")
+            raise ValueError("no saved login for this site: sign in to it under Collect > Browser capture first")
         wacz = browsersvc.crawl(case, profile, url)
         r = socialcap.ingest_wacz(case, url, wacz, entity_id=a.get("entity_id", ""))
     except ValueError as e:

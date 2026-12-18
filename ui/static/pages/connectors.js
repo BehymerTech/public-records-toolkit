@@ -122,7 +122,7 @@ export async function render(root, api, arg = "") {
         const r = await fetch("/api/dropbox" + qs({ name, connector: c.id, ref, src: m.url_input ? given() : "" }), { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f });
         const d = await r.json();
         if (!r.ok) throw new Error(d.error || r.statusText);
-        note.className = "msg ok"; note.textContent = `Uploaded as ${d.stored}. It is being read now; follow it on the Workflows page.`; fileInput.value = "";
+        note.className = "msg ok"; note.textContent = `Uploaded as ${d.stored}. It is being read now; follow it on the Collect page.`; fileInput.value = "";
       } catch (e) { note.className = "msg err"; note.textContent = e.message; }
       up.disabled = false;
     });

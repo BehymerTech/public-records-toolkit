@@ -1,4 +1,4 @@
-// Workflows > Browser capture: set up and run the browser service (Docker + Browsertrix Crawler) that captures pages needing a login. No terminal needed.
+// Collect > Browser capture: set up and run the browser service (Docker + Browsertrix Crawler) that captures pages needing a login. No terminal needed.
 import { h } from "/app.js";
 import { icon } from "/icons.js";
 

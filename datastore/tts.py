@@ -2,7 +2,7 @@
 sent anywhere. Standard library here; the engine runs in tools/tts_worker.py under the Python that has kokoro-onnx:
 
     PRT_TTS_PYTHON                                        a Python with kokoro-onnx installed, if set
-    ~/.local/share/public-records-toolkit/tts/bin/python  the toolkit's own environment (Workflows > Connectors > Set up read-aloud)
+    ~/.local/share/public-records-toolkit/tts/bin/python  the toolkit's own environment (Collect > Connectors > Set up read-aloud)
 
 The model files live in ~/.local/share/public-records-toolkit/tts/models (PRT_TTS_MODELS): kokoro-v1.0.onnx (or the smaller int8 file) and
 voices-v1.0.bin. One worker process stays loaded while the server runs, so each part takes about as long to make as a fraction of its playing time.
@@ -81,8 +81,8 @@ def status(fresh=False):
     if not fresh and _status["value"] and time.time() - _status["at"] < 60:
         return _status["value"]
     py, model, voices = engine(), model_path(), (MODELS / VOICES_FILE)
-    problem = ("read-aloud is not set up on this machine: run \"Set up read-aloud on this machine\" on Workflows > Connectors" if not py else
-               "the voice model has not been fetched: run \"Set up read-aloud on this machine\" on Workflows > Connectors" if not model or not voices.exists() else "")
+    problem = ("read-aloud is not set up on this machine: run \"Set up read-aloud on this machine\" on Collect > Connectors" if not py else
+               "the voice model has not been fetched: run \"Set up read-aloud on this machine\" on Collect > Connectors" if not model or not voices.exists() else "")
     v = {"ready": not problem, "problem": problem, "model": model.name if model else "", "voices": [{"id": i, "label": l} for i, l in VOICES], "default": DEFAULT_VOICE,
          "speeds": list(SPEEDS)}
     _status.update(at=time.time(), value=v)

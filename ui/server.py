@@ -2,7 +2,7 @@
 No framework, no build step. Binds to 127.0.0.1 by default.
 
 Add an API: drop a module in ui/api/ with `def register(routes, ctx)`; routes.add(method, pattern, fn). fn(ctx, match, body) -> (status, obj).
-Add a page: drop ui/static/pages/<id>.js (exports render(root, api)) and add it to ui/static/pages.json.
+Add a page: drop ui/static/pages/<id>.js (exports render(root, api)) and add it to ui/static/pages.json, and as a tab of a section in ui/static/sections.json (the menu).
 
 usage: python3 -m ui.server --case CASE_DIR [--port 8770] [--host ::] [--allow-host NAME ...]
 Defaults can come from the environment (used by the systemd unit): PRT_CASE, PRT_HOST, PRT_PORT, PRT_ALLOWED_HOSTS (comma-separated).

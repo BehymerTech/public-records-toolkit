@@ -1,10 +1,10 @@
-// The Capture form, shared by every place that starts the web capture workflow (Workflows page, a person, business or social account).
+// The Capture form, shared by every place that starts the web capture workflow (Collect page, a person, business or social account).
 // It runs the tool-web-capture connector once with the address typed here, waits for it, and reports what happened. Nothing else is stored in the page.
 import { h } from "/app.js";
 
 // How a capture works, said the same way everywhere the form appears. `extra` adds what is particular to that place.
 export const CAPTURE_HOW = "An ordinary page is saved as a readable copy and filed like a dropped file: duplicates caught, text extracted, names it mentions noted, a review task opened. " +
-  "A page that needs a login (Facebook, Instagram, LinkedIn and the like) is captured by the browser service with the login saved on Workflows > Browser capture: a full recording (.wacz) with its text. " +
+  "A page that needs a login (Facebook, Instagram, LinkedIn and the like) is captured by the browser service with the login saved on Collect > Browser capture: a full recording (.wacz) with its text. " +
   "No saved login for that site yet: nothing is filed and a CAP- task in Triage says to sign in there first. A login form, an empty or an error page is never filed.";
 
 export function captureForm(api, { entityId = "", url = "", note = "", onDone = () => {}, onStart = () => {} } = {}) {
@@ -24,7 +24,7 @@ export function captureForm(api, { entityId = "", url = "", note = "", onDone = 
         if (j.status === "done") { const r = j.result || {}; msg.className = r.warning ? "msg err" : "msg"; msg.textContent = r.summary || "Done."; onDone(r); go.disabled = false; return; }
         if (j.status === "error") throw new Error(j.error || "the capture failed");
       }
-      msg.textContent = "Still working: check Workflows for the result.";
+      msg.textContent = "Still working: check Collect for the result.";
     } catch (x) { msg.className = "msg err"; msg.textContent = x.message; }
     go.disabled = false;
   });

@@ -4,7 +4,7 @@ over their text, and send every mention found to Triage. Deterministic: no AI re
 
     watch_terms           the case's saved searches, shared by every watch. A name ("Orla Quennell" or "Quennell, Orla") is found as
                           First [middle names or initials] Last, Last, First and Last First, with a hyphen or a space in a double surname,
-                          and under every name variant recorded on Workflows > Sweeps. Words are found as written (case ignored).
+                          and under every name variant recorded on Collect > Sweeps. Words are found as written (case ignored).
     board_watches         one portal (and BoardDocs committee) per watch, with its Triage task WATCH-<name>
     board_watch_meetings  every meeting seen, with the fingerprint of its agenda and file list: a later change files the meeting again
     board_watch_hits      every mention: the term, the file, the page, the line (withheld words blanked) and the link; a mention already
@@ -255,7 +255,7 @@ def _task(con, w, info, key, ev_id, new, amended, actor):
     names = sorted({x[1] for x in new})
     lines = [f"- **{t}** in {f}" + (f", page {p}" if p > 1 else "") + f": {l}" + (f" ({u})" if u else "") for _, t, f, p, l, u in new[:150]]
     if len(new) > 150:
-        lines.append(f"- and {len(new) - 150} more (Workflows > Board watch)")
+        lines.append(f"- and {len(new) - 150} more (Collect > Board watch)")
     body = (f"{'Amended agenda' if amended else 'Meeting'} {info['date']} {info['title']}, filed as {ev_id}. Read each mention in the original and decide what it means "
             "(a mention is a name match, not proof that it is the same person).\n\n" + "\n".join(lines))
     con.execute("""INSERT INTO actions(id,ref,kind,title,sent_date,status,status_text,status_basis,next_step,updated,loaded_from,ai_class,ai_class_basis,parent_id,source_evidence)

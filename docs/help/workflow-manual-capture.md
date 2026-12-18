@@ -7,7 +7,7 @@
 2. Fill in what you are looking for. The steps below the form update with your words, and the suggested file name too.
 3. Press **Open the source site** and follow the numbered steps exactly. They say what to search, what to open and what to save (usually *Print, Save as PDF*, plus any filing images).
 4. Choose the file you saved and press **Upload to the dropbox**. The file is read automatically (text layer or OCR), kept unchanged as an evidence item, and its record says which connector it came from, the source address and the search you made.
-5. Open **Workflows** to watch it go through. Open **Evidence** to read it.
+5. Open **Collect** to watch it go through. Open **Records > Evidence** to read it.
 
 ## Good habits
 - Save the page that shows the search and the date as well as the document: they show what you looked for and when.

@@ -1,5 +1,5 @@
 id: tool-staff-sweep
-once: true                     # may be run from Workflows > Sweeps with the sweep chosen there
+once: true                     # may be run from Collect > Sweeps with the sweep chosen there
 kind: job                      # works on the case itself; the profiles it looks up are filed by the Ohio educator connector as ordinary evidence
 jurisdiction: US-OH
 title: Staff sweep - identify everyone on a sweep's roster, look up their licences, flag what the public record shows
@@ -8,7 +8,7 @@ sensitivity: normal
 fetch: python3 fetch.py
 timeout: 3600
 inputs:
-  - {name: sweep, type: string, required: true, note: "the sweep's short name, as shown on Workflows > Sweeps"}
+  - {name: sweep, type: string, required: true, note: "the sweep's short name, as shown on Collect > Sweeps"}
   - {name: identify, type: integer, required: false, note: "people to identify per run (default 150, cap 400): about one name search a second"}
   - {name: look_up, type: string, required: false, note: "all (default) | none: 'none' only identifies people and re-reads the flags"}
   - {name: fixture, type: path, required: false, note: "offline folder (search.json and profile-<state id>.json); used by tests"}

@@ -566,7 +566,7 @@ function exemptBlock(api, e) {
 function captureBlock(api, e) {
   const box = h("div", { class: "fieldblock" }, h("h2", {}, "Web capture")), body = h("div", {}), live = h("div", {}), list = h("div", {}), status = h("p", { class: "small", role: "status" });
   let timer = null;
-  // captures of this record running now (started here, on Workflows, by a schedule or the AI pass), refreshed every few seconds until they finish
+  // captures of this record running now (started here, on Collect, by a schedule or the AI pass), refreshed every few seconds until they finish
   const watch = async () => {
     clearTimeout(timer);
     const d = await api.get(`/api/entities/${e.id}/captures`).catch(() => null);

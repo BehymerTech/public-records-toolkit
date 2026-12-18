@@ -1,4 +1,4 @@
-// Entities > Duplicates: possible duplicate records grouped by partner. Join a group into one record, or say its records are not duplicates.
+// Records > Duplicates: possible duplicate records grouped by partner. Join a group into one record, or say its records are not duplicates.
 import { h } from "/app.js";
 
 const CAREER = { "lines up": "pay histories line up", consistent: "pay histories consistent", separate: "pay lines suggest two people", "no overlap": "" };

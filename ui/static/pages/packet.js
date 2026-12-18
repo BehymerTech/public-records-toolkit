@@ -1,4 +1,4 @@
-// Share > Packet from findings: choose findings and get a report for counsel, a reporter or an agency: each finding with its sources, then every cited
+// Release > Packet from findings: choose findings and get a report for counsel, a reporter or an agency: each finding with its sources, then every cited
 // evidence item with its fingerprints and chain of custody, as Markdown, HTML and PDF, with the originals if wanted. Case rules apply. See datastore/packet.py.
 import { h, qs } from "/app.js";
 

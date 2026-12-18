@@ -50,7 +50,7 @@ def main():
     try:
         s = sweeps.get(con, str(a.get("sweep") or ""))
         if s is None:
-            raise SystemExit(f"no sweep named {a.get('sweep')!r}: create it on Workflows > Sweeps")
+            raise SystemExit(f"no sweep named {a.get('sweep')!r}: create it on Collect > Sweeps")
         ident = sweeps.resolve(con, s["id"], search, owner, limit=n_id, actor="staff-sweep")
         con.commit()
         todo = sweeps.to_look_up(con, s["id"]) if (a.get("look_up") or "all") != "none" else []

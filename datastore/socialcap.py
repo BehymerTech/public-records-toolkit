@@ -87,7 +87,7 @@ def queue_capture(con, url, why, entity_id=None):
     n = con.execute("SELECT COUNT(*) FROM actions WHERE ref LIKE 'CAP-%'").fetchone()[0] + 1
     while con.execute("SELECT 1 FROM actions WHERE ref=?", (f"CAP-{n}",)).fetchone():
         n += 1
-    step = (f"Sign in to {platform(url) or host(url)} on Workflows > Browser capture (or test the saved login), then capture the page again from the record's Web capture box. "
+    step = (f"Sign in to {platform(url) or host(url)} on Collect > Browser capture (or test the saved login), then capture the page again from the record's Web capture box. "
             f"The capture closes this task and is reviewed as its evidence item (DOC-EV-n). Why it was not captured: {why}")
     aid = aiqueue.add_task(con, f"Capture a page that needs a login ({platform(url) or host(url)}): {url}", step, subject_entity_id=entity_id or None, ref=f"CAP-{n}")
     if aid:                                                              # only a person can sign in: the AI pass has nothing to read until the page is captured
@@ -102,7 +102,7 @@ def plan(con, case_dir, url):
     stage = Path(case_dir) / "investigation" / "evidence" / "social-staging" / slug(url)
     return {"url": url, "platform": platform(url) or host(url), "last_capture": last, "mode": "incremental" if last else "full",
             "stop_when_posts_older_than": last["date"] if (last and seen) else "",       # no posts harvested yet: the first harvest takes them all
-            "capture_is_done_by": "the toolkit's browser service (Workflows > Browser capture), not the AI pass: do not look for a browser tool or the skill; read the evidence named on the task", "followers": "list every visible follower, following and friend, always (they are compared with the previous capture)",
+            "capture_is_done_by": "the toolkit's browser service (Collect > Browser capture), not the AI pass: do not look for a browser tool or the skill; read the evidence named on the task", "followers": "list every visible follower, following and friend, always (they are compared with the previous capture)",
             "staging_folder": str(stage), "harvest_file": str(stage / "harvest.json"), "skill": "social-capture",
             "ingest": f"python3 tools/social_capture.py ingest <case> --url '{url}' --harvest {stage / 'harvest.json'} --wacz <the .wacz the extension saved> [--entity <id>] [--task <CAP ref>]"}
 

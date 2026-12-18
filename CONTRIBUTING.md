@@ -7,7 +7,7 @@ The top-level `README.md` is the map of the project. Any change that adds, remov
 This repository is public. Use only synthetic data (`examples/`: invented names, `ZZ`-prefixed IDs, `example.org` addresses). `tools/check_case_data.py` blocks built-in patterns and a private blocklist kept outside the repo (`~/.config/public-records-toolkit/blocklist.txt` or `$PRT_BLOCKLIST`). Never commit that file. An allowlist excuses literal strings that would otherwise trip it: this checkout's own git remote URLs are allowed automatically, and `$PRT_ALLOWLIST` (default `~/.config/public-records-toolkit/allowlist.txt`, one string per line) can add more. Only the listed string is excused, not the rest of the line.
 
 ## Modularity
-A new theme is one block in `ui/static/themes.css` plus an entry in `themes.json`; the contrast test must pass. A new page is one file in `ui/static/pages/` plus an entry in `ui/static/pages.json`. A new API is one module in `ui/api/`. A new data source is one folder under `connectors/`. Do not add a framework or a build step to the UI.
+A new theme is one block in `ui/static/themes.css` plus an entry in `themes.json`; the contrast test must pass. A new page is one file in `ui/static/pages/` plus an entry in `ui/static/pages.json` and a tab in one of the sections of `ui/static/sections.json` (the menu; `tests/test_sections.py` fails if a page is left off it). A new API is one module in `ui/api/`. A new data source is one folder under `connectors/`. Do not add a framework or a build step to the UI.
 
 ## Tests
 `python3 -m unittest discover -s tests -v`
