@@ -132,7 +132,8 @@ def expand_inputs(spec, case_dir, inputs, db_path=None):
         con = store.connect(db_path or Path(case_dir) / "datastore" / "case.db")
         try:
             from datastore import identity
-            inputs = {**inputs, "entities": entity_index(con), "case_area": sorted(identity.case_area(con))}
+            from datastore import newstitle
+            inputs = {**inputs, "entities": entity_index(con), "case_area": sorted(identity.case_area(con)), "news_sites": newstitle.outlets(case_dir)}
         finally:
             con.close()
     if spec.get("cache_dir"):                                      # a folder in the case where the connector may keep what it downloaded (and the validators for the next check)

@@ -5,7 +5,7 @@ summary of how it was read (text layer, OCR, unread pages) come from the previou
 import datetime as dt, hashlib, json, re, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from datastore import identity
+from datastore import identity, newstitle
 
 def sha256(p):
     h = hashlib.sha256()
@@ -144,9 +144,21 @@ def main():
     pay_facts = [f for f in facts if f["field"] == "pay_event"]
     md0 = [f"{len(pay_facts)} pay record(s) read from the text were added to the people named (the document date, {pay_facts[0]['date'] or 'not found'}, is used for all of them)."] if pay_facts else []
     sos_title = str(sos.get("title") or "")                           # a Secretary of State filing is titled from what it says, not the name it was saved under
-    heading = (str(a.get("source_title") or "").strip() or mail_title or sos_title or src.name)[:120]
+    news_title, news_url = "", ""
+    if not is_mail:                                                   # a news article is titled outlet, date and headline (datastore/newstitle.py)
+        body = "\n".join(t["text"] for t in texts)[:40000]
+        meta = str(a.get("source_title") or "").strip()
+        if not meta and src.suffix.lower() == ".pdf":
+            meta = newstitle.pdf_title(src)
+        elif not meta and src.suffix.lower() in (".html", ".htm"):
+            m = re.search(r"<title[^>]*>(.*?)</title>", src.read_text(encoding="utf-8", errors="replace")[:200000], re.S | re.I)
+            meta = re.sub(r"\s+", " ", m.group(1)).strip() if m else ""
+        sites = a.get("news_sites") or None                           # the case's news sites (built-in list plus config/news-sites.yaml)
+        news_title = newstitle.title(a.get("source_url") or "", meta, body, sites)
+        news_url = newstitle.article_url(a.get("source_url") or "", body, sites) if news_title else ""
+    heading = (news_title or str(a.get("source_title") or "").strip() or mail_title or sos_title or src.name)[:200]
     md = [f"# {heading}", "" if heading == src.name else f"File: {src.name}", "", f"Dropped into the case dropbox and registered {today}. Provided by: {a.get('provided_by') or 'not stated'}.",
-          f"SHA-256 of the original: {sha256(src)}.", ""]
+          f"SHA-256 of the original: {sha256(src)}.", ""] + ([f"News article: {news_url}", ""] if news_url else [])
     if how:
         md += ["**Text extraction:** " + how, ""]
     if md0:
@@ -165,7 +177,7 @@ def main():
         md.append(f"- Warning: {w}")
     if (summary.get("ocr_pages") or not summary) and not is_mail:
         md += ["", "OCR text can contain errors. Check the original before quoting it."]
-    print(json.dumps({"evidence": {"title": (str(a.get("source_title") or "").strip() or mail_title or sos_title or src.stem)[:120], "type": "recording" if Path(src).suffix.lower() in MEDIA else "email" if is_mail else "document", "tier": "T3", "source_location": a.get("source_url") or f"dropbox: {src.name}", "collected": today,
+    print(json.dumps({"evidence": {"title": (news_title or str(a.get("source_title") or "").strip() or mail_title or sos_title or src.stem)[:200], "type": "recording" if Path(src).suffix.lower() in MEDIA else "email" if is_mail else "document", "tier": "T3", "source_location": a.get("source_url") or f"dropbox: {src.name}", "collected": today,
                                    "content_md": "\n".join(md) + "\n", "originals": [{"filename": src.name, "copy_from": str(src)}], "text": texts}, "facts": facts}))
 
 if __name__ == "__main__":
