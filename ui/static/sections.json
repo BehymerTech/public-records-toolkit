@@ -1,0 +1,11 @@
+[
+  {"id": "home", "title": "Home", "icon": "dashboard", "tabs": [["#dashboard", "Dashboard"]]},
+  {"id": "triage", "title": "Triage", "icon": "triage", "tabs": [["#triage", "Open"], ["#triage/you", "Waiting on you"], ["#triage/ai-review", "AI review"], ["#triage/mine", "Mine"], ["#triage/attention", "Needs attention"], ["#triage/all", "All"]]},
+  {"id": "records", "title": "Records", "icon": "folder", "tabs": [["#entities", "Entities"], ["#evidence", "Evidence"], ["#documents", "Documents"], ["#documents/tables", "Tables"], ["#entities/duplicates", "Duplicates"]]},
+  {"id": "analysis", "title": "Analysis", "icon": "findings", "tabs": [["#findings", "Findings"], ["#findings/claims", "Claims"], ["#connections", "Connections"], ["#timeline", "Timeline"], ["#boards", "Boards"], ["#boards/notes", "Board notes"]]},
+  {"id": "collect", "title": "Collect", "icon": "workflows", "tabs": [["#workflows", "Dropbox"], ["#workflows/connectors", "Connectors"], ["#workflows/browser", "Browser capture"], ["#workflows/sweeps", "Sweeps"], ["#workflows/boardwatch", "Board watch"]]},
+  {"id": "release", "title": "Release", "icon": "share", "tabs": [["#share", "Share"], ["#share/packet", "Packet"], ["#caserules", "Case rules"]]},
+  {"id": "search", "title": "Search", "icon": "search", "menu": false, "tabs": [["#search", "Search text"], ["#search/~files", "Browse files"]]},
+  {"id": "help", "title": "Help", "icon": "help", "menu": "utility", "tabs": [["#help", "Help"]]},
+  {"id": "settings", "title": "Settings", "icon": "settings", "menu": "utility", "tabs": [["#settings", "Server and tokens"], ["#settings/users", "Users"], ["#settings/themes", "Themes"], ["#settings/logs", "Logs"]]}
+]

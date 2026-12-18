@@ -15,8 +15,7 @@ function marked(snip) {            // the server wraps hits in \x02 ... \x03; bu
 
 const decodeArg = (a) => { try { return decodeURIComponent(a || ""); } catch { return a || ""; } };
 
-const modeTabs = (browsing) => h("p", { class: "modetabs", role: "tablist" }, h("a", { href: "#search", role: "tab", "aria-selected": String(!browsing), "aria-current": browsing ? false : "page" }, "Search text"), " ",
-  h("a", { href: "#search/~files", role: "tab", "aria-selected": String(browsing), "aria-current": browsing ? "page" : false }, "Browse files"));
+const modeTabs = () => "";          // Search text and Browse files are the Search tabs in the page frame (sections.json)
 const bytes = (n) => (n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : n < 1073741824 ? (n / 1048576).toFixed(1) + " MB" : (n / 1073741824).toFixed(1) + " GB");
 
 // Browse the case's evidence and deliverable folders; open a file, or tick several and download them as a zip.

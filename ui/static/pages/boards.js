@@ -16,7 +16,7 @@ const KIND_SHAPE = { board: "circle", supt: "diamond", case: "triangle" };
 
 export async function render(root, api, arg = "") {
   root.classList.add("wide");
-  const tabs = (cur) => h("nav", { class: "tabs", "aria-label": "Boards sections" }, [["", "Votes and members"], ["notes", "Board notes"]].map(([k, t]) => h("a", { href: "#boards" + (k ? "/" + k : ""), "aria-current": (k === "notes") === (cur === "notes") ? "page" : false }, t)));
+  const tabs = () => "";                  // Boards and Board notes are tabs of Analysis in the page frame (sections.json)
   if (arg === "notes") { root.replaceChildren(h("h2", {}, "Boards"), tabs("notes")); return renderNotes(root, api); }       // the votes, events and notes behind the numbers
   const { boards, unassigned } = await api.get("/api/boards");
   root.replaceChildren(h("h2", {}, "Boards"), tabs(""));

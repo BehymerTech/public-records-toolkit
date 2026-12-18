@@ -179,18 +179,24 @@ class Smoke(unittest.TestCase):
         self.assertEqual(set(got), {"Triage queue", "AI results to review", "Failed runs", "New findings"})
         self.assertEqual(got["AI results to review"][1], "#triage/ai-review"); self.assertNotEqual(got["Triage queue"][0], "")
 
-    def test_the_menu_is_grouped_and_labeled(self):
-        js = """return [...document.querySelectorAll('#nav > *')].map((x) => x.classList.contains('navgroup') ? x.dataset.group + ':' + [...x.querySelectorAll('a')].map((a) => a.getAttribute('href').slice(1)).join(',') : x.getAttribute('href').slice(1));"""
-        r = self.visit([["#dashboard", ["#nav .navgroup"], js]])["#dashboard"]
-        self.assertEqual(r["after"], ["dashboard", "Work:triage,search,workflows", "Case:evidence,entities,findings,documents,caserules", "Analyze:timeline,connections,boards,share", "help", "settings"])
-        self.assertEqual(r["errors"], [])
+    def test_the_menu_is_five_sections_with_tabs(self):
+        js = """return {menu: [...document.querySelectorAll('#nav a')].map((a) => a.textContent.trim() + '=' + a.getAttribute('href')),
+                        tabs: [...document.querySelectorAll('#sectionbar nav.tabs a')].map((a) => a.textContent + (a.getAttribute('aria-current') === 'page' ? '*' : '')),
+                        crumb: (document.querySelector('#sectionbar .crumbs') || {}).textContent || '', search: !!document.getElementById('hs-q')};"""
+        r = self.visit([["#dashboard", ["#nav a"], js], ["#documents/tables", ["#sectionbar nav.tabs"], js], [f"#entities/{self.person}", ["#sectionbar .crumbs"], js], ["#people", ["#sectionbar nav.tabs"], "return location.hash;"]])
+        self.assertEqual([x["errors"] for x in r.values()], [[]] * 4)
+        self.assertEqual(r["#dashboard"]["after"]["menu"], ["Home=#dashboard", "Triage=#triage", "Records=#entities", "Analysis=#findings", "Collect=#workflows", "Release=#share", "Help=#help", "Settings=#settings"])
+        self.assertTrue(r["#dashboard"]["after"]["search"]); self.assertEqual(r["#dashboard"]["after"]["tabs"], [])          # one tab: no tab bar
+        self.assertEqual(r["#documents/tables"]["after"]["tabs"], ["Entities", "Evidence", "Documents", "Tables*", "Duplicates"])
+        self.assertEqual(r[f"#entities/{self.person}"]["after"]["crumb"], "Records › Entities ›")
+        self.assertEqual(r["#people"]["after"], "#entities")                                                                        # an old address still lands
 
     def test_a_record_page_is_split_into_tabs(self):
-        js = """return {tabs: [...document.querySelectorAll('nav.tabs a')].map((a) => a.textContent.replace(/ \\(\\d+\\)$/, '')),
+        js = """return {tabs: [...document.querySelectorAll('main nav.tabs a')].map((a) => a.textContent.replace(/ \\(\\d+\\)$/, '')),
                         facts: !!document.querySelector('.fieldblock table'), capture: !!document.querySelector('.capture-how'),
                         edit: [...document.querySelectorAll('h2, h3')].some((x) => /^Edit/.test(x.textContent))};"""
         p, b = self.person, self.biz
-        r = self.visit([[f"#entities/{p}", ["nav.tabs"], js], [f"#entities/{p}/connections", ["nav.tabs"], js], [f"#entities/{b}/lookups", ["nav.tabs"], js], [f"#entities/{p}/edit", ["nav.tabs"], js]])
+        r = self.visit([[f"#entities/{p}", ["main nav.tabs"], js], [f"#entities/{p}/connections", ["main nav.tabs"], js], [f"#entities/{b}/lookups", ["main nav.tabs"], js], [f"#entities/{p}/edit", ["main nav.tabs"], js]])
         self.assertEqual([x["errors"] for x in r.values()], [[]] * 4)
         self.assertEqual(r[f"#entities/{p}"]["after"]["tabs"], ["Facts", "Connections and findings", "Lookups", "Edit"])
         self.assertEqual((r[f"#entities/{p}"]["after"]["facts"], r[f"#entities/{p}"]["after"]["capture"]), (True, False))      # Facts first; lookups wait in their tab

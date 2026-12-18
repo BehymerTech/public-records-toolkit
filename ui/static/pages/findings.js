@@ -34,8 +34,7 @@ function findingPicker(api, initial = [], onChange = () => {}) {
 export async function render(root, api, arg = "") {
   const tab = arg.startsWith("claims") ? "claims" : "findings";
   const one = arg.startsWith("claims/") ? decodeURIComponent(arg.slice(7)) : /^[0-9a-f-]{36}$/.test(arg) ? arg : "";   // #findings/<id> or #findings/claims/<ref>: just that one
-  root.append(h("h2", {}, "Findings and claims"),
-    h("p", { class: "small" }, h("a", { href: "#findings", "aria-current": tab === "findings" ? "page" : false }, "Findings"), " · ", h("a", { href: "#findings/claims", "aria-current": tab === "claims" ? "page" : false }, "Claims")));
+  root.append(h("h2", {}, tab === "claims" ? "Claims" : "Findings"));                     // Findings and Claims are tabs of Analysis (sections.json)
   if (one) root.append(h("p", { class: "notice" }, `Showing one ${tab === "claims" ? "claim" : "finding"}. `, h("a", { href: tab === "claims" ? "#findings/claims" : "#findings" }, "Show all")));
   return tab === "claims" ? claims(root, api, one) : findings(root, api, one);
 }

@@ -135,6 +135,7 @@ export function commentsToggle(api, type, id) {
 export const docTabs = (cur) => tabs("#documents", [["", "Documents"], ["tables", "Tables"]], cur, "Documents sections");
 
 export function tabs(base, items, cur, label = "Sections") {
+  if (SECTIONS.some((sec) => sec.tabs.some(([href]) => href === base))) return "";      // the frame's section tabs (sections.json) already show these
   return h("nav", { class: "tabs", "aria-label": label }, items.map(([k, t]) => h("a", { href: base + (k ? "/" + k : ""), "aria-current": k === cur ? "page" : false }, t)));
 }
 
@@ -314,6 +315,73 @@ import { render as renderMd } from "/markdown.js";
 // Free text that people or the AI write as Markdown: built from DOM nodes (never innerHTML), links open in a new tab, nothing else can inject markup.
 export function md(text, cls = "") { const d = h("div", { class: ("md " + cls).trim() }); d.append(renderMd(String(text ?? ""), { resolve: (href) => /^https?:/i.test(href) ? { href, external: true } : null })); return d; }
 import { mountThemePicker } from "/theme.js";
+
+// ---- sections: the menu (sections.json). Each section is a set of tabs, and each tab is an existing page address, so no address changed.
+let SECTIONS = [];
+const segs = (hash) => hash.replace(/^#/, "").split("/").filter(Boolean);
+// The tab an address belongs to: the tab whose address is the longest leading part of it (#entities/<id> is under Entities, #documents/tables/x under Tables).
+export function placeOf(hash) {
+  const a = segs(hash);
+  let best = null;
+  for (const sec of SECTIONS) for (const [href, label] of sec.tabs) {
+    const b = segs(href);
+    if (b.length <= a.length && b.every((x, i) => x === a[i]) && (!best || b.length > best.depth)) best = { sec, href, label, depth: b.length };
+  }
+  return best && { ...best, deeper: a.length > best.depth && best.sec.id !== "search" && !(best.sec.id === "triage" && a.length === 2 && !/^[0-9a-f-]{36}$/.test(a[1]) && !a[1].startsWith("ref:")) };
+}
+function sectionBar(place) {
+  const bar = document.getElementById("sectionbar");
+  if (!bar) return;
+  if (!place) { bar.replaceChildren(); return; }
+  const { sec, href, label, deeper } = place;
+  const crumbs = deeper ? h("p", { class: "crumbs small" }, h("a", { href: sec.tabs[0][0] }, sec.title), " › ", h("a", { href }, label), " ›") : "";
+  bar.replaceChildren(sec.tabs.length > 1 ? h("nav", { class: "tabs sectiontabs", "aria-label": sec.title + " sections" },
+    sec.tabs.map(([t, l]) => h("a", { href: t, "aria-current": t === href ? "page" : false }, l))) : "", crumbs);
+}
+// The search box in the header: Enter searches the case's text; while typing it offers records to jump to (entities, evidence, Triage tasks).
+function headerSearch() {
+  const slot = document.getElementById("headsearch");
+  if (!slot) return;
+  const q = h("input", { type: "search", id: "hs-q", placeholder: "Search the case", "aria-label": "Search the case", autocomplete: "off", role: "combobox", "aria-expanded": "false", "aria-controls": "hs-list", "aria-autocomplete": "list" });
+  const list = h("ul", { id: "hs-list", class: "hslist", role: "listbox", hidden: true });
+  const form = h("form", { class: "headsearch", role: "search" }, icon("search", 16), q, list);
+  let timer, seq = 0, active = -1;
+  const close = () => { list.hidden = true; q.setAttribute("aria-expanded", "false"); active = -1; };
+  const items = () => [...list.querySelectorAll("a")];
+  const mark = () => items().forEach((a, i) => { a.setAttribute("aria-selected", String(i === active)); if (i === active) q.setAttribute("aria-activedescendant", a.id); });
+  async function suggest() {
+    const v = q.value.trim(), me = ++seq;
+    if (v.length < 2) { close(); return; }
+    const evId = /^ev-?\d{1,4}$/i.test(v) ? "EV-" + v.replace(/\D/g, "").padStart(4, "0") : "";
+    const [ents, acts, evs] = await Promise.all([api.get("/api/entities" + qs({ q: v, limit: 6 })).catch(() => ({})), api.get("/api/actions" + qs({ q: v })).catch(() => ({})),
+      api.get("/api/evidence" + qs({ q: v, limit: 4 })).catch(() => ({}))]);
+    if (me !== seq) return;
+    const rows = [];
+    if (evId) rows.push(["#evidence/" + evId, evId, "evidence item"]);
+    for (const e of (ents.rows || []).slice(0, 6)) rows.push(["#entities/" + e.id, e.name, [e.type, e.state_id].filter(Boolean).join(" · ") + (e.same_name > 1 && !e.state_id ? " · same name as another" : "")]);
+    for (const e of (evs.rows || []).slice(0, 4)) if (e.ev_id !== evId) rows.push(["#evidence/" + e.ev_id, `${e.ev_id}: ${e.title}`, "evidence"]);
+    for (const a of (acts.rows || []).slice(0, 4)) rows.push(["#triage/" + a.id, `${a.ref}: ${a.title}`, "Triage"]);
+    rows.push(["#search/" + encodeURIComponent(v), `Search the text for "${v}"`, "all evidence and comments"]);
+    list.replaceChildren(...rows.map(([href, text, kind], i) => h("li", { role: "presentation" }, h("a", { href, id: "hs-" + i, role: "option", "aria-selected": "false" }, h("span", {}, text), h("span", { class: "small" }, kind)))));
+    list.hidden = false; q.setAttribute("aria-expanded", "true"); active = -1;
+  }
+  q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(suggest, 250); });
+  q.addEventListener("keydown", (e) => {
+    const n = items().length;
+    if (e.key === "ArrowDown" && n) { e.preventDefault(); active = (active + 1) % n; mark(); }
+    else if (e.key === "ArrowUp" && n) { e.preventDefault(); active = (active - 1 + n) % n; mark(); }
+    else if (e.key === "Escape") close();
+  });
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const pick = items()[active], v = q.value.trim();
+    if (pick) location.hash = pick.getAttribute("href"); else if (v) location.hash = "#search/" + encodeURIComponent(v);
+    close(); q.blur();
+  });
+  list.addEventListener("click", () => { close(); q.value = ""; });
+  form.addEventListener("focusout", (e) => { if (!form.contains(e.relatedTarget)) setTimeout(close, 150); });
+  slot.replaceChildren(form);
+}
 import { icon } from "/icons.js";
 
 async function gate() {
@@ -353,6 +421,8 @@ async function main() {
   watchTables(document.getElementById("page"));
   navTray();
   const pages = await (await fetch("/pages.json")).json();
+  SECTIONS = await (await fetch("/sections.json")).json();
+  headerSearch();
   const nav = document.getElementById("nav");
   const root = document.getElementById("page");
   async function show() {
@@ -363,18 +433,15 @@ async function main() {
     if (id0 === "activity" || (id0 === "settings" && arg === "activity")) { location.replace("#settings/logs"); return; }   // the Activity Log is now the Logs tab under Settings
     if (id0 === "tables") { location.replace("#documents/tables" + (arg ? "/" + arg : "")); return; }                  // Tables is a sub-page of Documents
     if (id0 === "board-notes") { location.replace("#boards/notes"); return; }                // Board notes now lives under Boards
-    const id = id0 === "people" ? "entities" : id0;                                 // the page was called People; old links still work
-    const page = pages.find((p) => p.id === id) || pages[0];
-    // the menu in labeled groups (pages.json "group"): Work, Case, Analyze; pages without a group stand on their own
-    const link = (p) => h("a", { href: "#" + p.id, "aria-current": p.id === page.id ? "page" : false, title: p.title }, icon(p.icon || p.id, 16), h("span", { class: "navlabel" }, p.title));
-    const items = [];
-    for (const p of pages.filter((x) => x.nav !== false)) {
-      const last = items[items.length - 1];
-      if (p.group && last && last.dataset?.group === p.group) last.append(link(p));
-      else items.push(p.group ? h("div", { class: "navgroup", role: "group", "aria-label": p.group, "data-group": p.group }, h("span", { class: "navgrouplabel", "aria-hidden": "true" }, p.group), link(p)) : link(p));
-    }
-    nav.replaceChildren(...items);
-    document.getElementById("navcurrent").replaceChildren(icon(page.icon || page.id, 16), " " + page.title);
+    if (id0 === "people") { location.replace("#entities" + (arg ? "/" + arg : "")); return; }   // the page was called People; old links still work
+    const page = pages.find((p) => p.id === id0) || pages[0];
+    // the menu: the sections (sections.json), each a labeled link to its first tab; Help and Settings as icons at the end
+    const place = placeOf(location.hash || "#" + page.id);
+    const link = (sec) => h("a", { href: sec.tabs[0][0], "aria-current": place?.sec === sec ? "page" : false, title: sec.title, class: sec.menu === "utility" ? "utility" : "" },
+      icon(sec.icon, 16), h("span", { class: "navlabel" }, sec.title));
+    nav.replaceChildren(...SECTIONS.filter((x) => x.menu !== false && x.menu !== "utility").map(link), h("span", { class: "navspacer" }), ...SECTIONS.filter((x) => x.menu === "utility").map(link));
+    sectionBar(place);
+    document.getElementById("navcurrent").replaceChildren(icon(place?.sec.icon || page.icon || page.id, 16), " " + (place ? place.sec.title : page.title));
     closeTray();
     root.replaceChildren(h("p", { class: "small" }, "Loading…"));
     try {

@@ -243,7 +243,7 @@ svg.linechart { width:100%; height:auto; max-width:1100px; } .linechart .v-grid 
 .ico { vertical-align:-3px; flex:none; } nav a .ico { margin-right:6px; opacity:.85; } .tile .label .ico { vertical-align:-3px; color:var(--accent); }
 .thumb.ph, .avatar.ph { display:inline-flex; align-items:center; justify-content:center; background:var(--surface-2); color:var(--muted); vertical-align:middle; }
 /* sixteen sections do not fit with labels on one row below about 1900px: show every icon, and the label only for the page you are on (every link keeps its tooltip) */
-@media (max-width:1900px) and (min-width:701px) { nav a:not([aria-current="page"]) .navlabel { display:none; } nav a:not([aria-current="page"]) .ico { margin-right:0; } nav a { padding:6px 10px; } }
+@media (min-width:821px) { nav a.utility .navlabel { display:none; } nav a.utility .ico { margin-right:0; } }      /* the sections keep their words; Help and Settings are icons */
 /* forms never push the page wider than the screen */
 .form { max-width:100%; } .form input, .form select, .form textarea { max-width:100%; box-sizing:border-box; }
 @media (max-width:700px) { .form { grid-template-columns:minmax(0,1fr); } .form input:not([type=checkbox]):not([type=radio]), .form select { width:100%; } .form label { margin-top:6px; } }
@@ -483,3 +483,60 @@ td.nowrap { white-space:nowrap; }
 .ttsbar .ttstitle { font-weight: 600; max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ttsbar button { padding: .2rem .45rem; line-height: 1; }
 .ttsbar select { font-size: .85em; }
+
+/* ---- sections (sections.json): the menu, one tab bar under the header, a breadcrumb on record pages, the header search ---- */
+nav a { display:inline-flex; align-items:center; gap:6px; }
+.navspacer { flex:1; }
+#sectionbar { max-width:max(1120px, var(--page-width)); margin:0 auto; padding:14px 28px 0; }
+#sectionbar:empty { display:none; }
+#sectionbar:not(:empty) + main { padding-top:8px; }
+.sectiontabs { margin:0 0 4px; overflow-x:auto; scrollbar-width:none; white-space:nowrap; }
+.sectiontabs::-webkit-scrollbar { display:none; }
+.sectiontabs a { flex:none; }
+.crumbs { margin:6px 0 0; } .crumbs a { color:var(--muted); }
+#headsearch { position:relative; }
+.headsearch { display:flex; align-items:center; gap:6px; color:var(--muted); }
+.headsearch input { width:min(34vw, 300px); padding:6px 10px; }
+.hslist { position:absolute; top:calc(100% + 6px); right:0; z-index:40; list-style:none; margin:0; padding:4px; min-width:340px; max-width:92vw; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); }
+.hslist a { display:flex; justify-content:space-between; gap:12px; padding:8px 10px; border-radius:8px; text-decoration:none; color:var(--fg); }
+.hslist a span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.hslist a span.small { color:var(--muted); flex:none; }
+.hslist a:hover, .hslist a[aria-selected="true"] { background:var(--surface-2); }
+@media (max-width: 820px) {
+  header h1, #navcurrent { display:none; }
+  #headsearch { flex:1; min-width:0; }
+  .headsearch input { width:100%; min-height:44px; font-size:16px; }      /* 16px: iPhone Safari does not zoom into the field */
+  .hslist { left:0; right:0; min-width:0; }
+  .hslist a { min-height:44px; align-items:center; }
+  #sectionbar { padding:10px 16px 0; }
+  .sectiontabs a { padding:10px 12px; }
+  #navtray .navspacer { display:none; }
+}
+header > #headsearch { order:1; } #navtray > .whoami, #theme-slot { order:2; }      /* desktop: title, menu, search, then account and theme */
+
+/* the header on one line at desktop widths: the menu does not wrap; the search and theme picker give way first */
+@media (min-width: 821px) {
+  header nav { flex-wrap:nowrap; white-space:nowrap; }
+  .headsearch input { width:clamp(140px, 18vw, 280px); }
+  #theme-slot .theme { font-size:0; gap:0; } #theme-slot .theme select { font-size:14px; }      /* the word Theme hidden; the select keeps its aria-label */
+  #theme-slot select { max-width:150px; }
+}
+@media (max-width: 820px) {
+  #headsearch { position:static; }                     /* the suggestions span the screen under the header, not under the box */
+  .hslist { top:100%; left:12px; right:12px; }
+  .hslist a span:first-child { white-space:normal; }
+}
+
+/* desktop header widths: the menu never shrinks under the search box; as the window narrows the title goes first, then the other sections' words */
+@media (min-width: 821px) {
+  header { flex-wrap:nowrap; gap:8px 18px; }
+  header nav { flex:0 0 auto; }
+  header > #headsearch { margin-left:auto; }
+}
+@media (min-width: 821px) and (max-width: 1499px) { header h1 { display:none; } }
+header h1 { white-space:nowrap; }
+@media (min-width: 821px) and (max-width: 1099px) {
+  nav a:not([aria-current="page"]) .navlabel { display:none; }
+  nav a { padding:6px 9px; }
+  .headsearch input { width:clamp(120px, 20vw, 220px); }
+}

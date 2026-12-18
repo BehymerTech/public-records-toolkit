@@ -1,117 +1,105 @@
 [
- {
-  "id": "dashboard",
-  "title": "Dashboard",
-  "module": "/pages/dashboard.js"
- },
- {
-  "id": "triage",
-  "title": "Triage",
-  "module": "/pages/actions.js",
-  "description": "The work queue: records requests, outreach, drafts, follow-ups and AI suggestions to review; confirm statuses.",
-  "group": "Work"
- },
- {
-  "id": "search",
-  "title": "Search",
-  "module": "/pages/search.js",
-  "description": "Full-text search across the evidence, with highlighted passages.",
-  "group": "Work"
- },
- {
-  "id": "workflows",
-  "title": "Workflows",
-  "module": "/pages/workflows.js",
-  "description": "Collect: the dropbox, the workflows that file what you drop, and the connectors that fetch records (a sub-page).",
-  "group": "Work"
- },
- {
-  "id": "evidence",
-  "title": "Evidence",
-  "module": "/pages/evidence.js",
-  "description": "Evidence items: search, read the text, open the originals, see what cites them.",
-  "group": "Case"
- },
- {
-  "id": "entities",
-  "title": "Entities",
-  "module": "/pages/entities.js",
-  "description": "People, businesses and addresses (entities) with every fact and its source.",
-  "group": "Case"
- },
- {
-  "id": "findings",
-  "title": "Findings",
-  "module": "/pages/findings.js",
-  "description": "Findings about people and organizations, and the claims the work rests on.",
-  "group": "Case"
- },
- {
-  "id": "documents",
-  "title": "Documents",
-  "module": "/pages/documents.js",
-  "description": "The case's own reports, profiles and visualizations.",
-  "group": "Case"
- },
- {
-  "id": "caserules",
-  "title": "Case rules",
-  "module": "/pages/caserules.js",
-  "icon": "tag",
-  "description": "Standing handling rules for particular records: internal only, counsel first, ask first, rumor, withheld words; enforced when anything leaves the case.",
-  "group": "Case"
- },
- {
-  "id": "timeline",
-  "title": "Timeline",
-  "module": "/pages/timeline.js",
-  "description": "Pick people and dated facts and plot them on a timeline.",
-  "group": "Analyze"
- },
- {
-  "id": "connections",
-  "title": "Connections",
-  "module": "/pages/connections.js",
-  "description": "A graph of how people, organizations and records connect.",
-  "group": "Analyze"
- },
- {
-  "id": "boards",
-  "title": "Boards",
-  "module": "/pages/boards.js",
-  "description": "Governing bodies: who votes with whom (heat map, trends, member profiles, motions) and the board notes behind them.",
-  "group": "Analyze"
- },
- {
-  "id": "share",
-  "title": "Share",
-  "module": "/pages/share.js",
-  "description": "Build a bundle of chosen people, facts and original documents to send yourself.",
-  "group": "Analyze"
- },
- {
-  "id": "tables",
-  "title": "Tables",
-  "module": "/pages/tables.js",
-  "description": "CSV files from the case loaded as searchable, sortable tables. Lives under Documents.",
-  "nav": false
- },
- {
-  "id": "help",
-  "title": "Help",
-  "module": "/pages/help.js",
-  "description": "The README, suggested workflows and reference pages, rendered from the Markdown files."
- },
- {
-  "id": "settings",
-  "title": "Settings",
-  "module": "/pages/settings.js",
-  "description": "API tokens for the sources, users and passwords, the server (restart, other settings), and Logs: what ran, with the raw log files for troubleshooting."
- },
- {
-  "id": "view",
-  "title": "View",
-  "module": "/pages/view.js",
-  "nav": false
- }
+  {
+    "id": "dashboard",
+    "title": "Dashboard",
+    "module": "/pages/dashboard.js"
+  },
+  {
+    "id": "triage",
+    "title": "Triage",
+    "module": "/pages/actions.js",
+    "description": "The work queue: records requests, outreach, drafts, follow-ups and AI suggestions to review; confirm statuses."
+  },
+  {
+    "id": "search",
+    "title": "Search",
+    "module": "/pages/search.js",
+    "description": "Full-text search across the evidence, with highlighted passages."
+  },
+  {
+    "id": "workflows",
+    "title": "Workflows",
+    "module": "/pages/workflows.js",
+    "description": "Collect: the dropbox, the workflows that file what you drop, and the connectors that fetch records (a sub-page)."
+  },
+  {
+    "id": "evidence",
+    "title": "Evidence",
+    "module": "/pages/evidence.js",
+    "description": "Evidence items: search, read the text, open the originals, see what cites them."
+  },
+  {
+    "id": "entities",
+    "title": "Entities",
+    "module": "/pages/entities.js",
+    "description": "People, businesses and addresses (entities) with every fact and its source."
+  },
+  {
+    "id": "findings",
+    "title": "Findings",
+    "module": "/pages/findings.js",
+    "description": "Findings about people and organizations, and the claims the work rests on."
+  },
+  {
+    "id": "documents",
+    "title": "Documents",
+    "module": "/pages/documents.js",
+    "description": "The case's own reports, profiles and visualizations."
+  },
+  {
+    "id": "caserules",
+    "title": "Case rules",
+    "module": "/pages/caserules.js",
+    "icon": "tag",
+    "description": "Standing handling rules for particular records: internal only, counsel first, ask first, rumor, withheld words; enforced when anything leaves the case."
+  },
+  {
+    "id": "timeline",
+    "title": "Timeline",
+    "module": "/pages/timeline.js",
+    "description": "Pick people and dated facts and plot them on a timeline."
+  },
+  {
+    "id": "connections",
+    "title": "Connections",
+    "module": "/pages/connections.js",
+    "description": "A graph of how people, organizations and records connect."
+  },
+  {
+    "id": "boards",
+    "title": "Boards",
+    "module": "/pages/boards.js",
+    "description": "Governing bodies: who votes with whom (heat map, trends, member profiles, motions) and the board notes behind them."
+  },
+  {
+    "id": "share",
+    "title": "Share",
+    "module": "/pages/share.js",
+    "description": "Build a bundle of chosen people, facts and original documents to send yourself."
+  },
+  {
+    "id": "tables",
+    "title": "Tables",
+    "module": "/pages/tables.js",
+    "description": "CSV files from the case loaded as searchable, sortable tables. Lives under Documents.",
+    "nav": false
+  },
+  {
+    "id": "help",
+    "title": "Help",
+    "module": "/pages/help.js",
+    "description": "The README, suggested workflows and reference pages, rendered from the Markdown files."
+  },
+  {
+    "id": "settings",
+    "title": "Settings",
+    "module": "/pages/settings.js",
+    "description": "API tokens for the sources, users and passwords, the server (restart, other settings), and Logs: what ran, with the raw log files for troubleshooting."
+  },
+  {
+    "id": "view",
+    "title": "View",
+    "module": "/pages/view.js",
+    "nav": false
+  }
 ]
