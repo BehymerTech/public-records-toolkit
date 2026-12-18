@@ -9,7 +9,9 @@
 #   LOCAL_ONLY decides who may open the profile browser while you sign in: true = this machine only (127.0.0.1); false = anyone on the local network (the launcher prints
 #   the address to open from another computer; BT_BIND picks one interface). The crawler puts NO password on that page: while it is open, whoever reaches it controls the
 #   signed-in browser, so it closes by itself after BT_PROFILE_MINUTES (default 20) and false belongs on a network you trust. Per run: LOCAL_ONLY=false prt-browsertrix profile ...
-#   Limits (seconds): BT_BEHAVIOR_TIMEOUT (scrolling, default 900) and BT_TIMEOUT (whole page, default 1500); other crawler options may follow the command, but not these two.
+#   Limits (seconds): BT_BEHAVIOR_TIMEOUT (scrolling, default 900) and BT_TIMEOUT (how long ONE PAGE may take to load: the crawler's --timeout, default 1500 here; the toolkit
+#   passes 60). Other crawler options may follow the command, but not these two: the toolkit adds --waitUntil load (signed-in sites never go quiet), --postLoadDelay and
+#   --timeLimit (the whole capture).
 #   Everything lives in $BT_HOME (default ~/browsertrix): profiles/ (saved logins: treat them like passwords) and crawls/.
 #   (Written without heredocs so it builds with the classic Docker builder as well as BuildKit: the two scripts are written by printf below.)
 FROM webrecorder/browsertrix-crawler:latest

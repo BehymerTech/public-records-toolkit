@@ -82,13 +82,15 @@ export async function render(root, api) {
     const lan = h("input", { type: "checkbox", id: "bt-lan" }); lan.checked = !set.local_only;
     const mins = h("input", { type: "number", min: 1, max: 240, value: set.profile_minutes, class: "w5", "aria-label": "Minutes" });
     const home = h("input", { size: 50, value: set.home, "aria-label": "Folder" }), image = h("input", { size: 20, value: set.image, "aria-label": "Image name" });
-    const bt = h("input", { type: "number", min: 10, value: set.behavior_timeout, class: "w6", "aria-label": "Scroll seconds" }), tt = h("input", { type: "number", min: 60, value: set.timeout, class: "w6", "aria-label": "Page seconds" });
+    const bt = h("input", { type: "number", min: 10, value: set.behavior_timeout, class: "w6", "aria-label": "Scroll seconds" }), tt = h("input", { type: "number", min: 60, value: set.timeout, class: "w6", "aria-label": "Capture seconds" });
+    const pl = h("input", { type: "number", min: 10, value: set.page_load, class: "w6", "aria-label": "Page load seconds" });
     const save = h("button", { class: "primary", type: "button" }, "Save setup");
-    save.addEventListener("click", () => act(() => api.put("/api/browser/settings", { local_only: !lan.checked, profile_minutes: +mins.value, home: home.value, image: image.value, behavior_timeout: +bt.value, timeout: +tt.value }), "Setup saved."));
+    save.addEventListener("click", () => act(() => api.put("/api/browser/settings", { local_only: !lan.checked, profile_minutes: +mins.value, home: home.value, image: image.value, behavior_timeout: +bt.value, page_load: +pl.value, timeout: +tt.value }), "Setup saved."));
     card.append(h("div", {}, lan, h("label", { for: "bt-lan" }, " Allow the sign-in browser on the local network"), h("p", { class: "small" }, "Off (recommended): only this computer can open it. On: anyone on your network who can reach this server can open it while a sign-in is running. It has no password of its own, so it closes by itself after the time below.")),
       h("p", {}, h("label", {}, "Close an open sign-in after ", mins, " minutes")),
       h("p", {}, h("label", {}, "Saved logins and captures are kept in ", home)),
-      h("p", {}, h("label", {}, "Docker image ", image), " ", h("label", {}, "Scroll up to ", bt, " s"), " ", h("label", {}, "Whole page up to ", tt, " s")), save);
+      h("p", {}, h("label", {}, "Docker image ", image), " ", h("label", {}, "Wait for a page to load up to ", pl, " s"), " ", h("label", {}, "Scroll up to ", bt, " s"), " ", h("label", {}, "Whole capture up to ", tt, " s")),
+      h("p", { class: "small" }, "A page counts as loaded when the browser says so; signed-in sites such as LinkedIn keep loading in the background, so the capture does not wait for them to go quiet. If a page is still loading at the limit, what has arrived is kept."), save);
     return card;
   }
   await draw();

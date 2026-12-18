@@ -112,6 +112,16 @@ class AccountChrome(unittest.TestCase):
         self.assertEqual(n, 8); self.assertNotIn("Pat Pal", text); self.assertNotIn("solo3", text)
         self.assertIn("934\nfollowers", text); self.assertIn("Meta", text)
 
+    def test_the_page_load_limit_is_a_setting_of_its_own(self):
+        case = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, case)
+        self.assertEqual(browsersvc.settings(case)["page_load"], 60)
+        self.assertEqual(browsersvc.set_settings(case, page_load="45")["page_load"], 45)
+        with self.assertRaises(ValueError):
+            browsersvc.set_settings(case, page_load=0)
+        env, extra = browsersvc.crawl_options(45, 900, 1500)
+        self.assertEqual(env, ["-e", "BT_BEHAVIOR_TIMEOUT=900", "-e", "BT_TIMEOUT=45"])
+        self.assertEqual(extra[extra.index("--timeLimit") + 1], "1500")
+
     def test_a_crawl_blocks_chat_scrubs_the_wacz_and_keeps_its_hashes_right(self):
         import hashlib
         case = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, case)
@@ -124,6 +134,10 @@ class AccountChrome(unittest.TestCase):
         wacz = browsersvc.crawl(case, "facebook", "https://www.facebook.com/target")
         run = next(a for a in f.calls if a[:2] == ["docker", "run"])
         self.assertEqual(run[-2:], ["--config", "/data/prt-block-rules.yaml"])
+        # the crawler's --timeout (BT_TIMEOUT) is ONE page's load time: it gets the short page-load limit, and the whole capture is --timeLimit
+        self.assertIn("BT_TIMEOUT=60", run); self.assertNotIn("BT_TIMEOUT=1500", run)
+        self.assertEqual(run[run.index("--timeLimit") + 1], "1500")
+        self.assertEqual(run[run.index("--waitUntil") + 1], "load")       # not networkidle: a signed-in site never goes quiet
         self.assertIn("edge-chat", (case / "bt" / "crawls" / "prt-block-rules.yaml").read_text())
         text = browsersvc.wacz_text(wacz)
         self.assertNotIn("Pat Friend", text); self.assertIn("Target Person", text)

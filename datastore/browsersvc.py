@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DOCKERFILE = ROOT / "docker" / "browsertrix" / "Dockerfile"
 CONTAINER = "prt-browser-login"
-DEFAULTS = {"local_only": True, "image": "prt-browsertrix", "home": "", "profile_minutes": 20, "behavior_timeout": 900, "timeout": 1500, "port": 9223, "vnc_port": 6080}
+DEFAULTS = {"local_only": True, "image": "prt-browsertrix", "home": "", "profile_minutes": 20, "behavior_timeout": 900, "page_load": 60, "timeout": 1500, "port": 9223, "vnc_port": 6080}
 LOG_MAX = 2_000_000
 _LOCK = threading.Lock()
 BUILD = {"state": "idle", "started": "", "message": ""}
@@ -61,7 +61,7 @@ def set_settings(case, **kw):
             continue
         if k == "local_only":
             v = bool(v)
-        elif k in ("profile_minutes", "behavior_timeout", "timeout", "port", "vnc_port"):
+        elif k in ("profile_minutes", "behavior_timeout", "page_load", "timeout", "port", "vnc_port"):
             v = int(v)
             if v < 1 or (k.endswith("port") and v > 65535):
                 raise ValueError(f"{k} is out of range")
@@ -236,8 +236,21 @@ def ready(case, url):
     d = docker_state(case)
     return bool(profile_for(case, url)) and d["installed"] and d["running"] and d["image"]
 
-def crawl(case, profile, url, name=None, behavior_timeout=None, timeout=None):
-    """Capture one page with a saved login. Returns the host path of the .wacz. Raises ValueError (with the reason) when it cannot."""
+# How the crawler decides a page has loaded. Its default also waits for the network to go quiet, which a signed-in social site (LinkedIn,
+# Facebook) never does: it keeps polling, so every capture used up the whole page-load allowance. "load" is the browser's own load event;
+# the short pause after it lets the page's scripts draw the profile before the text is read and the scrolling starts.
+WAIT_UNTIL, POST_LOAD_DELAY = "load", 5
+
+def crawl_options(page_load, behavior_timeout, timeout):
+    """The crawler's options for one capture. Its --timeout (BT_TIMEOUT in the image) is the time ONE PAGE may take to load, not the whole run:
+    `page_load` goes there, and `timeout` (the whole capture) is enforced with --timeLimit, so a slow page no longer holds a capture for 25 minutes."""
+    env = ["-e", f"BT_BEHAVIOR_TIMEOUT={int(behavior_timeout)}", "-e", f"BT_TIMEOUT={int(page_load)}"]
+    extra = ["--waitUntil", WAIT_UNTIL, "--postLoadDelay", str(POST_LOAD_DELAY), "--timeLimit", str(int(timeout))]
+    return env, extra
+
+def crawl(case, profile, url, name=None, behavior_timeout=None, timeout=None, page_load=None):
+    """Capture one page with a saved login. Returns the host path of the .wacz. Raises ValueError (with the reason) when it cannot.
+    Limits in seconds: `page_load` for the page to load, `behavior_timeout` for the scrolling, `timeout` for the whole capture."""
     from . import capture
     n = safe_name(profile); url = capture.check_url(url, allow_private=False)
     st = docker_state(case)
@@ -249,10 +262,12 @@ def crawl(case, profile, url, name=None, behavior_timeout=None, timeout=None):
     out = name or time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + re.sub(r"[^A-Za-z0-9]+", "-", re.sub(r"^https?://", "", url))[:40]
     (home / "crawls").mkdir(parents=True, exist_ok=True)
     (home / "crawls" / "prt-block-rules.yaml").write_text(block_rules_yaml())     # chat and realtime connections of the signed-in account are not loaded
-    args = ["docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp", "-e", f"BT_BEHAVIOR_TIMEOUT={behavior_timeout or s['behavior_timeout']}", "-e", f"BT_TIMEOUT={timeout or s['timeout']}",
-            "-v", f"{home / 'profiles'}:/data/profiles", "-v", f"{home / 'crawls'}:/data", s["image"], "crawl", n, url, out, "--config", "/data/prt-block-rules.yaml"]
+    total = int(timeout or s["timeout"])
+    env, extra = crawl_options(page_load or s["page_load"], behavior_timeout or s["behavior_timeout"], total)
+    args = ["docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp", *env,
+            "-v", f"{home / 'profiles'}:/data/profiles", "-v", f"{home / 'crawls'}:/data", s["image"], "crawl", n, url, out, *extra, "--config", "/data/prt-block-rules.yaml"]
     log(case, f"crawl {n}: {url}")
-    code, text = run_cmd(args, int(timeout or s["timeout"]) + 300, stream=lambda l: log(case, "crawl: " + _short(l)))
+    code, text = run_cmd(args, total + 300, stream=lambda l: log(case, "crawl: " + _short(l)))
     wacz = home / "crawls" / "collections" / out / f"{out}.wacz"
     if code != 0 or not wacz.exists():
         log(case, f"crawl {n}: FAILED (exit {code})")
@@ -342,7 +357,7 @@ def wacz_text(path, limit=200000):
 def test_login(case, name, url):
     """Capture `url` quickly with the saved login and say whether what came back is the real page or a login wall. Records the answer on the saved login."""
     from . import capture
-    wacz = crawl(case, name, url, behavior_timeout=15, timeout=240)
+    wacz = crawl(case, name, url, behavior_timeout=15, timeout=240, page_load=60)
     text = wacz_text(wacz)
     why = capture.wall_reason(text, "", 200, check_length=False) if text.strip() else "the page came back with no text"
     ok = not why
