@@ -4,8 +4,9 @@ A page captured with a saved login also shows what belongs to the account that i
 friends and what they reacted to), its friend requests, its chats. None of that is about the page being captured, and it is personal to the
 investigator. Three layers, used by datastore/browsersvc.py:
 
-1. BLOCK_RULES: the crawler does not load the chat and realtime connections (Facebook, Instagram), so presence and messages never reach the archive.
-2. scrub_text(text, platform): removes the account's notification, friend-request and chat panels from a page's text. Used on the archive's
+1. BLOCK_RULES: the crawler does not load the chat and realtime connections (Facebook, Instagram, LinkedIn), so presence and messages never reach the archive.
+2. scrub_text(text, platform): removes the account's notification, friend-request and chat panels from a page's text (on LinkedIn also
+   sponsored items, which greet the account by name and name its connections, and the people suggested to it). Used on the archive's
    page list (pages/pages.jsonl) before the capture is filed, so the evidence text, search and the AI pass never see them.
 3. leaks(text): phrases that still point at the signed-in account ("reacted to your post", "sent you a friend request"); the capture is filed
    with a warning naming them, so a person can check before anything is shared.
@@ -26,6 +27,9 @@ BLOCK_RULES = [
     r"instagram\.com/direct",
     r"instagram\.com/api/v1/direct_v2",
     r"edge-chat\.instagram\.com",
+    r"linkedin\.com/realtime",
+    r"linkedin\.com/voyager/api/messaging",
+    r"linkedin\.com/voyager/api/voyagerMessaging",
 ]
 
 # A panel starts at one of these lines and runs while its lines look like the panel (with a short gap allowed for names).
@@ -48,14 +52,69 @@ _HEADER = re.compile(r"\d[\d.,]*\s?[KM]?\s+(followers|following|friends|likes|me
 
 # Phrases that, left in a capture's text, mean the signed-in account's own activity is still there.
 _LEAK = re.compile(r"reacted to your|likes? your (comment|post)|commented on your|sent you a friend request|mutual friends?|tagged you|mentioned you|"
-                   r"started following you|requested to follow you|Number of unread notifications|Active now", re.I)
+                   r"started following you|requested to follow you|Number of unread notifications|Active now|"
+                   r"other connections? also follows?|is a mutual connection|mutual connections|explore relevant opportunities|messaging overlay", re.I)
 
 def platform_of(url):
     u = (url or "").lower()
-    return "facebook" if "facebook.com" in u else "instagram" if "instagram.com" in u else ""
+    return "facebook" if "facebook.com" in u else "instagram" if "instagram.com" in u else "linkedin" if "linkedin.com" in u else ""
+
+# LinkedIn lays a page out in named sections. These belong to the signed-in account, not the profile: the messaging panel, sponsored items
+# (which greet the account by first name and name its connections: "Pat & 4 other connections also follow ..."), the people LinkedIn suggests
+# to the account, the ad menu, and the mutual-connection line under a profile's name. "More profiles for you" (people who viewed this profile
+# also viewed) is about the profile and is kept.
+_LI_DROP = re.compile(r"^(Status is (online|offline|away)|Promoted|People you may know|Explore Premium profiles|Ad Options)$")
+_LI_END = re.compile(r"^(More profiles for you|Experience|Education|Activity|About|Licenses & certifications|Volunteering|Skills|Interests|"
+                     r"Recommendations|Projects|Publications|Honors & awards|Languages|Organizations|Courses|Skip to search|Skip to main content|"
+                     r"\d+ notifications?( total)?)$")
+_LI_AD_MENU_END = re.compile(r"^Submit$")
+_LI_FOOTER = re.compile(r"^Accessibility$")
+_LI_FOOTER_END = re.compile(r"^正體中文 \(Chinese \(Traditional\)\)$")
+
+def _linkedin(lines, keep):
+    n, i = len(lines), 0
+    while i < n:
+        t = lines[i].strip()
+        if _LI_DROP.match(t):
+            end = _LI_AD_MENU_END if t == "Ad Options" else None
+            j = i + 1
+            while j < n:
+                u = lines[j].strip()
+                if u.startswith("URL: ") or _LI_END.match(u):
+                    break                                       # a section of the profile, or the next page: never part of the panel
+                if end is not None:
+                    if end.match(u) or j - i > 20:              # the ad menu is about a dozen lines; without its closing line it stops there
+                        j += 1; break
+                elif _LI_DROP.match(u) and u != "Promoted":
+                    break
+                j += 1
+            for k in range(i, j):
+                keep[k] = False
+            i = j
+            continue
+        if re.match(r"^is a mutual connection$|^(and )?\d+ other mutual connections?$", t, re.I) and i > 0:
+            keep[i - 1] = keep[i] = False                       # "<a connection of the account>" / "is a mutual connection"
+        if re.match(r"^, explore relevant opportunities with$", t) and i > 0:
+            keep[i - 1] = keep[i] = False                       # "<the account's first name>" / ", explore relevant opportunities with"
+        if re.match(r"^& \d+ other connections? also follows?\b", t) and i > 0:
+            keep[i - 1] = keep[i] = False
+        if _LI_FOOTER.match(t) and i > 0 and lines[i - 1].strip() == "About":
+            j = i
+            while j < n and not _LI_FOOTER_END.match(lines[j].strip()):
+                j += 1
+            if j < n:                                           # LinkedIn's site footer and language list: noise, no names
+                for k in range(i - 1, j + 1):
+                    keep[k] = False
+                i = j + 1
+                continue
+        i += 1
 
 def scrub_text(text, platform):
     """(text without the signed-in account's panels, number of lines removed). Unknown platforms are returned unchanged."""
+    if platform == "linkedin" and text:
+        lines = text.split("\n"); keep = [True] * len(lines)
+        _linkedin(lines, keep)
+        return "\n".join(l for l, k in zip(lines, keep) if k), keep.count(False)
     starts = [re.compile(rf"^\s*{s}\s*$", re.I) for s in _START.get(platform, [])]
     if not starts or not text:
         return text or "", 0

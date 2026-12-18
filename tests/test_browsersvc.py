@@ -2,7 +2,7 @@ import json, shutil, sys, tempfile, unittest, zipfile
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from datastore import browsersvc, capture, ingest, socialcap, store
+from datastore import accountchrome, browsersvc, capture, ingest, socialcap, store
 
 class Fake:
     """Stands in for docker: records commands; a crawl writes a .wacz holding the page text it is told to."""
@@ -111,6 +111,34 @@ class AccountChrome(unittest.TestCase):
         text, n = accountchrome.scrub_text(ig, "instagram")
         self.assertEqual(n, 8); self.assertNotIn("Pat Pal", text); self.assertNotIn("solo3", text)
         self.assertIn("934\nfollowers", text); self.assertIn("Meta", text)
+
+    LI_PAGE = "\n".join(["0 notifications", "Skip to search", "Home", "Network", "Jobs", "Messaging", "Notifications", "Me", "Ada Quennell",
+        "Owner at Dunmorrow Signs", "Dunmorrow Signs · Riverton College", "Riverton, Ohio, United States", "500+", "connections", "Bram",
+        "is a mutual connection", "Connect", "Experience", "Owner", "Dunmorrow Signs", "Jan 2019 - Present", "Sign Painter", "Twinley Works",
+        "Ad Options", "Why am I seeing this ad?", "Hide or report this ad", "Submit", "More profiles for you", "Ines Varga", "· 3rd",
+        "Office Manager at Dunmorrow Signs", "People you may know", "From Ada's school", "Cato Ashdown", "Student at Riverton College", "Connect",
+        "Explore Premium profiles", "Orla Wren", "Follow", "About", "Accessibility", "Careers", "LinkedIn Corporation © 2026", "Select language",
+        "English (English)", "正體中文 (Chinese (Traditional))", "Status is online", "Messaging",
+        "You are on the messaging overlay. Press enter to open the list of conversations.", "Compose message", "Pat",
+        ", explore relevant opportunities with", "Riverton Health", "Promoted", "Wren", "& 4 other connections also follow Riverton Bank"])
+
+    def test_linkedin_keeps_the_profile_and_drops_the_signed_in_accounts_panels(self):
+        out, n = accountchrome.scrub_text(self.LI_PAGE, accountchrome.platform_of("https://www.linkedin.com/in/ada-quennell/"))
+        for kept in ["Ada Quennell", "Riverton, Ohio, United States", "500+", "Experience", "Twinley Works", "Jan 2019 - Present",
+                     "More profiles for you", "Ines Varga", "Office Manager at Dunmorrow Signs"]:
+            self.assertIn(kept, out)
+        for gone in ["Bram", "mutual connection", "Cato Ashdown", "People you may know", "Orla Wren", "messaging overlay", "Pat\n",
+                     "explore relevant opportunities", "other connections also follow", "Why am I seeing this ad", "Select language"]:
+            self.assertNotIn(gone, out)
+        self.assertEqual(accountchrome.leaks(out), []); self.assertGreater(n, 20)
+        self.assertIn("is a mutual connection", accountchrome.leaks(self.LI_PAGE))
+
+    def test_a_linkedin_profile_capture_also_takes_its_full_list_pages(self):
+        pages = browsersvc.companion_pages("https://www.linkedin.com/in/ada-quennell?utm_source=share_via")
+        self.assertEqual(pages[0], "https://www.linkedin.com/in/ada-quennell/details/experience/")
+        self.assertIn("https://www.linkedin.com/in/ada-quennell/details/education/", pages)
+        self.assertEqual(browsersvc.companion_pages("https://www.linkedin.com/in/ada-quennell/details/experience/"), [])
+        self.assertEqual(browsersvc.companion_pages("https://www.facebook.com/ada.quennell"), [])
 
     def test_the_page_load_limit_is_a_setting_of_its_own(self):
         case = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, case)

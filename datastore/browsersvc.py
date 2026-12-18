@@ -241,6 +241,21 @@ def ready(case, url):
 # the short pause after it lets the page's scripts draw the profile before the text is read and the scrolling starts.
 WAIT_UNTIL, POST_LOAD_DELAY = "load", 5
 
+# A LinkedIn profile shows only the first few jobs, schools and certifications; "Show all" opens a separate page for each, which lists them in
+# full without scrolling (LinkedIn scrolls inside its own panel, which the crawler's scroller cannot move). A capture of a profile takes these
+# pages too, in the same .wacz.
+LINKEDIN_DETAILS = ("experience", "education", "volunteering-experiences", "certifications")
+_LINKEDIN_PROFILE = re.compile(r"^https?://(?:[a-z]{2,3}\.)?linkedin\.com/in/([^/?#]+)/?(?:[?#].*)?$", re.I)
+
+def companion_pages(url):
+    """The extra pages a capture of `url` also takes: a LinkedIn profile's full-list pages (experience, education ...). [] for anything else,
+    including a LinkedIn details page itself."""
+    m = _LINKEDIN_PROFILE.match(url or "")
+    if not m:
+        return []
+    base = f"https://www.linkedin.com/in/{m.group(1)}/"
+    return [f"{base}details/{d}/" for d in LINKEDIN_DETAILS]
+
 def crawl_options(page_load, behavior_timeout, timeout):
     """The crawler's options for one capture. Its --timeout (BT_TIMEOUT in the image) is the time ONE PAGE may take to load, not the whole run:
     `page_load` goes there, and `timeout` (the whole capture) is enforced with --timeLimit, so a slow page no longer holds a capture for 25 minutes."""
@@ -264,6 +279,8 @@ def crawl(case, profile, url, name=None, behavior_timeout=None, timeout=None, pa
     (home / "crawls" / "prt-block-rules.yaml").write_text(block_rules_yaml())     # chat and realtime connections of the signed-in account are not loaded
     total = int(timeout or s["timeout"])
     env, extra = crawl_options(page_load or s["page_load"], behavior_timeout or s["behavior_timeout"], total)
+    for page in companion_pages(url):
+        extra += ["--url", page]
     args = ["docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp", *env,
             "-v", f"{home / 'profiles'}:/data/profiles", "-v", f"{home / 'crawls'}:/data", s["image"], "crawl", n, url, out, *extra, "--config", "/data/prt-block-rules.yaml"]
     log(case, f"crawl {n}: {url}")
