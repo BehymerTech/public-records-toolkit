@@ -11,6 +11,15 @@ export function h(tag, attrs = {}, ...kids) {
   return el;
 }
 
+// A confidence level as a lozenge in the Traffic Light Protocol style (black pill, coloured capitals, the same in every theme):
+// high = TLP green, medium = TLP amber, low = TLP red. Anything else is shown as plain text.
+const TLP = { high: ["High", "green"], medium: ["Med", "amber"], med: ["Med", "amber"], low: ["Low", "red"] };
+export function confidenceTag(level) {
+  const t = TLP[String(level || "").toLowerCase()];
+  if (!t) return h("span", {}, level ? `${level} confidence` : "");
+  return h("span", { class: "tlp tlp-" + t[1], title: `${t[0] === "Med" ? "Medium" : t[0]} confidence`, "aria-label": `${t[0] === "Med" ? "Medium" : t[0]} confidence` }, t[0]);
+}
+
 // Turn EV-NNNN mentions in text into links to the Evidence page. Returns an array of nodes/strings for h().
 export function evLinks(text) {
   return String(text ?? "").split(/(EV-\d{4})/).map((part) => /^EV-\d{4}$/.test(part) ? h("a", { href: "#evidence/" + part }, part) : part);

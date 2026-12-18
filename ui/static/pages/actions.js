@@ -2,7 +2,7 @@
 import { leave } from "/effects.js";
 import { icon } from "/icons.js";
 import { speakButton } from "/speak.js";
-import { h, qs, evLinks, sortHead, commentsPanel, md } from "/app.js";
+import { h, qs, evLinks, sortHead, commentsPanel, md, confidenceTag } from "/app.js";
 
 const STATUSES = ["new", "pending", "with_agency", "on_hold", "complete"];
 const DEFAULT_STATUS = "new,pending,with_agency,on_hold";                                       // everything but complete
@@ -295,7 +295,7 @@ export async function render(root, api, arg = "") {
         use: Object.fromEntries(picks.filter((x) => x.sel.value.startsWith("use:")).map((x) => [x.m.slot, x.sel.value.slice(4)])),
         create: Object.fromEntries(picks.filter((x) => x.sel.value.startsWith("new:")).map((x) => [x.m.slot, x.sel.value.slice(4)])) }), c.id);
       li.append(h("span", { class: "badge " + (c.status === "applied" ? "complete" : c.status === "proposed" ? "new" : "") }, LABEL[c.status] || c.status), " ", h("span", { class: c.status === "dismissed" ? "struck" : "" }, c.summary),
-        h("div", { class: "small" }, `${c.confidence} confidence · `, c.evidence ? h("a", { href: "#evidence/" + c.evidence }, c.evidence) : "", c._same ? " · same passage as the change above" : ` · “${c.quote}”`, c.reason && c.status === "proposed" ? " · " + c.reason : ""),
+        h("div", { class: "small" }, "Confidence ", confidenceTag(c.confidence), " · ", c.evidence ? h("a", { href: "#evidence/" + c.evidence }, c.evidence) : "", c._same ? " · same passage as the change above" : ` · “${c.quote}”`, c.reason && c.status === "proposed" ? " · " + c.reason : ""),
         h("div", { class: "small chgoutcome" }, outcome(c)), h("span", { class: "small chgstate", role: "status" }), h("span", { class: "small msg err chgerr" }), " ",
         c.status === "applied" ? btn("Undo", decide("undo", "undoing…")) : c.status === "proposed" && c.evidence && c.quote ? h("span", {},
           picks.length ? h("div", { class: "small chgcreate" }, "No record is named exactly this: ", picks.map((x) => h("div", {}, `“${x.m.name}” → `, x.sel)), btn("Apply with this choice", makeAndApply, "primary")) : btn("Apply", decide("apply", "applying…"), "primary"), " ", btn("Dismiss", decide("dismiss", "dismissing…"))) : "");

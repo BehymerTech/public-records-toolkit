@@ -7,3 +7,6 @@
 .plat-facebook { background:#1877f2; } .plat-instagram { background:#c13584; } .plat-x { background:#111418; } .plat-tiktok { background:#111418; } .plat-youtube { background:#e62117; }
 .plat-linkedin { background:#0a66c2; } .plat-threads { background:#111418; } .plat-bluesky { background:#1185fe; } .plat-mastodon { background:#6364ff; } .plat-reddit { background:#ff4500; }
 .plat-github { background:#24292f; } .plat-telegram { background:#26a5e4; } .plat-snapchat { background:#fffc00; color:#111418; } .plat-other { background:#6b7280; }
+
+/* Traffic Light Protocol (FIRST TLP 2.0) label colours: coloured text on black, fixed in every theme so a level always looks the same. */
+:root { --tlp-bg:#000000; --tlp-red:#ff2b2b; --tlp-amber:#ffc000; --tlp-green:#33ff00; }
