@@ -53,7 +53,8 @@ _HEADER = re.compile(r"\d[\d.,]*\s?[KM]?\s+(followers|following|friends|likes|me
 # Phrases that, left in a capture's text, mean the signed-in account's own activity is still there.
 _LEAK = re.compile(r"reacted to your|likes? your (comment|post)|commented on your|sent you a friend request|mutual friends?|tagged you|mentioned you|"
                    r"started following you|requested to follow you|Number of unread notifications|Active now|"
-                   r"other connections? also follows?|is a mutual connection|mutual connections|explore relevant opportunities|messaging overlay", re.I)
+                   r"other connections? also follows?|is a mutual connection|mutual connections|explore relevant opportunities|messaging overlay|"
+                   r"Unread Chats?|See all in Messenger|Waiting for this message|You sent an attachment|restore chat history", re.I)
 
 def platform_of(url):
     u = (url or "").lower()
@@ -120,9 +121,11 @@ def scrub_text(text, platform):
         return text or "", 0
     lines = text.split("\n")
     keep = [True] * len(lines)
+    if platform == "facebook":
+        _facebook(lines, keep)
     i = 0
     while i < len(lines):
-        if any(s.match(lines[i]) for s in starts):
+        if keep[i] and any(s.match(lines[i]) for s in starts):
             last, gap, j = i, 0, i + 1
             while j < len(lines) and gap <= _GAP and not _HEADER.search(lines[j]):
                 if _ITEM.search(lines[j].strip()):
@@ -147,6 +150,45 @@ def scrub_text(text, platform):
         _ig_suggestions(lines, keep)
     out = [l for l, k in zip(lines, keep) if k]
     return "\n".join(out), keep.count(False)
+
+# Facebook's Messenger panel (the signed-in account's own chats) can open a profile capture: "3 Unread Chats" ... a list of the account's
+# conversations ... "See all in Messenger". Every line of it is the account's, so the whole block goes. Facebook also spells some text one
+# character per line (dates and "Sponsored", scrambled against scraping) and repeats "Facebook" as image text: noise, removed.
+_FB_CHATS = re.compile(r"^(\d+ )?Unread Chats?$|^Chats$", re.I)
+_FB_CHATS_END = re.compile(r"^See all in Messenger$", re.I)
+
+def _facebook(lines, keep):
+    n, i = len(lines), 0
+    while i < n:
+        t = lines[i].strip()
+        if _FB_CHATS.match(t):
+            j = i + 1
+            while j < n and j - i <= 400 and not lines[j].startswith("URL: ") and not _FB_CHATS_END.match(lines[j].strip()):
+                j += 1
+            if j < n and _FB_CHATS_END.match(lines[j].strip()):
+                for k in range(i, j + 1):
+                    keep[k] = False
+                i = j + 1
+                continue
+        if len(t) <= 1:                                         # a run of one-character lines: scrambled text
+            j = i
+            while j < n and len(lines[j].strip()) <= 1:
+                j += 1
+            if j - i >= 8:
+                for k in range(i, j):
+                    keep[k] = False
+                i = j
+                continue
+        if t == "Facebook":
+            j = i
+            while j < n and lines[j].strip() == "Facebook":
+                j += 1
+            if j - i >= 3:
+                for k in range(i, j):
+                    keep[k] = False
+                i = j
+                continue
+        i += 1
 
 _HANDLE = re.compile(r"^[A-Za-z0-9._]{2,30}$")
 

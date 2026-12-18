@@ -122,6 +122,22 @@ class AccountChrome(unittest.TestCase):
         "You are on the messaging overlay. Press enter to open the list of conversations.", "Compose message", "Pat",
         ", explore relevant opportunities with", "Riverton Health", "Promoted", "Wren", "& 4 other connections also follow Riverton Bank"])
 
+    def test_facebook_drops_the_accounts_messenger_list_and_scrambled_text(self):
+        page = "\n".join(["URL: https://www.facebook.com/quennell.dunmorrow", "Title: (3) Facebook", "", "3 Unread Chats", "3", "Groups",
+            "Chat history is missing", "Enter your PIN to restore chat history.", "Forgot PIN?", "Active now", "Ada Twinley", "You:", "·", "58m",
+            "Bram Varga", "Unread message:", "Waiting for this message. This might take a while.", "·", "2h", "Ines Ashdown", "Gracias.", "·", "1d",
+            "Group chat: Riverton Updates", "https://www.instagram.com/reel/abc/", "Cato Orla", "You sent an attachment.", "·", "3d", "See all in Messenger",
+            "Quennell Dunmorrow", "4.7K", "followers", "•", "161", "following", "Work", "Riverton Schools", "Chief of Athletics", "Friends", "Wren Pat",
+            "15 mutual friends", "Posts", *(["Facebook"] * 6), *list("S\u034fn\u034fo\u034ft\u034fs"), "Shared with Public", "Our foundation event is coming."])
+        out, n = accountchrome.scrub_text(page, "facebook")
+        for gone in ("Ada Twinley", "Bram Varga", "Ines Ashdown", "Cato Orla", "Riverton Updates", "Unread Chats", "See all in Messenger", "restore chat history"):
+            self.assertNotIn(gone, out)
+        for kept in ("Quennell Dunmorrow", "4.7K", "Chief of Athletics", "Wren Pat", "Shared with Public", "Our foundation event is coming."):
+            self.assertIn(kept, out)
+        self.assertNotIn("Facebook\nFacebook", out); self.assertNotIn("\u034f", out)
+        self.assertEqual(accountchrome.leaks(out), ["mutual friends"])                 # the profile's friend list shows counts in common: named, not removed
+        self.assertIn("see all in messenger", accountchrome.leaks(page))
+
     def test_linkedin_keeps_the_profile_and_drops_the_signed_in_accounts_panels(self):
         out, n = accountchrome.scrub_text(self.LI_PAGE, accountchrome.platform_of("https://www.linkedin.com/in/ada-quennell/"))
         for kept in ["Ada Quennell", "Riverton, Ohio, United States", "500+", "Experience", "Twinley Works", "Jan 2019 - Present",
