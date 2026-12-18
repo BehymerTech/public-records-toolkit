@@ -12,7 +12,7 @@ from pathlib import Path
 from datastore import ingest, layout, store
 from . import connector, secrets
 
-SAFE_NAME = re.compile(r"^[\w][\w.\- ]{0,120}$")
+SAFE_NAME = re.compile(r"^[\w][\w.\- ()]{0,120}$")     # brackets allowed: the dropbox names a repeated file "name (1).pdf"
 
 RUN_LOCK = threading.Lock()      # evidence IDs are handed out one at a time, so only one run may write at once (UI runs and scheduled runs share this)
 

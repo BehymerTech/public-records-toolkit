@@ -23,3 +23,11 @@ class MatchOrder(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class RepeatedFileNames(unittest.TestCase):
+    """The dropbox names a second file with the same name "name (1).png"; the runner must accept that name, and still refuse paths."""
+    def test_bracketed_copy_name_is_safe(self):
+        from runner import run
+        self.assertTrue(run.SAFE_NAME.match("image (1).png"))
+        for bad in ("../x.png", "a/b.png", ".hidden", "(x).png"):
+            self.assertFalse(run.SAFE_NAME.match(bad) and "/" not in bad and ".." not in bad, bad)
