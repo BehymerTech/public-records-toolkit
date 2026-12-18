@@ -9,7 +9,7 @@ from . import _db
 
 MAX_FACTS, MAX_EVIDENCE, MAX_BYTES, HARD_MB = 300, 40, 100 * 1024 * 1024, 500
 MAX_LINKS = 200
-BIG_CAPTURE = 100 * 1024 * 1024     # a web capture (.wacz) larger than this goes as its extracted text unless the full capture is asked for
+BIG_CAPTURE = 100 * 1024 * 1024     # a web capture (.wacz) larger than this is left out unless large captures are asked for
 BIRTH = ("birth_date", "birth_year")
 EV_RE = re.compile(r"EV-\d{4}")
 
@@ -69,16 +69,13 @@ def collect(ctx, body):
             if r is None:
                 continue
             files = [dict(x) for x in con.execute("SELECT id, path, role, size_bytes, sha256 FROM evidence_files WHERE ev_id=? AND role='original' ORDER BY path", (ev,))] if b.get("include_originals") else []
-            as_text = []
-            if not b.get("full_captures"):                     # a very large web capture goes as the text read from it
-                for x in [x for x in files if x["path"].lower().endswith(".wacz") and (x["size_bytes"] or 0) > BIG_CAPTURE]:
-                    txt = "\n".join(t[0] or "" for t in con.execute("SELECT text_md FROM evidence_files WHERE ev_id=? AND role='text' AND text_md IS NOT NULL ORDER BY path", (ev,)))
-                    data = txt.encode()
-                    files[files.index(x)] = {"id": x["id"], "path": x["path"].rsplit(".", 1)[0] + ".txt", "role": "text", "size_bytes": len(data),
-                                             "sha256": hashlib.sha256(data).hexdigest(), "text": txt}
-                    as_text.append({"name": x["path"].replace("\\", "/").split("/")[-1], "size_bytes": x["size_bytes"], "sha256": x["sha256"]})
+            left_out = []
+            if not b.get("large_captures"):                    # a very large web capture stays in the case unless asked for
+                left_out = [{"name": x["path"].replace("\\", "/").split("/")[-1], "size_bytes": x["size_bytes"], "sha256": x["sha256"]}
+                            for x in files if x["path"].lower().endswith(".wacz") and (x["size_bytes"] or 0) > BIG_CAPTURE]
+                files = [x for x in files if not (x["path"].lower().endswith(".wacz") and (x["size_bytes"] or 0) > BIG_CAPTURE)]
             total += sum(x["size_bytes"] for x in files)
-            evidence.append({**dict(r), "files": files, "as_text": as_text, "why": str((b.get("ev_notes") or {}).get(ev, ""))[:400]})
+            evidence.append({**dict(r), "files": files, "left_out": left_out, "why": str((b.get("ev_notes") or {}).get(ev, ""))[:400]})
         names = unique_names([f["path"] for ev in evidence for f in ev["files"]])
         for f, n in zip([f for ev in evidence for f in ev["files"]], names):
             f["bundle_name"] = n
@@ -160,9 +157,9 @@ def summary(sel):
             out += [f"- **{ev['ev_id']}** {ev['title']} ({ev['type']}, tier {ev['tier'] or 'n/a'}). Source: {ev['source_location'] or 'not recorded'}. Collected {ev['collected'] or 'n/a'}."
                     + (f" [RUMOR: {ev['rumor']}]" if ev.get("rumor") else "") + (" The original is held back: it names something this case does not share." if ev.get("held") else "")]
             out += [f"  - why it is here: {ev['why']}"] if ev.get("why") else []
-            out += [f"  - original: `{x['bundle_name']}` (sha256 {x['sha256'][:16] or 'n/a'}…)" for x in ev["files"] if "text" not in x]
-            out += [f"  - text read from the web capture `{c['name']}` ({c['size_bytes'] // 1048576} MB, sha256 {(c['sha256'] or 'n/a')[:16]}…): `{x['bundle_name']}`. "
-                    "The full capture stays with the case and can be sent separately." for c, x in zip(ev.get("as_text") or [], [x for x in ev["files"] if "text" in x])]
+            out += [f"  - original: `{x['bundle_name']}` (sha256 {x['sha256'][:16] or 'n/a'}…)" for x in ev["files"]]
+            out += [f"  - not included: the web capture `{c['name']}` ({c['size_bytes'] // 1048576} MB, sha256 {(c['sha256'] or 'n/a')[:16]}…), too large to send this way; "
+                    "it stays with the case and can be sent separately." for c in ev.get("left_out") or []]
         out.append("")
     r = sel.get("rules") or {}
     if r.get("signed"):
@@ -184,11 +181,6 @@ def build_zip(ctx, sel):
         z.writestr("SUMMARY.md", summary(sel))
         for ev in sel["evidence"]:
             for f in ev["files"]:
-                if "text" in f:                                        # a large web capture, sent as its text
-                    name = f"originals/{f['bundle_name']}"
-                    z.writestr(name, f["text"])
-                    w.writerow([name, ev["ev_id"], f["sha256"], f["size_bytes"]])
-                    continue
                 p = (ctx.case_dir / f["path"]).resolve()
                 if root not in p.parents or not p.is_file():          # a stored path must stay inside the case folder
                     continue
@@ -205,7 +197,7 @@ def register(routes, ctx):
         except ValueError as e:
             return 400, {"error": str(e)}
         return 200, {"markdown": summary(sel), "people": len(sel["entities"]), "facts": sum(len(e["facts"]) for e in sel["entities"]),
-                     "evidence": [{"ev_id": e["ev_id"], "title": e["title"], "files": len(e["files"]), "as_text": len(e["as_text"])} for e in sel["evidence"]], "links": len(sel["links"]),
+                     "evidence": [{"ev_id": e["ev_id"], "title": e["title"], "files": len(e["files"]), "left_out": len(e["left_out"])} for e in sel["evidence"]], "links": len(sel["links"]),
                      "bytes": sel["bytes"], "skipped_birth": sel["skipped_birth"], "withheld_facts": sel["withheld_facts"],
                      "rules": {k: sel["rules"][k] for k in ("blocked", "needs_signoff", "signed", "may_release", "held_files")}, "refusal": caserules.refusal(sel["rules"])}
 

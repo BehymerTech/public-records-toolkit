@@ -1058,7 +1058,7 @@ class ShareApi(Base):
         finally:
             con = sqlite3.connect(self.db); con.execute("DELETE FROM links WHERE id LIKE 'ln-share-%'"); con.commit(); con.close()
 
-    def test_a_large_web_capture_goes_as_its_text_unless_asked_for_whole(self):
+    def test_a_large_web_capture_is_left_out_unless_asked_for(self):
         import io, zipfile
         from ui.api import share
         folder = self.case / "evidence" / "items" / "EV-0002-cap" / "originals"; folder.mkdir(parents=True, exist_ok=True)
@@ -1066,20 +1066,19 @@ class ShareApi(Base):
         con = sqlite3.connect(self.db)
         con.execute("INSERT OR IGNORE INTO evidence(ev_id,title,type) VALUES ('EV-0002','capture','document')")
         con.execute("INSERT INTO evidence_files(id,ev_id,path,role,ext,size_bytes,sha256,text_md) VALUES ('wz-1','EV-0002','evidence/items/EV-0002-cap/originals/page-capture.wacz','original','wacz',2002,'abc',NULL)")
-        con.execute("INSERT INTO evidence_files(id,ev_id,path,role,ext,size_bytes,sha256,text_md) VALUES ('wz-2','EV-0002','evidence/items/EV-0002-cap/page-capture.txt','text','txt',30,'def','Friends: Ines Varga, Cato Wren')")
-        con.execute("INSERT INTO evidence_files(id,ev_id,path,role,ext,size_bytes,sha256,text_md) VALUES ('wz-3','EV-0002','evidence/items/EV-0002-cap/content.md','content','md',30,'ghi','internal working note')")
         con.commit(); con.close()
         old = share.BIG_CAPTURE; share.BIG_CAPTURE = 1000
         try:
             body = {"ev_ids": ["EV-0002"], "include_originals": True}
             s, raw, _ = self.post_raw("/api/share/bundle", body)
             z = zipfile.ZipFile(io.BytesIO(raw))
-            self.assertIn("originals/page-capture.txt", z.namelist()); self.assertNotIn("originals/page-capture.wacz", z.namelist())
-            text = z.read("originals/page-capture.txt").decode()
-            self.assertIn("Ines Varga", text); self.assertNotIn("internal working note", text)
-            self.assertIn("text read from the web capture `page-capture.wacz`", z.read("SUMMARY.md").decode())
-            self.assertEqual(json.loads(self.post_raw("/api/share/preview", body)[1])["evidence"][0]["as_text"], 1)
-            s, raw, _ = self.post_raw("/api/share/bundle", {**body, "full_captures": True})
+            self.assertNotIn("originals/page-capture.wacz", z.namelist())
+            self.assertIn("not included: the web capture `page-capture.wacz`", z.read("SUMMARY.md").decode())
+            p = json.loads(self.post_raw("/api/share/preview", body)[1])
+            q = json.loads(self.post_raw("/api/share/preview", {**body, "large_captures": True})[1])
+            self.assertEqual((p["evidence"][0]["left_out"], q["evidence"][0]["left_out"]), (1, 0))
+            self.assertEqual(q["evidence"][0]["files"], p["evidence"][0]["files"] + 1)            # the item's other originals still go
+            s, raw, _ = self.post_raw("/api/share/bundle", {**body, "large_captures": True})
             self.assertIn("originals/page-capture.wacz", zipfile.ZipFile(io.BytesIO(raw)).namelist())
         finally:
             share.BIG_CAPTURE = old
