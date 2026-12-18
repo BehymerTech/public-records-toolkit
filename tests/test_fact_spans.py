@@ -131,3 +131,13 @@ class SubTasks(unittest.TestCase):
                          (store.new_id(), self.g, "fact", "Orla Quennell: title = Clerk", "medium", "", "", "proposed", "stated medium confidence", json.dumps({}), store.today()))
         got = api_actions._sub_changes(self.con, self.p)
         self.assertEqual([(c["from_ref"], c["status"]) for c in got], [("DOC-4", "proposed")])
+
+
+class ClosedTasksNotWaitingForReview(unittest.TestCase):
+    """A task closed with its AI write-up unread keeps the write-up, but no longer counts as waiting for review."""
+    def test_counts_skip_closed_tasks(self):
+        from datastore import aiqueue
+        con = store.connect(":memory:")
+        for ref, st in (("DOC-1", "pending"), ("DOC-2", "complete")):
+            con.execute("INSERT INTO actions(id,ref,kind,title,status,review_state,ai_result) VALUES (?,?,?,?,?,?,?)", (store.new_id(), ref, "follow_up", ref, st, "needed", "write-up"))
+        self.assertEqual(aiqueue.counts(con)["to_review"], 1)

@@ -360,4 +360,4 @@ def hand_off(con, action_id, to, actor=""):
 def counts(con):
     q = lambda sql: con.execute(sql).fetchone()[0]
     return {"ai": q("SELECT COUNT(*) FROM actions WHERE ai_class='ai'"), "queued": q("SELECT COUNT(*) FROM actions WHERE ai_state='queued'"),
-            "working": q("SELECT COUNT(*) FROM actions WHERE ai_state='working'"), "to_review": q("SELECT COUNT(*) FROM actions WHERE review_state='needed'")}
+            "working": q("SELECT COUNT(*) FROM actions WHERE ai_state='working'"), "to_review": q("SELECT COUNT(*) FROM actions WHERE review_state='needed' AND status!='complete'")}

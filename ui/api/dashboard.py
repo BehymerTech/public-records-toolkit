@@ -38,7 +38,7 @@ def register(routes, ctx):
                 "triage_you": sum(1 for r in acts if r["owner"] == "you" and r["status"] != "complete"),
                 "triage_unassigned": sum(1 for r in acts if r["owner"] == "you" and r["status"] != "complete" and not r["assignee"]),
                 "triage_mine": sum(1 for r in acts if r["owner"] == "you" and r["status"] != "complete" and who.name() and r["assignee"] == who.name()),
-                "ai_review": one("SELECT COUNT(*) FROM actions WHERE review_state='needed'"),
+                "ai_review": one("SELECT COUNT(*) FROM actions WHERE review_state='needed' AND status!='complete'"),
                 "changes_waiting": one("SELECT COUNT(*) FROM ai_enrichments WHERE status='proposed'"),
                 "failed_runs": len(still_failing(ctx, all_rows(ctx), since=week)),
                 "new_findings": one("SELECT COUNT(*) FROM findings WHERE COALESCE(updated,'') >= ?", week),

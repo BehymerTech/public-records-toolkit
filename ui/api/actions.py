@@ -70,7 +70,7 @@ def register(routes, ctx):
             kds = [x for x in (q.get("kind") or "").split(",") if x in KINDS]
             if kds:
                 where.append(f"a.kind IN ({','.join('?' * len(kds))})"); args += kds
-            ai = {"review": "a.review_state='needed'", "queued": "a.ai_state IN ('queued','working')", "ai": "a.ai_class='ai'", "human": "a.ai_class!='ai'", "reviewed": "a.review_state IN ('accepted','rejected')"}.get(q.get("ai"))
+            ai = {"review": "a.review_state='needed' AND a.status!='complete'", "queued": "a.ai_state IN ('queued','working')", "ai": "a.ai_class='ai'", "human": "a.ai_class!='ai'", "reviewed": "a.review_state IN ('accepted','rejected')"}.get(q.get("ai"))
             if ai:
                 where.append(ai)
             if q.get("parent") == "none":
@@ -108,7 +108,7 @@ def register(routes, ctx):
             tiles = {"queue": sum(1 for r in allrows if r["owner"] == "you"),                          # the triage queue: every task waiting on an investigator, assigned or not
                      "unassigned": sum(1 for r in allrows if r["owner"] == "you" and not r["assignee"]),
                      "mine": sum(1 for r in allrows if r["owner"] == "you" and me and r["assignee"] == me),   # assigned to the signed-in investigator
-                     "review": sum(1 for r in allrows if r["review_state"] == "needed"),
+                     "review": sum(1 for r in allrows if r["review_state"] == "needed" and r["status"] != "complete"),      # a closed task's unread write-up is kept, not waiting
                      "critical": sum(1 for r in allrows if r["urgency"] == "critical" and r["status"] != "complete"), "high": sum(1 for r in allrows if r["urgency"] == "high" and r["status"] != "complete")}
             return 200, {"datastore": True, "rows": rows, "counts": counts, "owners": owners, "tiles": tiles, "me": me, "attention_count": sum(1 for r in allrows if r["attention"]), "ai": aiqueue.counts(con)}
         finally:
