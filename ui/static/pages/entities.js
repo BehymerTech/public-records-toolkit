@@ -563,17 +563,30 @@ function exemptBlock(api, e) {
 }
 
 function captureBlock(api, e) {
-  const box = h("div", { class: "fieldblock" }, h("h2", {}, "Web capture")), body = h("div", {}), list = h("div", {}), status = h("p", { class: "small", role: "status" });
+  const box = h("div", { class: "fieldblock" }, h("h2", {}, "Web capture")), body = h("div", {}), live = h("div", {}), list = h("div", {}), status = h("p", { class: "small", role: "status" });
+  let timer = null;
+  // captures of this record running now (started here, on Workflows, by a schedule or the AI pass), refreshed every few seconds until they finish
+  const watch = async () => {
+    clearTimeout(timer);
+    const d = await api.get(`/api/entities/${e.id}/captures`).catch(() => null);
+    if (!d || !box.isConnected) return;                       // the page was left: stop watching
+    const was = live.childElementCount;
+    live.replaceChildren(...(d.active || []).map((c) => h("p", {}, h("span", { class: "badge pending" }, "capturing"), " ", c.url, ": ", c.stage, `, started ${c.started.replace("T", " ").replace("Z", "")} UTC`)));
+    if ((d.active || []).length) timer = setTimeout(watch, 3000);
+    else if (was) draw().catch(() => {});
+    return d;
+  };
   const draw = async () => {
     const d = await api.get(`/api/entities/${e.id}/captures`);
-    body.replaceChildren(captureForm(api, { entityId: e.id, url: d.suggest[0] || "", onDone: draw,
+    if ((d.active || []).length) watch();
+    body.replaceChildren(captureForm(api, { entityId: e.id, url: d.suggest[0] || "", onDone: draw, onStart: () => setTimeout(watch, 1200),
       note: (d.suggest.length > 1 ? "Other addresses on record: " + d.suggest.slice(1).join(", ") + ". " : "") + "Tied to " + e.name + ". Capture it again later and it only files something new if the page changed." }));
     status.textContent = (d.last_captured ? `Last captured ${d.last_captured}. ` : "Not captured yet. ") + (d.open_tasks.length ? `A full capture in a signed-in browser is waiting in Triage (${d.open_tasks.join(", ")}).` : "");
     list.replaceChildren(d.captures.length ? h("ul", { class: "runs" }, d.captures.map((c) => h("li", {}, h("span", { class: "badge " + (c.status === "filed" ? "complete" : c.status === "failed" ? "new" : "pending") }, c.status), " ", c.captured.slice(0, 10), " ",
       h("a", { href: c.final_url || c.url, target: "_blank", rel: "noopener noreferrer" }, c.url), c.ev_id ? [" ", h("a", { href: "#evidence/" + c.ev_id }, c.ev_id)] : "", c.warning ? h("span", { class: "small" }, " (" + c.warning + ")") : ""))) : h("p", { class: "small" }, "Nothing captured for this record yet."));
   };
   draw().catch(() => {});
-  box.append(status, body, list);
+  box.append(status, body, live, list);
   return box;
 }
 

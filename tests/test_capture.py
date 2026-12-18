@@ -65,6 +65,22 @@ class Capture(unittest.TestCase):
         self.assertEqual(changed["status"], "filed"); self.assertNotEqual(changed["ev_id"], ev)
         self.assertEqual([c["status"] for c in capture.history(self.con, entity_id=self.eid)], ["filed", "unchanged", "filed"])
 
+    def test_a_capture_shows_as_in_progress_while_it_runs_and_not_after(self):
+        seen = []
+        real = capture.fetch                                               # look at the in-progress list while the page is being fetched
+        capture.fetch = lambda url, op=None: (seen.extend(capture.active(self.case)), real(url))[1]
+        self.addCleanup(setattr, capture, "fetch", real)
+        r = self.cap("/club", entity_id=self.eid)
+        self.assertEqual(r["status"], "filed", r)
+        self.assertEqual([(x["url"], x["entity_id"], x["stage"]) for x in seen], [(self.base + "/club", self.eid, "loading the page")])
+        self.assertEqual(capture.active(self.case), [])                    # gone once it ends
+        self.assertEqual(capture.active(self.case, entity_id="someone-else"), [])
+        p = capture.Progress(self.case, "https://example.org/x", self.eid); p.stage("recording")
+        self.assertEqual([x["stage"] for x in capture.active(self.case, entity_id=self.eid)], ["recording"])
+        p.row["pid"] = 999999999; p.stage("recording")                     # left by a process that died: dropped
+        self.assertEqual(capture.active(self.case), [])
+        self.assertFalse(p.path.exists())
+
     def test_a_login_wall_an_empty_page_and_an_error_page_are_rejected_not_filed(self):
         before = self.con.execute("SELECT COUNT(*) FROM evidence").fetchone()[0]
         r = self.cap("/wall")

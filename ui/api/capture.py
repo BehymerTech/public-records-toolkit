@@ -15,14 +15,14 @@ def register(routes, ctx):
             filed = [c["captured"] for c in caps if c["status"] in ("filed", "unchanged", "duplicate") and c["ev_id"]]
             from datastore import socialcap as social
             tasks = sorted({social.open_task(con, c["url"]) for c in caps if c["status"] == "rejected"} - {""})
-            return 200, {"captures": caps, "suggest": suggest[:5], "browser": bool(capture.browser()), "last_captured": (max(filed)[:10] if filed else ""), "open_tasks": tasks}
+            return 200, {"captures": caps, "active": capture.active(ctx.case_dir, m.group(1)), "suggest": suggest[:5], "browser": bool(capture.browser()), "last_captured": (max(filed)[:10] if filed else ""), "open_tasks": tasks}
         finally:
             con.close()
 
     def recent(ctx, m, body, q=None):
         con = _db.ro(ctx)
         try:
-            return 200, {"captures": capture.history(con, url=(q or {}).get("url", ""), limit=50), "browser": bool(capture.browser())}
+            return 200, {"captures": capture.history(con, url=(q or {}).get("url", ""), limit=50), "active": capture.active(ctx.case_dir), "browser": bool(capture.browser())}
         finally:
             con.close()
 

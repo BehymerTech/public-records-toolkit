@@ -15,6 +15,21 @@ def register(routes, ctx):
         t = threading.Thread(target=lambda: pipeline.run_all(ctx.case_dir, ctx.connectors_dir, only=name, log=lambda m: print(m, flush=True)), name="pipeline-run", daemon=True)
         t.start()
 
+    def capturing():
+        """Web captures running now (datastore/capture.py), with the name of the record each is tied to."""
+        from datastore import capture
+        rows = capture.active(ctx.case_dir)
+        if rows:
+            from . import _db
+            con = _db.ro(ctx)
+            try:
+                for r in rows:
+                    n = con.execute("SELECT name FROM entities WHERE id=?", (r["entity_id"],)).fetchone() if r["entity_id"] else None
+                    r["entity_name"] = n[0] if n else ""
+            finally:
+                con.close()
+        return rows
+
     def state(ctx, m, body, q=None):
         pipeline.ensure_default(ctx.case_dir)
         sp = specs()
@@ -23,7 +38,7 @@ def register(routes, ctx):
             pipes.append({**p, "stages": [{**s, "title": (sp.get(s["connector"]) or {}).get("title", "(connector not found)"), "kind": (sp.get(s["connector"]) or {}).get("kind", "source")} for s in p["stages"]]})
         return 200, {"pipelines": pipes, "counts": pipeline.counts(ctx.case_dir), "running": pipeline.PIPE_LOCK.locked(),
                      "folders": {f: pipeline.files(ctx.case_dir, f) for f in ("inbox", "processing", "processed", "failed", "duplicates")},
-                     "events": pipeline.events(ctx.case_dir, 80)[::-1]}
+                     "events": pipeline.events(ctx.case_dir, 80)[::-1], "capturing": capturing()}
 
     def upload(ctx, m, body, q=None):
         if not isinstance(body, dict) or "raw" not in body:

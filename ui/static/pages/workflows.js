@@ -6,6 +6,8 @@ import { icon } from "/icons.js";
 import { captureForm } from "/capture.js";
 
 const STEP_ICON = { source: "search", manual: "person", dropbox: "dropbox", connector: "connectors", transform: "documents", evidence: "evidence", records: "entities", tags: "tag", backups: "folder" };
+// how long ago an ISO time was, as "42 s" or "3 min 5 s"
+const since = (iso) => { const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };
 const STATE_TEXT = { running: "working", done: "done", failed: "failed", duplicate: "already filed", edited: "changed", unpacked: "zip unpacked" };
 
 // Create, change or delete a dropbox workflow: which files it takes and the connectors it runs on each, in order. Saved to config/pipelines/<name>.yaml.
@@ -116,7 +118,10 @@ async function renderMain(root, api) {
       return h("tr", {}, h("td", {}, f.name), h("td", {}, f.error || ""), h("td", {}, f.modified), h("td", {}, b));
     });
     boxArea.replaceChildren(
-      h("div", { class: "chips" }, chips, d.running ? h("span", { class: "badge pending" }, "working…") : ""),
+      h("div", { class: "chips" }, chips, (d.capturing || []).length ? h("span", { class: "badge pending" }, `${d.capturing.length} capturing`) : "", d.running ? h("span", { class: "badge pending" }, "working…") : ""),
+      (d.capturing || []).length ? [h("h3", {}, "Capturing now"), table(["Address", "Record", "Doing now", "Started", "Running for"], d.capturing.map((c) => h("tr", {},
+        h("td", {}, h("a", { href: c.url, target: "_blank", rel: "noopener noreferrer" }, c.url)), h("td", {}, c.entity_id ? h("a", { href: "#entities/" + c.entity_id }, c.entity_name || "record") : ""),
+        h("td", {}, h("span", { class: "badge pending" }, c.stage)), h("td", {}, c.started.replace("T", " ").replace("Z", "")), h("td", { class: "num" }, since(c.started)))))] : "",
       d.folders.inbox.length || d.folders.processing.length ? [h("h3", {}, "In the dropbox"), table(["File", "Size", "Added"], [...d.folders.inbox, ...d.folders.processing].map((f) => h("tr", {}, h("td", {}, f.name), h("td", { class: "num" }, (f.size / 1024).toFixed(0) + " KB"), h("td", {}, f.modified))))] : "",
       failed.length ? [h("h3", {}, "Needs attention"), table(["File", "What went wrong", "When", ""], failed)] : "");
     history.replaceChildren(
@@ -147,13 +152,13 @@ async function renderMain(root, api) {
     const [d, flows] = await Promise.all([api.get("/api/dropbox"), api.get("/api/workflows")]);
     drawBox(d); drawFlows(flows);
     clearTimeout(timer);
-    if (root.isConnected && (d.running || d.counts.inbox || d.counts.processing)) timer = setTimeout(refresh, 3000);     // keep watching while files are moving
+    if (root.isConnected && (d.running || d.counts.inbox || d.counts.processing || (d.capturing || []).length)) timer = setTimeout(refresh, 3000);     // keep watching while files are moving
     else if (root.isConnected) timer = setTimeout(refresh, 30000);
   }
 
   root.append(    h("p", { class: "small" }, "Drop a file and it is read (the text layer first, OCR for scanned pages), kept byte for byte as evidence with its text, and filed. The same steps are connectors, so you can see and change them like any other. Files you add are processed straight away, and the dropbox is also checked every few minutes."),
     h("h3", {}, "Dropbox"), drop, h("div", {}, runBtn), msg,
-    h("h3", {}, "Capture a web page or social media page"), captureForm(api, { note: "The same workflow is under Connectors as tool-web-capture; save it there with a schedule to watch a page for changes.", onDone: () => setTimeout(refresh, 1500) }),
+    h("h3", {}, "Capture a web page or social media page"), captureForm(api, { onStart: () => setTimeout(refresh, 1200), note: "The same workflow is under Connectors as tool-web-capture; save it there with a schedule to watch a page for changes.", onDone: () => setTimeout(refresh, 1500) }),
     boxArea, history,
     h("details", { class: "gap" }, h("summary", {}, "Create or edit a workflow"), h("p", { class: "small" }, "A workflow decides which dropped files it takes and which connectors read and file them. Changes apply to the next file."), await workflowEditor(api, () => refresh())),
     h("h3", { class: "gap" }, "Workflow pictures"), h("p", { class: "small" }, "Generated from your saved connector configs and pipelines and their run history."), flowsBox);

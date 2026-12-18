@@ -159,6 +159,57 @@ def history(con, url="", entity_id="", limit=30):
         q += " AND entity_id=?"; a.append(entity_id)
     return [dict(zip(("id", "url", "final_url", "entity_id", "ev_id", "status", "warning", "note", "captured"), r)) for r in con.execute(q + " ORDER BY captured DESC, rowid DESC LIMIT ?", a + [limit])]
 
+# Captures in progress, shown on Workflows and the record page like files moving through the dropbox. One small file per capture under
+# <case>/runs/captures-active, so a capture started anywhere (the page, a schedule, the AI pass) shows; a file left by a process that died is ignored and removed.
+def _active_dir(case):
+    return Path(case) / "runs" / "captures-active"
+
+def _alive(pid):
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+class Progress:
+    """Marks one capture as in progress until it ends; `stage` says what it is doing now."""
+    def __init__(self, case, url, entity_id=""):
+        self.path = _active_dir(case) / f"{os.getpid()}-{store.new_id()}.json"
+        self.row = {"url": url, "entity_id": entity_id, "pid": os.getpid(), "started": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "stage": "starting"}
+        self.stage("loading the page")
+
+    def stage(self, text):
+        self.row["stage"] = text
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.row))
+            tmp.replace(self.path)
+        except OSError:
+            pass
+
+    def done(self):
+        try:
+            self.path.unlink()
+        except OSError:
+            pass
+
+def active(case, entity_id=""):
+    """The captures running now, oldest first: {url, entity_id, started, stage}."""
+    out = []
+    for p in sorted(_active_dir(case).glob("*.json")) if _active_dir(case).exists() else []:
+        try:
+            row = json.loads(p.read_text())
+        except (OSError, ValueError):
+            continue
+        if not _alive(row.get("pid")):
+            p.unlink(missing_ok=True)
+            continue
+        if entity_id and row.get("entity_id") != entity_id:
+            continue
+        out.append({k: row.get(k, "") for k in ("url", "entity_id", "started", "stage")})
+    return sorted(out, key=lambda r: r["started"])
+
 def social_first(url):
     """The platform name for a site known to need a login (Facebook, Instagram, LinkedIn, X, TikTok ...), else ''."""
     from . import socialcap as social
@@ -173,6 +224,7 @@ def run(case_dir, url, entity_id="", title="", connectors_root=None, render="aut
     root = Path(connectors_root) if connectors_root else Path(__file__).resolve().parents[1] / "connectors"
     con = store.connect(case / "datastore" / "case.db")
     now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    progress = Progress(case, url, entity_id)
     def record(status, **kw):
         con.execute("INSERT INTO web_captures(id,url,final_url,entity_id,ev_id,status,warning,note,text_sha,captured) VALUES (?,?,?,?,?,?,?,?,?,?)",
                     (store.new_id(), url, kw.get("final_url", url), entity_id, kw.get("ev_id", ""), status, kw.get("warning", ""), kw.get("note", ""), kw.get("sha", ""), now))
@@ -199,7 +251,10 @@ def run(case_dir, url, entity_id="", title="", connectors_root=None, render="aut
         try:
             if not browsersvc.ready(case, url):
                 return None, ""
+            pages = 1 + len(browsersvc.companion_pages(url))
+            progress.stage(f"recording with the saved {socialcap.platform(url) or 'site'} login (browser service" + (f", {pages} pages" if pages > 1 else "") + ")")
             wacz = browsersvc.crawl(case, browsersvc.profile_for(case, url), url)
+            progress.stage("filing the recording and its text")
             open_task = socialcap.open_task(con, url) or ""
             f = socialcap.ingest_wacz(case, url, wacz, entity_id=entity_id, task_ref=open_task, connectors_root=root)
             return {"status": "filed", "ev_id": f["ev_id"], "task": open_task, "warning": f.get("warning", ""),
@@ -234,6 +289,7 @@ def run(case_dir, url, entity_id="", title="", connectors_root=None, render="aut
         data, ext = got["body"], EXT.get(got["content_type"], ".html" if is_html else ".bin")
         how = "the page as the server sent it"
         if is_html and render != "html":
+            progress.stage("printing the page in a headless browser")
             with tempfile.TemporaryDirectory() as td:
                 out = Path(td) / "page.pdf"
                 if (pdf or render_pdf)(final, str(out)):
@@ -244,6 +300,7 @@ def run(case_dir, url, entity_id="", title="", connectors_root=None, render="aut
                         return rejected(final, why, 200)
         if ext == ".bin":
             return record("failed", final_url=final, note=f"content type {got['content_type']!r} is not one that can be filed", summary=f"{url}: a {got['content_type']} file cannot be filed here")
+        progress.stage("filing")
         ref = f"captured {now} by {actor or 'the web-capture workflow'}; HTTP {got['status']}; kept as {how}" + (f"; requested {url}" if final != url else "")
         stored = pipeline.accept(case, stem + ext, data, source={"connector": "tool-web-capture", "title": title or ptitle or final, "url": final, "ref": ref, "captured": now})
         results = pipeline.run_all(case, root, log=lambda m: None)
@@ -260,4 +317,5 @@ def run(case_dir, url, entity_id="", title="", connectors_root=None, render="aut
         return record(status, final_url=final, ev_id=ev_id, sha=sha, warning=warn, note=how,
                       summary=f"{url}: {'identical file already filed as ' + ev_id if status == 'duplicate' else 'filed as ' + ev_id} ({how})" + (f". Warning: {warn}" if warn else ""))
     finally:
+        progress.done()
         con.close()

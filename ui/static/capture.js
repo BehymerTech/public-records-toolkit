@@ -7,7 +7,7 @@ export const CAPTURE_HOW = "An ordinary page is saved as a readable copy and fil
   "A page that needs a login (Facebook, Instagram, LinkedIn and the like) is captured by the browser service with the login saved on Workflows > Browser capture: a full recording (.wacz) with its text. " +
   "No saved login for that site yet: nothing is filed and a CAP- task in Triage says to sign in there first. A login form, an empty or an error page is never filed.";
 
-export function captureForm(api, { entityId = "", url = "", note = "", onDone = () => {} } = {}) {
+export function captureForm(api, { entityId = "", url = "", note = "", onDone = () => {}, onStart = () => {} } = {}) {
   const input = h("input", { type: "url", size: 54, value: url, placeholder: "https://…", "aria-label": "Web address to capture", autocomplete: "off" });
   const title = h("input", { size: 28, placeholder: "label (optional)", "aria-label": "Label for the evidence item" });
   const go = h("button", { class: "primary", type: "button" }, entityId ? "Capture now" : "Capture and process"), msg = h("p", { class: "msg", role: "status" });
@@ -17,6 +17,7 @@ export function captureForm(api, { entityId = "", url = "", note = "", onDone = 
     go.disabled = true; msg.className = "msg"; msg.textContent = "Capturing… this can take up to a minute while the page loads.";
     try {
       const job = await api.post("/api/runs", { connector: "tool-web-capture", inputs: { url: u, ...(entityId ? { entity_id: entityId } : {}), ...(title.value.trim() ? { title: title.value.trim() } : {}) } });
+      onStart(job);
       for (let i = 0; i < 240; i++) {
         await new Promise((r) => setTimeout(r, 1500));
         const j = await api.get("/api/runs/" + job.id);
