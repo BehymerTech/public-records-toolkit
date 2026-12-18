@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS facts (
   field             TEXT NOT NULL,                        -- e.g. state_id, alias, role, court_case, pay_event, address_on_filing
   value             TEXT NOT NULL DEFAULT '',
   note              TEXT NOT NULL DEFAULT '',             -- free text detail / source label
-  date              TEXT,                                 -- date the fact applies to (not the load date)
+  date              TEXT,                                 -- date the fact applies to (not the load date); for a span, its start
+  date_end          TEXT,                                 -- for a span (a title held from date to date_end): the end, or 'present'
   source_evidence   TEXT NOT NULL DEFAULT '',             -- EV IDs only, '; '-separated
   source_url        TEXT NOT NULL DEFAULT '',
   tier              TEXT NOT NULL DEFAULT '',             -- T1..T4 where known

@@ -88,7 +88,7 @@ def remove_alias(con, eid, alias_id):
     log(con, eid, "alias-remove", value=r[0])
 
 def _fact(con, fid):
-    cur = con.execute("SELECT id, entity_id, field, value, note, date, related_entity_id, record_ref, loaded_from FROM facts WHERE id=?", (fid,))
+    cur = con.execute("SELECT id, entity_id, field, value, note, date, date_end, related_entity_id, record_ref, loaded_from FROM facts WHERE id=?", (fid,))
     r = cur.fetchone()
     if r is None:
         raise LookupError("no such fact")
@@ -124,10 +124,18 @@ def add_fact(con, eid, field, value, note="", date=None):
     log(con, eid, "add_fact", field=field, value=value, note=note, date=date)
     return fid[0]
 
-def edit_fact(con, fid, value=None, note=None, date=None):
+def edit_fact(con, fid, value=None, note=None, date=None, date_end=None):
+    """Change a fact by hand. date_end is the end of a span (a title held from date to date_end; 'present' if current)."""
     f = _fact(con, fid)
     _guard_social(con, f)
     new = {"value": store.norm(f["value"] if value is None else value), "note": f["note"] if note is None else note, "date": (f["date"] if date is None else (date or None))}
+    old_end = f["date_end"] if "date_end" in f.keys() else None
+    end = old_end if date_end is None else (str(date_end).strip() or None)
+    if end and end != "present" and not __import__("re").fullmatch(r"\d{4}(-\d{2}(-\d{2})?)?", end):
+        raise ValueError("an end date is written YYYY, YYYY-MM or YYYY-MM-DD, or present")
+    if end != old_end:
+        con.execute("UPDATE facts SET date_end=? WHERE id=?", (end, fid))
+        log(con, f["entity_id"], "edit_fact", field=f["field"], before={"date_end": old_end}, after={"date_end": end})
     if len(new["value"]) > MAX_TEXT or len(new["note"]) > MAX_TEXT:
         raise ValueError("too long")
     if (new["value"], new["note"], new["date"]) == (f["value"], f["note"], f["date"]):

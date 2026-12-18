@@ -30,6 +30,46 @@ def settings(case_dir):
     mode = str(cfg.get("auto_apply", "high")).lower()
     return {"auto_apply": mode if mode in ("high", "off") else "high", "fields": tuple(cfg.get("fields") or ALLOWED_FIELDS)}
 
+SPAN_FIELDS = ("title", "role", "employer", "affiliation")      # held for a time: the AI pass gives when it started and ended, if the evidence says
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+def when(s):
+    """A date as the evidence gives it, as YYYY, YYYY-MM or YYYY-MM-DD ('present' for a current one); '' when it cannot be read.
+    Takes 2023, 2023-03, 2023-03-01, 3/2023, 3/1/2023, Mar 2023, March 1, 2023, present, current."""
+    t = str(s or "").strip().lower().rstrip(".")
+    if t in ("present", "current", "now", "to date"):
+        return "present"
+    y = mo = d = None
+    m = re.fullmatch(r"(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?", t)
+    if m:
+        y, mo, d = m.groups()
+    elif (m := re.fullmatch(r"(\d{1,2})/(?:(\d{1,2})/)?(\d{4})", t)):
+        mo, d, y = m.groups()
+    elif (m := re.fullmatch(r"([a-z]{3})[a-z]*\.?\s+(?:(\d{1,2}),?\s+)?(\d{4})", t)) and m.group(1).title() in MONTHS:
+        mo, d, y = str(MONTHS.index(m.group(1).title()) + 1), m.group(2), m.group(3)
+    else:
+        return ""
+    if not (1900 <= int(y) <= 2100) or (mo and not 1 <= int(mo) <= 12) or (d and not 1 <= int(d) <= 31):
+        return ""
+    return y + (f"-{int(mo):02d}" if mo else "") + (f"-{int(d):02d}" if mo and d else "")
+
+def span_text(start, end):
+    """' (Mar 2023 – May 2026)' for a summary line; '' when neither end is known."""
+    def f(x):
+        if not x:
+            return "?"
+        if x == "present":
+            return "present"
+        p = x.split("-")
+        return (MONTHS[int(p[1]) - 1] + " " if len(p) > 1 else "") + (str(int(p[2])) + ", " if len(p) > 2 else "") + p[0]
+    return f" ({f(start)} – {f(end)})" if start or end else ""
+
+def date_in(text, d):
+    """Is a date the AI gave backed by the evidence: its year is written there ('present' or 'current' for a current span)."""
+    if d == "present":
+        return bool(re.search(r"\b(present|current(ly)?|to date)\b", text or "", re.I))
+    return d[:4] in (text or "")
+
 def snippet(text, n):
     """Text cut to at most n characters at a word boundary, ending in "…" when anything was cut (a summary line, never the stored value)."""
     t = " ".join(str(text or "").split())
@@ -158,7 +198,7 @@ def process(con, action_id, proposals, cfg=None, actor="ai"):
         conf = str(p.get("confidence", "low")).lower()
         conf = conf if conf in CONFIDENCE else "low"
         ev, quote = str(p.get("evidence", "")).strip().upper(), str(p.get("quote", "")).strip()
-        problems, payload, summary = [], {}, ""
+        problems, payload, summary, notes = [], {}, "", []
         text = evidence_text(con, ev) if re.fullmatch(r"EV-\d{4}", ev) else None
         if text is None:
             problems.append("the evidence item does not exist")
@@ -176,8 +216,19 @@ def process(con, action_id, proposals, cfg=None, actor="ai"):
                 out["skipped"] += 1; continue
             if eid and value and squash(value) not in squash(quote):
                 problems.append("the value is not in the quote")
-            payload = {"entity": eid, "field": field, "value": value, "date": str(p.get("date") or "")[:10], "entity_name": str(p.get("entity") or "")[:200]}
-            summary = f"Add to {_name(con, eid) if eid else p.get('entity')}: {field} = {value}"
+            # when: a title, role, employer or affiliation carries its start and end ("present" if current) when the evidence states them; a date the evidence
+            # does not show is left off and the note says so. Other facts keep one date.
+            start = when(p.get("start") or p.get("date"))
+            end = when(p.get("end")) if field in SPAN_FIELDS else ""
+            start = "" if start == "present" else start
+            for k, d in (("start", start), ("end", end)):
+                if d and text is not None and not date_in(text, d):
+                    notes.append(f"{k} date {d} left off: not in the evidence")
+                    start, end = ("", end) if k == "start" else (start, "")
+            payload = {"entity": eid, "field": field, "value": value, "date": start, "entity_name": str(p.get("entity") or "")[:200]}
+            if end:
+                payload["date_end"] = end
+            summary = f"Add to {_name(con, eid) if eid else p.get('entity')}: {field} = {value}" + (span_text(start, end) if field in SPAN_FIELDS else f" ({start})" if start else "")
         elif p["type"] == "finding":
             # a finding for the register (what the investigator would write up): who it is about (optional), a short category, the issue, the detail. It is always recorded as open.
             eid, why = resolve(con, p.get("entity")) if p.get("entity") else (None, "")
@@ -217,6 +268,7 @@ def process(con, action_id, proposals, cfg=None, actor="ai"):
         eid_ = store.new_id()
         auto = not problems and conf == "high" and cfg["auto_apply"] == "high" and p["type"] != "finding"
         reason = "; ".join(problems) if problems else ("" if auto else ("findings are always approved by a person" if p["type"] == "finding" else "automatic changes are off" if conf == "high" else f"stated {conf} confidence"))
+        reason = "; ".join(x for x in [reason] + notes if x)               # (a date left off is said, whether or not the change waits)
         con.execute("INSERT INTO ai_enrichments(id,action_id,kind,payload,summary,confidence,evidence,quote,status,reason,created) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                     (eid_, action_id, p["type"], json.dumps(payload), snippet(summary, 300), conf, ev if text is not None else ev[:20], quote[:600], "proposed", reason, store.today()))
         if auto:
@@ -310,7 +362,7 @@ def apply(con, enrich_id, actor="", auto=False, create=None, use=None):
             return False, "it is not complete enough to record"
         evrow = con.execute("SELECT tier, source_location FROM evidence WHERE ev_id=?", (ev,)).fetchone() or ("", "")
         # the normal fact path: the evidence id, its source address and tier travel with the fact, and the record reference ties it to this document
-        store.add_fact(con, p["entity"], p["field"], p["value"], note=note, date=p.get("date") or None, evidence=ev, url=evrow[1] if str(evrow[1]).startswith(("http://", "https://")) else "",
+        store.add_fact(con, p["entity"], p["field"], p["value"], note=note, date=p.get("date") or None, date_end=p.get("date_end") or None, evidence=ev, url=evrow[1] if str(evrow[1]).startswith(("http://", "https://")) else "",
                        tier=evrow[0] or "", record_ref=f"{ev}:ai", match_basis="ai-verified-quote", loaded_from="ai-pass")
         row = con.execute("SELECT id FROM facts WHERE entity_id=? AND field=? AND value=? AND loaded_from='ai-pass' ORDER BY rowid DESC LIMIT 1", (p["entity"], p["field"], p["value"])).fetchone()
         new_id = row[0] if row else ""
@@ -320,7 +372,9 @@ def apply(con, enrich_id, actor="", auto=False, create=None, use=None):
         new_id = store.new_id()
         con.execute("INSERT INTO links(id,a_entity_id,b_entity_id,kind,status,basis,source_evidence,note,created) VALUES (?,?,?,?,?,?,?,?,?)",
                     (new_id, p["a"], p["b"], p["kind"], "unverified", f"“{quote[:300]}” ({ev})", ev, "Added by the AI pass; not yet confirmed by a person", store.today()))
-    con.execute("UPDATE ai_enrichments SET status='applied', applied_id=?, decided_by=?, reason=? WHERE id=?", (new_id, "ai" if auto else actor, "applied automatically: high confidence, quote verified in the evidence" if auto else "applied by a person", enrich_id))
+    kept = "; ".join(x for x in (con.execute("SELECT reason FROM ai_enrichments WHERE id=?", (enrich_id,)).fetchone()[0] or "").split("; ") if " left off: " in x)   # (a date left off stays said)
+    done = "applied automatically: high confidence, quote verified in the evidence" if auto else "applied by a person"
+    con.execute("UPDATE ai_enrichments SET status='applied', applied_id=?, decided_by=?, reason=? WHERE id=?", (new_id, "ai" if auto else actor, done + ("; " + kept if kept else ""), enrich_id))
     triage.log(con, action_id, ("Applied automatically: " if auto else "Applied: ") + summary, "ai" if auto else actor)
     return True, ""
 

@@ -4,7 +4,7 @@
 
 ## Steps
 1. Open **Entities** and search a name. Same-name people stay separate until something firm says otherwise: a state ID, or a birth date.
-2. Open a person. **Facts** are grouped by field, each with its evidence. A birth date (or year) is kept because it separates people with the same name.
+2. Open a person. **Facts** are grouped by field, each with its evidence. A job title, role, employer or affiliation shows the span it was held (for example 2023-03 – 2026-05, or 2018-01 – present) when the evidence gives the dates; **edit** on a fact lets you set or correct the start and the end. A birth date (or year) is kept because it separates people with the same name.
 3. If two entries are the same person (for example a spelling variant or a changed surname), use the join tool: pick the one to keep. Everything moves to it, and the other names are saved as **aliases**, so loading the old spelling again lands on the right person.
 4. Joins are logged. **Merge history** lists them and each can be undone.
 5. Add a **comment** on the person for anything you checked and why.

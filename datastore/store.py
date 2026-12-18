@@ -218,6 +218,9 @@ def _migrate(con):
     fcols = {r[1] for r in con.execute("PRAGMA table_info(findings)")}
     if fcols and "status_manual" not in fcols:
         con.execute("ALTER TABLE findings ADD COLUMN status_manual INTEGER NOT NULL DEFAULT 0")     # 1 = a person set the status; a reload of the source file keeps it
+    fcols_ = {r[1] for r in con.execute("PRAGMA table_info(facts)")}
+    if fcols_ and "date_end" not in fcols_:
+        con.execute("ALTER TABLE facts ADD COLUMN date_end TEXT")                       # the end of a span: a title held from date to date_end ('present' if current)
     ccols = {r[1] for r in con.execute("PRAGMA table_info(comments)")}
     if ccols and "kind" not in ccols:
         con.execute("ALTER TABLE comments ADD COLUMN kind TEXT NOT NULL DEFAULT 'human'")
@@ -293,7 +296,7 @@ def touch_entity(con, eid, evidence="", description=""):
         con.execute("UPDATE entities SET source_evidence=?, description=?, updated=? WHERE id=?", (ev, desc, today(), eid))
 
 def add_fact(con, entity_id, field, value="", note="", date=None, evidence="", url="", tier="",
-             related=None, record_ref="", match_basis="", loaded_from=""):
+             related=None, record_ref="", match_basis="", loaded_from="", date_end=None):
     if field == "alias" and value and con.execute("SELECT type FROM entities WHERE id=?", (entity_id,)).fetchone()[0] == "Person":
         value = normalize_name(str(value))[0] or value        # aliases of people are names: same display rules
     if con.execute("SELECT 1 FROM fact_tombstones WHERE entity_id=? AND field=? AND value=? AND date=? AND related=? AND record_ref=? AND loaded_from=? AND note=?",
@@ -303,6 +306,8 @@ def add_fact(con, entity_id, field, value="", note="", date=None, evidence="", u
                    related_entity_id,record_ref,match_basis,loaded_from) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (new_id(), entity_id, field, norm(str(value)) if value is not None else "", note, date or None,
                  evidence, url, tier, related, record_ref, match_basis, loaded_from))
+    if cur.rowcount > 0 and date_end:              # the end of a span, kept out of the unique key
+        con.execute("UPDATE facts SET date_end=? WHERE rowid=?", (date_end, cur.lastrowid))
     if cur.rowcount > 0:   # only a real change moves the last-update date
         con.execute("UPDATE entities SET updated=? WHERE id=?", (today(), entity_id))
     if field == "ein":

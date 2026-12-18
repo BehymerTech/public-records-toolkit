@@ -62,7 +62,7 @@ def register(routes, ctx):
 
     def put_fact(ctx, m, body, q=None):
         b = body or {}
-        return run(lambda con: {"changed": edit.edit_fact(con, m.group(1), b.get("value"), b.get("note"), b.get("date"))})
+        return run(lambda con: {"changed": edit.edit_fact(con, m.group(1), b.get("value"), b.get("note"), b.get("date"), b.get("date_end"))})
 
     def del_fact(ctx, m, body, q=None):
         return run(lambda con: edit.delete_fact(con, m.group(1)) or {"ok": True})

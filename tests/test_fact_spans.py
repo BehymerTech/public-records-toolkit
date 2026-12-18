@@ -1,0 +1,49 @@
+import sys, unittest
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "tools"))
+from datastore import aiqueue, edit, enrich, store
+import ai_sweep
+
+TEXT = "Experience\nProgram Manager\nNorthwind Group · Full-time\nMar 2023 - May 2026\nAssociate Project Manager\nRiverton Software\nJan 2018 - Present\n"
+
+class FactSpans(unittest.TestCase):
+    """A job title the AI pass proposes carries its start and end when the evidence states them; a date the evidence does not show is left off."""
+    def setUp(self):
+        self.con = store.connect(":memory:")
+        c = self.con
+        c.execute("INSERT INTO evidence(ev_id,title,folder,content_md) VALUES ('EV-0401','Profile','x','')")
+        c.execute("INSERT INTO evidence_files(id,ev_id,path,role,text_md) VALUES ('f1','EV-0401','text/p1.txt','text',?)", (TEXT,))
+        self.p = store.person(c, "Orla Quennell")[0]
+        self.a = aiqueue.add_task(c, "Review the profile")
+
+    def title(self, value, quote, **kw):
+        return {"type": "fact", "entity": "Orla Quennell", "field": "title", "value": value, "confidence": "high", "evidence": "EV-0401", "quote": quote, **kw}
+
+    def test_title_with_its_dates_is_recorded_as_a_span(self):
+        out = enrich.process(self.con, self.a, [self.title("Program Manager", "Program Manager\nNorthwind Group · Full-time", start="Mar 2023", end="May 2026"),
+                                                self.title("Associate Project Manager", "Associate Project Manager\nRiverton Software", start="Jan 2018", end="Present")])
+        self.assertEqual(out["applied"], 2)
+        rows = dict(((v, (d, e)) for v, d, e in self.con.execute("SELECT value, date, date_end FROM facts WHERE entity_id=? AND field='title'", (self.p,))))
+        self.assertEqual(rows, {"Program Manager": ("2023-03", "2026-05"), "Associate Project Manager": ("2018-01", "present")})
+        summaries = [r[0] for r in self.con.execute("SELECT summary FROM ai_enrichments ORDER BY rowid")]
+        self.assertEqual(summaries[0], "Add to Orla Quennell: title = Program Manager (Mar 2023 – May 2026)")
+
+    def test_a_date_not_in_the_evidence_is_left_off_and_said(self):
+        enrich.process(self.con, self.a, [self.title("Program Manager", "Program Manager\nNorthwind Group · Full-time", start="2019", end="May 2026")])
+        self.assertEqual(self.con.execute("SELECT date, date_end FROM facts WHERE field='title'").fetchone(), (None, "2026-05"))
+        self.assertIn("start date 2019 left off: not in the evidence", self.con.execute("SELECT reason FROM ai_enrichments").fetchone()[0])
+
+    def test_the_end_date_can_be_corrected_by_hand(self):
+        enrich.process(self.con, self.a, [self.title("Program Manager", "Program Manager\nNorthwind Group · Full-time", start="Mar 2023")])
+        fid = self.con.execute("SELECT id FROM facts WHERE field='title'").fetchone()[0]
+        edit.edit_fact(self.con, fid, date_end="2026-05")
+        self.assertEqual(self.con.execute("SELECT date, date_end FROM facts WHERE id=?", (fid,)).fetchone(), ("2023-03", "2026-05"))
+        with self.assertRaises(ValueError):
+            edit.edit_fact(self.con, fid, date_end="May 2026")
+
+    def test_the_sweep_asks_for_the_dates(self):
+        self.assertIn('"start"', ai_sweep.PROMPT); self.assertIn('"end": "present"', ai_sweep.PROMPT)
+
+if __name__ == "__main__":
+    unittest.main()

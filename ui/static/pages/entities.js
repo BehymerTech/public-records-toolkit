@@ -397,17 +397,22 @@ function editPanel(api, e, refresh) {
 }
 
 // Per-fact Edit / Delete. Relationship facts (that link to another entity) are removed here but their target is changed under Connections.
+// A fact's date, or its span when it has an end (a title held from date to date_end).
+function when(r) {
+  return r.date_end ? `${r.date || "?"} – ${r.date_end}` : (r.date || "");
+}
+
 function factButtons(api, e, field, r, refresh) {
   const locked = e.type === "Social" && (field === "platform" || field === "handle");
   if (locked) return h("span", { class: "small" }, "edit via Edit this entity");
   const edit = h("button", { class: "link", type: "button" }, "edit"), del = h("button", { class: "link", type: "button" }, "delete");
   edit.addEventListener("click", () => {
     const cell = edit.closest("tr");
-    const v = h("input", { size: 28, value: r.value, "aria-label": "Value", disabled: !!r.related_entity_id }), n = h("input", { size: 28, value: r.note || "", "aria-label": "Note" }), dt = h("input", { size: 10, value: r.date || "", "aria-label": "Date", placeholder: "YYYY-MM-DD" });
+    const v = h("input", { size: 28, value: r.value, "aria-label": "Value", disabled: !!r.related_entity_id }), n = h("input", { size: 28, value: r.note || "", "aria-label": "Note" }), dt = h("input", { size: 10, value: r.date || "", "aria-label": "Date (or start)", placeholder: "YYYY-MM-DD" }), de = h("input", { size: 10, value: r.date_end || "", "aria-label": "End date, or present", placeholder: "end / present" });
     const ok = h("button", { class: "primary", type: "button" }, "Save"), no = h("button", { class: "secondary", type: "button" }, "Cancel"), msg = h("span", { class: "msg err", role: "status" });
-    ok.addEventListener("click", async () => { try { await api.put("/api/facts/" + r.id, { value: v.value, note: n.value, date: dt.value }); refresh(); } catch (x) { msg.textContent = x.message; } });
+    ok.addEventListener("click", async () => { try { await api.put("/api/facts/" + r.id, { value: v.value, note: n.value, date: dt.value, date_end: de.value }); refresh(); } catch (x) { msg.textContent = x.message; } });
     no.addEventListener("click", refresh);
-    cell.replaceChildren(h("td", { colspan: 7 }, v, " ", n, " ", dt, " ", ok, " ", no, " ", msg));
+    cell.replaceChildren(h("td", { colspan: 7 }, v, " ", n, " ", dt, " – ", de, " ", ok, " ", no, " ", msg));
   });
   del.addEventListener("click", async () => {
     if (!confirm(`Delete this ${field} fact? It stays in the edit log and will not come back when its source is loaded again.`)) return;
@@ -734,7 +739,7 @@ function groupFacts(rows) {
 }
 function factRows(grp, field, api, e, refresh) {
   const row = (r, sub) => h("tr", { class: sub ? "subfact" : "" }, h("td", { class: "cell-title" }, r.related_entity_id ? h("a", { href: "#entities/" + r.related_entity_id }, r.related_name || r.value) : r.value),
-    h("td", { class: "cell-title" }, r.note), h("td", {}, r.date || ""), h("td", {}, evLinks(r.source_evidence)), h("td", {}, r.tier), h("td", {}, r.match_basis), h("td", {}, factButtons(api, e, field, r, refresh)));
+    h("td", { class: "cell-title" }, r.note), h("td", {}, when(r)), h("td", {}, evLinks(r.source_evidence)), h("td", {}, r.tier), h("td", {}, r.match_basis), h("td", {}, factButtons(api, e, field, r, refresh)));
   if (grp.length === 1) return [row(grp[0], false)];
   const evs = [...new Set(grp.flatMap((r) => String(r.source_evidence || "").split(/[;,\s]+/).filter(Boolean)))];
   const tiers = [...new Set(grp.map((r) => r.tier).filter(Boolean))].sort();
@@ -746,7 +751,7 @@ function factRows(grp, field, api, e, refresh) {
   tog.addEventListener("click", () => { detail.hidden = !detail.hidden; tog.setAttribute("aria-expanded", String(!detail.hidden)); });
   const main = h("tr", {}, h("td", { class: "cell-title" }, first.related_entity_id ? h("a", { href: "#entities/" + first.related_entity_id }, first.related_name || first.value) : first.value,
       corroborated ? h("span", { class: "badge complete", title: "The same fact appears in more than one evidence item" }, "corroborated") : ""),
-    h("td", { class: "cell-title" }, first.note), h("td", {}, first.date || ""), h("td", {}, evs.length ? evs.flatMap((x, i) => [i ? " " : "", evLinks(x)]) : ""), h("td", {}, tiers.join(", ")), h("td", {}, how.join(", ")), h("td", {}, tog));
+    h("td", { class: "cell-title" }, first.note), h("td", {}, when(first)), h("td", {}, evs.length ? evs.flatMap((x, i) => [i ? " " : "", evLinks(x)]) : ""), h("td", {}, tiers.join(", ")), h("td", {}, how.join(", ")), h("td", {}, tog));
   return [main, detail];
 }
 
@@ -759,7 +764,7 @@ function recordCards(facts, e, api, refresh) {
   }
   const card = (g, title) => h("div", { class: "fieldblock" }, h("h2", {}, title),
     h("dl", { class: "kv" }, g.rows.sort((a, b) => a.field.localeCompare(b.field)).flatMap((r) => [h("dt", {}, r.field), h("dd", {}, r.related_entity_id ? h("a", { href: "#entities/" + r.related_entity_id }, r.related_name || r.value) : r.value,
-      r.note ? h("span", { class: "small" }, "  " + r.note) : "", r.date ? h("span", { class: "small" }, "  " + r.date) : "", " ", evLinks(r.source_evidence), " ", factButtons(api, e, r.field, r, refresh))])));
+      r.note ? h("span", { class: "small" }, "  " + r.note) : "", r.date || r.date_end ? h("span", { class: "small" }, "  " + when(r)) : "", " ", evLinks(r.source_evidence), " ", factButtons(api, e, r.field, r, refresh))])));
   const out = h("div");
   const other = groups.get("");
   [...groups.entries()].filter(([k]) => k).sort((a, b) => (a[1].rows[0].date || "").localeCompare(b[1].rows[0].date || "")).forEach(([, g]) => out.append(card(g, `${g.from || "record"} · ${g.ref}`)));
