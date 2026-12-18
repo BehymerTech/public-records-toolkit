@@ -2,6 +2,7 @@
 // icon(name) returns an <svg> element; icons are decorative (aria-hidden) because a text label always sits beside them.
 export const ICON = {
   refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
+  camera: "M3 8.5A2 2 0 0 1 5 6.5h2.5L9 4h6l1.5 2.5H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 9.5a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5z",
   robot: "M12 3v3M7 6h10a2.5 2.5 0 0 1 2.5 2.5v8A2.5 2.5 0 0 1 17 19H7a2.5 2.5 0 0 1-2.5-2.5v-8A2.5 2.5 0 0 1 7 6zM9 12h.01M15 12h.01M9.5 15.5h5M2.5 11v3M21.5 11v3",
   person: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5",
   house: "M3 11.5 12 4l9 7.5M5.5 10v10.5h13V10M10 20.5v-5.5h4v5.5",

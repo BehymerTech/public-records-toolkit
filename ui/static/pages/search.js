@@ -1,6 +1,7 @@
 // Search page: full-text search with highlighted snippets over every configured index.
 import { h, qs, pager } from "/app.js";
 import { preview as filePreview, canPreview } from "/preview.js";
+import { icon } from "/icons.js";
 
 const PAGE = 25;
 
@@ -80,11 +81,21 @@ export async function render(root, api, arg = "") {
     if (!f.q) { summary.textContent = idx.length ? "Type to search." : "No search index in this case yet."; list.replaceChildren(); pg.replaceChildren(); return; }
     let d;
     try { d = await api.get("/api/search" + qs({ ...f, limit: PAGE })); } catch (e) { summary.textContent = e.message; list.replaceChildren(); pg.replaceChildren(); return; }
-    summary.textContent = `${d.total.toLocaleString()}${d.capped ? "+" : ""} passages match.`;
-    list.replaceChildren(...d.rows.map((r) => h("div", { class: "hit" },
+    const cs = d.comments || [];
+    summary.textContent = `${d.total.toLocaleString()}${d.capped ? "+" : ""} passages match` + (cs.length ? `; ${cs.length}${cs.length >= 20 ? "+" : ""} comment${cs.length === 1 ? "" : "s"}.` : ".");
+    const commentHits = cs.length ? [h("h3", {}, "In comments"), ...cs.map((c) => h("div", { class: "hit" },
+      h("div", { class: "hitmeta" }, h("a", { href: commentHref(c) }, `${c.target_type} ${c.target_type === "evidence" ? c.target_id : ""}`.trim()), " ", h("span", { class: "small" }, c.in_image ? [icon("camera"), " text in an image · "] : c.image ? [icon("camera"), " image comment · "] : "", c.created, c.author ? " · " + c.author : "")),
+      h("div", { class: "snip" }, c.snip))), h("h3", {}, "In evidence")] : [];
+    list.replaceChildren(...commentHits, ...d.rows.map((r) => h("div", { class: "hit" },
       h("div", { class: "hitmeta" }, r.ev ? h("a", { href: "#evidence/" + r.ev }, r.ev) : "", " ", h("span", { class: "small" }, r.rel.split("/").slice(-2).join("/"), r.loc ? ` · ${r.loc}` : "", r.kind ? ` · ${r.kind}` : "")),
       h("div", { class: "snip" }, marked(r.snip)))));
     pager(pg, f, d.total, PAGE, load);
   }
   await load();
+}
+
+// Where a comment lives: the page of the record it is on.
+function commentHref(c) {
+  const id = encodeURIComponent(c.target_id);
+  return { entity: "#entities/" + id, evidence: "#evidence/" + id, action: "#triage/" + id, finding: "#findings/" + id, claim: "#findings/claims", document: "#documents/" + id, table: "#documents/tables/" + id, link: "#connections", board_note: "#boards/notes" }[c.target_type] || "#search";
 }

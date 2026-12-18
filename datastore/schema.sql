@@ -301,7 +301,11 @@ CREATE TABLE IF NOT EXISTS comments (
   author      TEXT NOT NULL DEFAULT '',                  -- the username who wrote it (ai for the AI pass)
   created     TEXT NOT NULL,
   updated     TEXT,
-  kind        TEXT NOT NULL DEFAULT 'human'              -- human | ai: an accepted AI result is kept as an ai comment, so the history reads in order
+  kind        TEXT NOT NULL DEFAULT 'human',             -- human | ai: an accepted AI result is kept as an ai comment, so the history reads in order
+  image_path  TEXT NOT NULL DEFAULT '',                  -- an image comment: the file, inside the case folder (comments/images/<hash>.<ext>); see commentimg.py
+  image_mime  TEXT NOT NULL DEFAULT '',
+  image_alt   TEXT NOT NULL DEFAULT '',                  -- the image's text, read by OCR (or corrected by hand): its alt text, and searchable
+  image_ocr   TEXT NOT NULL DEFAULT ''                   -- read by OCR | no text found | no OCR tool | corrected by hand
 );
 CREATE INDEX IF NOT EXISTS idx_comments_target ON comments(target_type, target_id);
 
@@ -544,7 +548,7 @@ CREATE TABLE IF NOT EXISTS role_rules (
 -- whose text holds them is held back. withhold_field: facts of this field never leave (target_id is the field name, e.g. birth_date).
 CREATE TABLE IF NOT EXISTS case_rules (
   id           TEXT PRIMARY KEY,                            -- uuid4
-  kind         TEXT NOT NULL CHECK (kind IN ('internal_only','counsel_first','ask_first','rumor','withhold_term','withhold_field')),
+  kind         TEXT NOT NULL CHECK (kind IN ('internal_only','counsel_first','ask_first','rumor','withhold_term','withhold_field','reference_only')),
   target_type  TEXT NOT NULL CHECK (target_type IN ('entity','evidence','link','finding','table','term','field')),
   target_id    TEXT NOT NULL,                               -- entity or link id, EV id, finding id, table name, the words, or the fact field
   label        TEXT NOT NULL DEFAULT '',                    -- shown wherever the record is shown: 'possibly sealed', 'rumor: unconfirmed'

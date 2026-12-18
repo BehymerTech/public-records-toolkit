@@ -73,6 +73,10 @@ def collect(ctx, body):
             if r is None:
                 continue
             files = [dict(x) for x in con.execute("SELECT id, path, role, size_bytes, sha256 FROM evidence_files WHERE ev_id=? AND role='original' ORDER BY path", (ev,))] if b.get("include_originals") else []
+            if b.get("include_originals") and not files:
+                # older items keep the file as received (an API's JSON, a saved page, a transcription) as original.<ext> beside the item, recorded as text
+                files = [dict(x) for x in con.execute("SELECT id, path, role, size_bytes, sha256 FROM evidence_files WHERE ev_id=? AND role='text' AND "
+                                                      "(path LIKE '%/original.%' OR path = 'original.' || ltrim(ext, '.')) ORDER BY path", (ev,))]
             left_out = []
             if not b.get("large_captures"):                    # a very large web capture stays in the case unless asked for
                 left_out = [{"name": x["path"].replace("\\", "/").split("/")[-1], "size_bytes": x["size_bytes"], "sha256": x["sha256"]}
@@ -103,6 +107,8 @@ def collect(ctx, body):
             ev["rumor"] = rules["rumor"].get(("evidence", ev["ev_id"]), "")
             if ev["ev_id"] in rules["held_files"]:
                 total -= sum(x["size_bytes"] for x in ev["files"]); ev["files"], ev["held"] = [], True
+            elif ev["ev_id"] in rules.get("reference_only", ()):
+                total -= sum(x["size_bytes"] for x in ev["files"]); ev["files"], ev["reference"] = [], True
         try:
             limit = min(max(int(b.get("max_mb") or MAX_BYTES // 1048576), 1), HARD_MB) * 1048576          # raise it when the zip is downloaded, not mailed
         except (TypeError, ValueError):
@@ -159,7 +165,8 @@ def summary(sel):
         out += ["## Evidence", ""]
         for ev in sel["evidence"]:
             out += [f"- **{ev['ev_id']}** {ev['title']} ({ev['type']}, tier {ev['tier'] or 'n/a'}). Source: {ev['source_location'] or 'not recorded'}. Collected {ev['collected'] or 'n/a'}."
-                    + (f" [RUMOR: {ev['rumor']}]" if ev.get("rumor") else "") + (" The original is held back: it names something this case does not share." if ev.get("held") else "")]
+                    + (f" [RUMOR: {ev['rumor']}]" if ev.get("rumor") else "") + (" The original is held back: it names something this case does not share." if ev.get("held") else "")
+                    + (" Listed as a reference: the original stays with the case; the record can be obtained from its source." if ev.get("reference") else "")]
             out += [f"  - why it is here: {ev['why']}"] if ev.get("why") else []
             out += [f"  - original: `{x['bundle_name']}` (sha256 {x['sha256'][:16] or 'n/a'}…)" for x in ev["files"]]
             out += [f"  - not included: the web capture `{c['name']}` ({c['size_bytes'] // 1048576} MB, sha256 {(c['sha256'] or 'n/a')[:16]}…), too large to send this way; "
@@ -203,7 +210,7 @@ def register(routes, ctx):
         return 200, {"markdown": summary(sel), "people": len(sel["entities"]), "facts": sum(len(e["facts"]) for e in sel["entities"]),
                      "evidence": [{"ev_id": e["ev_id"], "title": e["title"], "files": len(e["files"]), "left_out": len(e["left_out"])} for e in sel["evidence"]], "links": len(sel["links"]),
                      "bytes": sel["bytes"], "skipped_birth": sel["skipped_birth"], "withheld_facts": sel["withheld_facts"],
-                     "rules": {k: sel["rules"][k] for k in ("blocked", "needs_signoff", "signed", "may_release", "held_files")}, "refusal": caserules.refusal(sel["rules"])}
+                     "rules": {k: sel["rules"][k] for k in ("blocked", "needs_signoff", "signed", "may_release", "held_files", "reference_only")}, "refusal": caserules.refusal(sel["rules"])}
 
     def bundle(ctx, m, body, q=None):
         try:

@@ -2,9 +2,9 @@
 // kinds of fact). They are kept in the case database and enforced when anything leaves the case (Share, packets). See datastore/caserules.py.
 import { h, qs } from "/app.js";
 
-const KIND = { internal_only: "Internal only", counsel_first: "Counsel first", ask_first: "Ask first", rumor: "Rumor", withhold_term: "Withhold words", withhold_field: "Withhold a kind of fact" };
+const KIND = { internal_only: "Internal only", counsel_first: "Counsel first", ask_first: "Ask first", rumor: "Rumor", withhold_term: "Withhold words", withhold_field: "Withhold a kind of fact", reference_only: "Reference only" };
 const TARGET_FOR = { internal_only: ["entity", "evidence", "link", "finding", "table"], counsel_first: ["entity", "evidence", "link", "finding", "field"], ask_first: ["entity", "evidence", "link", "finding", "field"],
-  rumor: ["entity", "evidence", "link", "finding"], withhold_term: ["term"], withhold_field: ["field"] };
+  rumor: ["entity", "evidence", "link", "finding"], withhold_term: ["term"], withhold_field: ["field"], reference_only: ["evidence"] };
 const TNAME = { entity: "a person or organization", evidence: "an evidence item", link: "a connection", finding: "a finding", table: "a data table", term: "words", field: "a fact field" };
 
 export async function render(root, api) {

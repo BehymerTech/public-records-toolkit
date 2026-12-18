@@ -27,6 +27,21 @@ class EvidenceInDatabase(unittest.TestCase):
         ev = self.con.execute("SELECT action, detail FROM evidence_events WHERE ev_id='EV-0001'").fetchall()
         self.assertEqual(ev[0]["action"], "collected"); self.assertEqual(json.loads(ev[0]["detail"])["connector"], "tool-test")
 
+    def test_text_left_on_disk_is_loaded_and_searchable(self):
+        f = self.folder / "text_extract.txt"; f.write_text("Statutory agent Pat Example, Example Club Inc.")
+        self.con.execute("INSERT INTO evidence_files(id,ev_id,path,role,ext,size_bytes,sha256,text_md) VALUES ('x1','EV-0001',?,'text','.txt',0,'',NULL)",
+                         (f.relative_to(self.case).as_posix(),))
+        (self.folder / "big.pdf").write_bytes(b"%PDF")
+        self.con.execute("INSERT INTO evidence_files(id,ev_id,path,role,ext,size_bytes,sha256,text_md) VALUES ('x2','EV-0001',?,'text','.pdf',0,'',NULL)",
+                         ((self.folder / "big.pdf").relative_to(self.case).as_posix(),))
+        self.assertEqual(ingest.fill_missing_text(self.con, self.case), ["EV-0001"])
+        self.assertIn("Pat Example", self.con.execute("SELECT text_md FROM evidence_files WHERE id='x1'").fetchone()[0])
+        self.assertIsNone(self.con.execute("SELECT text_md FROM evidence_files WHERE id='x2'").fetchone()[0])     # not a text file: left alone
+        hit = self.con.execute("SELECT rowid FROM evidence_fts WHERE evidence_fts MATCH 'Statutory'").fetchall()
+        self.assertTrue(hit)
+        self.assertIn("text-loaded", [r[0] for r in self.con.execute("SELECT action FROM evidence_events WHERE ev_id='EV-0001'")])
+        self.assertEqual(ingest.fill_missing_text(self.con, self.case), [])                                         # nothing left to do
+
     def test_verify_catches_a_changed_original_and_an_unrecorded_file(self):
         self.assertEqual(ingest.verify_item(self.con, self.case, "EV-0001"), [])
         self.assertEqual(ingest.verify_manifest(self.folder), [])                       # the folder-only entry point finds the database by itself

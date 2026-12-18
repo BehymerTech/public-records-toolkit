@@ -982,6 +982,19 @@ class ShareApi(Base):
             self.assertEqual(self.post_raw("/api/share/bundle", body)[0], 400)
             self.assertEqual(call("POST", "/api/share/create", {**body, "title": "t"})[0], 400)
             self.assertEqual(call("PUT", f"/api/caserules/{r1}", {"active": False})[0], 200)
+            self.assertEqual(call("POST", "/api/caserules", {"kind": "reference_only", "target_type": "entity", "target_id": pid})[0], 400)   # only an evidence item
+            s, ro = call("POST", "/api/caserules", {"kind": "reference_only", "target_type": "evidence", "target_id": ev, "label": "public record"})
+            self.assertEqual(s, 200, ro)
+            try:
+                s, p = call("POST", "/api/share/preview", body)                             # cited, not refused; its files stay in the case
+                self.assertEqual((s, p["refusal"], p["rules"]["reference_only"]), (200, "", [ev]))
+                self.assertIn(f"**{ev}**", p["markdown"]); self.assertIn("Listed as a reference", p["markdown"])
+                s, raw, _ = self.post_raw("/api/share/bundle", body)
+                self.assertEqual(s, 200)
+                self.assertFalse([n for n in __import__("zipfile").ZipFile(__import__("io").BytesIO(raw)).namelist() if n.startswith("originals/")]
+                                 and any(ev in l for l in __import__("zipfile").ZipFile(__import__("io").BytesIO(raw)).read("MANIFEST.csv").decode().splitlines()[1:]))
+            finally:
+                call("PUT", f"/api/caserules/{ro['id']}", {"active": False})
             r2 = rule(kind="counsel_first", target_type="entity", target_id=pid, label="possibly sealed")
             s, p = call("POST", "/api/share/preview", body)
             self.assertEqual(p["rules"]["needs_signoff"][0]["rule_id"], r2)

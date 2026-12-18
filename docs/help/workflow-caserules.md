@@ -4,6 +4,7 @@
 
 ## The rules
 - **Internal only**: the record never leaves the case. A share or packet that holds it is refused until it is taken out.
+- **Reference only** (evidence items): the item may be cited but its files never leave. A share lists it, with its title, source, date and fingerprints, so the recipient can get the record from its source, and keeps the original in the case. Use it for a public record whose copy here holds something private (a capture that shows the signed-in account's chats, a document with a personal number).
 - **Counsel first**: the record leaves only after you type who cleared it and when (for example "counsel cleared it on 2026-12-20"). The sign-off is logged on the rule and printed in the share's summary under *Cleared before sharing*.
 - **Ask first**: the same, for records the decision-maker wants to be asked about first.
 - **Rumor**: the record may leave, but it is labelled `[RUMOR: …]` wherever it appears.

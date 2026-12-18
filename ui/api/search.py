@@ -117,7 +117,15 @@ def register(routes, ctx):
         except sqlite3.OperationalError as e:
             msg = "That search took too long; try more specific words." if "interrupted" in str(e) else "Could not run that search: " + str(e)
             return 400, {"error": msg}
-        return 200, {"index": spec["id"], "rows": rows, "total": min(total, COUNT_CAP), "capped": total > COUNT_CAP, "limit": limit, "offset": offset, "query": query}
+        comments = []
+        if spec.get("builtin") and not ev and offset == 0:            # comments, and the text read from images in them, are part of the case too
+            from datastore import commentimg
+            c = _db.ro(ctx)
+            try:
+                comments = commentimg.search(c, [w for w in re.findall(r"[^\s\"*()]+", q.get("q", "")) if w not in ("AND", "OR", "NOT", "NEAR")])
+            finally:
+                c.close()
+        return 200, {"index": spec["id"], "rows": rows, "total": min(total, COUNT_CAP), "capped": total > COUNT_CAP, "limit": limit, "offset": offset, "query": query, "comments": comments}
 
     routes.add("GET", r"/api/search/indexes", indexes)
     routes.add("GET", r"/api/search", search)

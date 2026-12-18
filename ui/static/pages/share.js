@@ -121,6 +121,7 @@ export async function render(root, api, arg = "") {
         h("ul", {}, r.may_release.map((b) => { const inp = h("input", { size: 40, placeholder: "e.g. approved by the founder on 2026-12-20: needed for service", "aria-label": `Approval for ${b.target_id}` }); inp.value = signoffs[b.rule_id] || ""; inp.addEventListener("input", () => { if (inp.value.trim()) signoffs[b.rule_id] = inp.value.trim(); else delete signoffs[b.rule_id]; });
           return h("li", {}, `${b.target_id}${b.label ? ` (${b.label})` : ""}: ${b.why} `, inp); }))));
       if (r.held_files.length) ruleBox.push(h("p", { class: "small" }, `Originals held back because their text holds a withheld term: ${r.held_files.join(", ")}.`));
+      if ((r.reference_only || []).length) ruleBox.push(h("p", { class: "small" }, `Listed as references only (cited, but their files stay in the case): ${r.reference_only.join(", ")}.`));
       if (d.refusal) { zip.disabled = true; dev.disabled = true; }
       out.replaceChildren(...ruleBox,
         h("p", { class: "small" }, `${d.people} people, ${d.facts} facts, ${d.links} connections, ${d.evidence.length} evidence items${d.evidence.some((e) => e.left_out) ? ` (${d.evidence.reduce((n, e) => n + e.left_out, 0)} large web captures left out)` : ""}${opts.include_originals ? `, ${(d.bytes / 1048576).toFixed(1)} MB of originals` : ""}.${d.skipped_birth ? ` ${d.skipped_birth} birth-date facts left out.` : ""}${d.withheld_facts ? ` ${d.withheld_facts} facts of a withheld kind left out.` : ""}`),

@@ -6,6 +6,8 @@
     rumor            may leave, but is labelled as a rumor wherever it appears.
     withhold_term    the words are replaced with [withheld] in every text that leaves; an original file whose text holds them is held back.
     withhold_field   facts of this field never leave (birth_date).
+    reference_only   an evidence item that may be cited but whose files never leave: a share lists it (title, source, date, hashes) so the
+                     recipient can find the record at its source, and holds its originals back (a public record whose copy here holds private details).
 On a fact field, counsel_first and ask_first mean: facts of that field are left out of anything that leaves the case unless a person records the
 approval (home_address: kept in the case for the work, shared only when someone decides it is relevant). The approval is logged and printed.
 
@@ -15,12 +17,13 @@ Standard library only."""
 import re
 from . import store
 
-KINDS = ("internal_only", "counsel_first", "ask_first", "rumor", "withhold_term", "withhold_field")
+KINDS = ("internal_only", "counsel_first", "ask_first", "rumor", "withhold_term", "withhold_field", "reference_only")
 TARGETS = ("entity", "evidence", "link", "finding", "table", "term", "field")
 SIGNOFF = ("counsel_first", "ask_first")
 TEXT = {"internal_only": "internal only: never leaves the case", "counsel_first": "check with counsel before it leaves the case",
         "ask_first": "ask before it leaves the case", "rumor": "a rumor: label it as one wherever it appears",
-        "withhold_term": "withheld from anything that leaves the case", "withhold_field": "this kind of fact never leaves the case"}
+        "withhold_term": "withheld from anything that leaves the case", "withhold_field": "this kind of fact never leaves the case",
+        "reference_only": "may be cited; its files stay in the case"}
 WITHHELD = "[withheld]"
 
 def _log(con, rule_id, what, detail="", actor=""):
@@ -49,6 +52,8 @@ def add(con, kind, target_type, target_id, label="", note="", actor=""):
         raise ValueError("a withheld field is a fact field: choose target 'field'")
     if target_type == "term" and (kind != "withhold_term" or len(target_id) < 3):
         raise ValueError("a term rule withholds words of at least three letters")
+    if kind == "reference_only" and target_type != "evidence":
+        raise ValueError("a reference-only rule is about an evidence item: choose target 'evidence'")
     if target_type == "field" and kind not in ("withhold_field",) + SIGNOFF:
         raise ValueError("a rule on a kind of fact withholds it, or lets it leave only with a recorded approval (ask first, counsel first)")
     if target_type == "field" and not re.fullmatch(r"[a-z][a-z0-9_]{1,60}", target_id):
@@ -102,14 +107,15 @@ def check(con, entities=(), evidence=(), links=(), findings=(), tables=(), field
     """What the case rules say about a selection that is about to leave the case.
     file_texts: {ev_id: text of its originals} for the withheld-term check on files. signoffs: {rule_id: note} a person gave.
     fields: the fact fields present in the selection (an approval is asked for only for those).
-    Returns {blocked: [..], needs_signoff: [..], signed: [..], may_release: [..], rumor: {(type,id): label}, terms: [..], fields: set, held_files: [ev_id..]}.
+    Returns {blocked: [..], needs_signoff: [..], signed: [..], may_release: [..], rumor: {(type,id): label}, terms: [..], fields: set, held_files: [ev_id..],
+    reference_only: [ev_id..]} (reference_only: items cited without their files).
     Each blocked / needs_signoff / may_release item is {rule_id, kind, target_type, target_id, label, why}. fields = the fact fields to leave out;
     may_release = fact fields left out that a recorded approval would let go (they never stop the share)."""
     signoffs = signoffs or {}
     present = set(fields or ())
     want = {"entity": set(entities), "evidence": set(evidence), "link": set(links), "finding": set(findings), "table": set(tables)}
     # an entity's rules cover a link it is part of only when that link goes too; a link's rules cover nothing else
-    out = {"blocked": [], "needs_signoff": [], "signed": [], "may_release": [], "rumor": {}, "terms": [], "fields": set(), "held_files": []}
+    out = {"blocked": [], "needs_signoff": [], "signed": [], "may_release": [], "rumor": {}, "terms": [], "fields": set(), "held_files": [], "reference_only": []}
     for r in rules(con):
         t, tid = r["target_type"], r["target_id"]
         if t == "term":
@@ -133,6 +139,8 @@ def check(con, entities=(), evidence=(), links=(), findings=(), tables=(), field
                 out["needs_signoff"].append(item)
         elif r["kind"] == "rumor":
             out["rumor"][(t, tid)] = r["label"] or "rumor (unconfirmed)"
+        elif r["kind"] == "reference_only":
+            out["reference_only"].append(tid)
     rx = _term_re(out["terms"])
     if rx and file_texts:
         out["held_files"] = sorted(ev for ev, txt in file_texts.items() if rx.search(txt or ""))

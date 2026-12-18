@@ -33,6 +33,14 @@ class CaseRules(unittest.TestCase):
         caserules.update(self.con, lr, active=False, actor="t")
         self.assertEqual([h["what"] for h in caserules.history(self.con, lr)], ["created", "off"])
 
+    def test_reference_only_lists_an_item_without_its_files(self):
+        self.con.execute("INSERT INTO evidence(ev_id,slug,title,folder) VALUES ('EV-0007','x','A public record','evidence/items/EV-0007-x')")
+        with self.assertRaises(ValueError):
+            caserules.add(self.con, "reference_only", "entity", self.a)
+        caserules.add(self.con, "reference_only", "evidence", "EV-0007", "public record")
+        r = caserules.check(self.con, evidence=["EV-0007"])
+        self.assertEqual((r["blocked"], r["reference_only"], caserules.refusal(r)), ([], ["EV-0007"], ""))
+
     def test_a_field_can_leave_only_with_an_approval(self):
         with self.assertRaises(ValueError):
             caserules.add(self.con, "rumor", "field", "home_address")

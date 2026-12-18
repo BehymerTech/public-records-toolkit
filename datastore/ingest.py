@@ -174,6 +174,28 @@ def _ingest_originals_only(con, case_dir, d, evid, slug):
                            ON CONFLICT(ev_id,path) DO UPDATE SET sha256=excluded.sha256,size_bytes=excluded.size_bytes""",
                         (store.new_id(), evid, p.relative_to(case_dir).as_posix(), "original", p.suffix.lower(), p.stat().st_size, sha256(p)))
 
+def fill_missing_text(con, case_dir):
+    """Load into the database the text of every text or summary file that is on disk but whose stored text is empty (older items were
+    registered with their extracted text, such as text_extract.txt, left only on disk, so searches and the AI pass never saw it). Only
+    plain-text files up to TEXT_CAP are read; an original is never touched. Each item gets a 'text-loaded' entry in its chain of custody.
+    Returns the EV IDs filled. The caller commits; the search index is rebuilt when anything changed."""
+    case_dir = Path(case_dir)
+    rows = con.execute("SELECT id, ev_id, path, ext FROM evidence_files WHERE role IN ('text','content') AND (text_md IS NULL OR text_md='')").fetchall()
+    filled = []
+    for fid, ev_id, path, ext in rows:
+        p = case_dir / path
+        if (ext or p.suffix.lower()) not in TEXT_EXT or not p.is_file() or not 0 < p.stat().st_size <= TEXT_CAP:
+            continue
+        text = p.read_text(errors="replace")
+        if not text.strip():
+            continue
+        con.execute("UPDATE evidence_files SET text_md=?, size_bytes=?, sha256=? WHERE id=?", (text, p.stat().st_size, sha256(p), fid))
+        add_event(con, ev_id, "text-loaded", file=p.name, source="file on disk", chars=len(text))
+        filled.append(ev_id)
+    if filled:
+        store.rebuild_search(con)
+    return sorted(set(filled))
+
 def ingest_evidence(con, case_dir, only=None):
     """Load evidence items into the evidence tables. `only` (a set of EV IDs such as {"EV-0304"}) limits the work to
     those items; without it every item is read and hashed, which is slow for a large workspace."""
@@ -217,6 +239,7 @@ def ingest_evidence(con, case_dir, only=None):
                            ON CONFLICT(ev_id,path) DO UPDATE SET sha256=excluded.sha256,size_bytes=excluded.size_bytes,text_md=excluded.text_md""",
                         (store.new_id(), evid, p.relative_to(case_dir).as_posix(), role, ext, p.stat().st_size, sha256(p), text))
         n += 1
+    fill_missing_text(con, case_dir)
     con.commit()
     store.rebuild_search(con)
     return n

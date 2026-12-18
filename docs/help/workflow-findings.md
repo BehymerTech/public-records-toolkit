@@ -8,7 +8,7 @@
 3. Give it a **basis** (how it is known: the document, or the command that was run) and the **evidence** ids. A claim can be marked *supported* only with both; otherwise leave it as a draft.
 4. Under the claim, open **findings** and search and add the findings it rests on. The finding then shows the claims that rest on it.
 5. Set the **confidence** (low, medium, high) honestly. Use *disputed* or *retracted* rather than deleting a claim that turned out wrong.
-6. Use **comments** on a claim for the reasoning, counter-evidence, or who reviewed it.
+6. Use **comments** on a claim for the reasoning, counter-evidence, or who reviewed it. To add a screenshot or photo, paste or drop it into the comment box (or use **Add image**). Its text is read by OCR and shown under it with a camera icon. You can correct that text, and Search finds it.
 
 ## Check your work
 - Follow a claim down: claim, finding, evidence item, original file.

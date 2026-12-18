@@ -117,6 +117,33 @@ def _allow_on_hold(con):
     finally:
         con.execute("PRAGMA foreign_keys=ON")
 
+def _allow_reference_only_rules(con):
+    """Databases made before the 'reference only' case rule have a CHECK that refuses it: rebuild case_rules (new table, copy, drop, rename)."""
+    row = con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='case_rules'").fetchone()
+    if not row or "reference_only" in row[0] or "'withhold_field')" not in row[0]:
+        return
+    new_sql, n = re.subn(r"CREATE TABLE (IF NOT EXISTS )?[\"`\[]?case_rules[\"`\]]?", "CREATE TABLE case_rules_new", row[0], count=1)
+    new_sql = new_sql.replace("'withhold_field')", "'withhold_field','reference_only')", 1)
+    if n != 1 or "reference_only" not in new_sql:
+        raise RuntimeError("cannot upgrade the case_rules table: unexpected definition")
+    cols = [r[1] for r in con.execute("PRAGMA table_info(case_rules)")]
+    idx = [r[0] for r in con.execute("SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='case_rules' AND sql IS NOT NULL")]
+    con.commit()
+    try:
+        con.execute("BEGIN")
+        con.execute("DROP TABLE IF EXISTS case_rules_new")
+        con.execute(new_sql)
+        cl = ",".join(cols)
+        con.execute(f"INSERT INTO case_rules_new({cl}) SELECT {cl} FROM case_rules")
+        con.execute("DROP TABLE case_rules")
+        con.execute("ALTER TABLE case_rules_new RENAME TO case_rules")
+        for x in idx:
+            con.execute(x)
+        con.execute("COMMIT")
+    except Exception:
+        con.execute("ROLLBACK")
+        raise
+
 def _allow_findings_in_enrichments(con):
     """Databases made before the AI pass could propose findings have a CHECK that allows only fact and link: rebuild ai_enrichments (new table, copy, drop, rename)."""
     row = con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='ai_enrichments'").fetchone()
@@ -187,12 +214,16 @@ def _migrate(con):
         con.execute("""CREATE TRIGGER IF NOT EXISTS actions_created AFTER INSERT ON actions WHEN NEW.created IS NULL
                        BEGIN UPDATE actions SET created=date('now','localtime') WHERE id=NEW.id; END""")
     _allow_findings_in_enrichments(con)
+    _allow_reference_only_rules(con)
     fcols = {r[1] for r in con.execute("PRAGMA table_info(findings)")}
     if fcols and "status_manual" not in fcols:
         con.execute("ALTER TABLE findings ADD COLUMN status_manual INTEGER NOT NULL DEFAULT 0")     # 1 = a person set the status; a reload of the source file keeps it
     ccols = {r[1] for r in con.execute("PRAGMA table_info(comments)")}
     if ccols and "kind" not in ccols:
         con.execute("ALTER TABLE comments ADD COLUMN kind TEXT NOT NULL DEFAULT 'human'")
+    for c in ("image_path", "image_mime", "image_alt", "image_ocr"):                    # image comments (commentimg.py)
+        if ccols and c not in ccols:
+            con.execute(f"ALTER TABLE comments ADD COLUMN {c} TEXT NOT NULL DEFAULT ''")
     ecols = {r[1] for r in con.execute("PRAGMA table_info(action_events)")}
     if ecols and "actor" not in ecols:
         con.execute("ALTER TABLE action_events ADD COLUMN actor TEXT NOT NULL DEFAULT ''")

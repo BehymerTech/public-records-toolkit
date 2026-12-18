@@ -64,31 +64,61 @@ export function qs(params) {
 // `tail` (optional) is shown after the last comment and before the comment box, so a result still waiting for review is the end of the conversation the box replies to.
 export function commentsPanel(api, type, id, tail) {
   const box = h("section", { class: "comments" }), list = h("ul", { class: "runs" });
-  const text = h("textarea", { rows: 6, class: "commentbox", "aria-label": "New comment", placeholder: "Add a comment (Markdown works)" });
+  const text = h("textarea", { rows: 6, class: "commentbox", "aria-label": "New comment", placeholder: "Add a comment (Markdown works). Paste or drop an image to add it with its text read by OCR." });
   const who = h("input", { size: 14, "aria-label": "Your name (optional)", placeholder: "your name (optional)", value: localStorage.getItem("prt-author") || "", hidden: !!window.PRT_USER });
   const msg = h("p", { class: "msg", role: "status" }), add = h("button", { class: "primary" }, "Add comment");
+  const pick = h("input", { type: "file", accept: "image/jpeg,image/png,image/gif,image/webp", hidden: true, "aria-label": "Add an image" });
+  const addImg = h("button", { class: "secondary", type: "button" }, icon("camera"), " Add image");
   const title = h("h2", { class: "gap" }, "Comments");
+  // The image and the text read from it: the text is the image's alt text, shown under it with a camera icon, and can be corrected.
+  function imageBlock(c) {
+    const src = `/api/comments/${c.id}/image`;
+    const img = h("img", { src, alt: c.image_alt || "Image with no readable text", loading: "lazy", class: "commentimg" });
+    const ocr = h("details", { class: "ocrtext", open: !!c.image_alt }, h("summary", {}, icon("camera"), ` Text in the image (${c.image_ocr || "read by OCR"})`),
+      c.image_alt ? h("pre", { class: "ocr" }, c.image_alt) : h("p", { class: "small" }, c.image_ocr === "no OCR tool" ? "Not read: OCR (tesseract) is not installed on the server." : "No text was found in the image."));
+    const fix = h("button", { class: "link", type: "button" }, "correct the text");
+    fix.addEventListener("click", () => {
+      const t = h("textarea", { rows: 8, class: "commentbox", "aria-label": "Text in the image" }, c.image_alt || ""), save = h("button", { class: "primary" }, "Save text");
+      save.addEventListener("click", async () => { try { await api.put(`/api/comments/${c.id}/image-text`, { text: t.value }); await load(); } catch (e) { msg.className = "msg err"; msg.textContent = e.message; } });
+      ocr.open = true; ocr.replaceChildren(ocr.firstChild, t, " ", save);
+    });
+    return h("div", { class: "commentimage" }, h("a", { href: src, target: "_blank", rel: "noopener" }, img), ocr, h("div", { class: "small" }, fix));
+  }
   async function load() {
     const rows = await api.get("/api/comments" + qs({ type, id }));
     title.textContent = `Comments (${rows.length})`;
     list.replaceChildren(...rows.map((c) => {
       const edit = h("button", { class: "link" }, "edit"), del = h("button", { class: "link" }, "delete");
-      const body = h("div", { class: "commentbody" }, md(c.body));
+      const body = h("div", { class: "commentbody" }, c.body ? md(c.body) : "");
       edit.addEventListener("click", () => {
         const t = h("textarea", { rows: 8, class: "commentbox", "aria-label": "Edit comment" }, c.body), save = h("button", { class: "primary" }, "Save");
         save.addEventListener("click", async () => { try { await api.put("/api/comments/" + c.id, { body: t.value }); await load(); } catch (e) { msg.className = "msg err"; msg.textContent = e.message; } });
         body.replaceChildren(t, " ", save);
       });
-      del.addEventListener("click", async () => { await api.del("/api/comments/" + c.id); await load(); });
+      del.addEventListener("click", async () => { if (!c.image || confirm("Delete this comment and its image?")) { await api.del("/api/comments/" + c.id); await load(); } });
       const ai = c.kind === "ai";
-      return h("li", { class: ai ? "aicomment" : "" }, h("div", { class: "small" }, ai ? [icon("robot"), " AI pass · "] : "", `${c.created}${c.updated ? " (edited " + c.updated + ")" : ""}${!ai && c.author ? " · " + c.author : ""} `, ai ? "" : [edit, " ", del]), body);
+      return h("li", { class: ai ? "aicomment" : c.image ? "imagecomment" : "" }, h("div", { class: "small" }, ai ? [icon("robot"), " AI pass · "] : c.image ? [icon("camera"), " Image · "] : "", `${c.created}${c.updated ? " (edited " + c.updated + ")" : ""}${!ai && c.author ? " · " + c.author : ""} `, ai ? "" : [edit, " ", del]), body, c.image ? imageBlock(c) : "");
     }));
   }
+  async function sendImage(file) {
+    msg.className = "msg"; msg.textContent = "Adding the image and reading its text…";
+    try {
+      const r = await fetch("/api/comments/image" + qs({ type, id, caption: text.value.trim(), author: who.value }), { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream", "X-Filename": encodeURIComponent(file.name || "pasted image") }, body: file });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || r.statusText);
+      text.value = ""; msg.textContent = d.ocr === "read by OCR" ? "Image added; its text was read and is searchable." : `Image added (${d.ocr}).`; await load();
+    } catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
+  }
+  addImg.addEventListener("click", () => pick.click());
+  pick.addEventListener("change", () => { if (pick.files[0]) sendImage(pick.files[0]); pick.value = ""; });
+  text.addEventListener("paste", (ev) => { const f = [...(ev.clipboardData?.files || [])].find((x) => x.type.startsWith("image/")); if (f) { ev.preventDefault(); sendImage(f); } });
+  text.addEventListener("dragover", (ev) => { if ([...(ev.dataTransfer?.items || [])].some((x) => x.kind === "file")) ev.preventDefault(); });
+  text.addEventListener("drop", (ev) => { const f = [...(ev.dataTransfer?.files || [])].find((x) => x.type.startsWith("image/")); if (f) { ev.preventDefault(); sendImage(f); } });
   add.addEventListener("click", async () => {
     try { await api.post("/api/comments", { target_type: type, target_id: id, body: text.value, author: who.value }); localStorage.setItem("prt-author", who.value); text.value = ""; msg.textContent = ""; await load(); }
     catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
   });
-  box.append(title, list, tail || "", text, h("div", {}, who, " ", add), msg);
+  box.append(title, list, tail || "", text, h("div", {}, who, " ", add, " ", addImg, pick), msg);
   load();
   return box;
 }
@@ -364,8 +394,8 @@ main();
 // type: entity | evidence | finding | table. Rules are kept and changed on the Case rules page.
 export function rulesBanner(api, type, id) {
   const box = h("div", { class: "caserules" });
-  const KINDS = { entity: ["internal_only", "counsel_first", "ask_first", "rumor"], evidence: ["internal_only", "counsel_first", "ask_first", "rumor"], finding: ["internal_only", "counsel_first", "ask_first", "rumor"], table: ["internal_only"] }[type] || [];
-  const NAMES = { internal_only: "internal only", counsel_first: "counsel first", ask_first: "ask first", rumor: "rumor" };
+  const KINDS = { entity: ["internal_only", "counsel_first", "ask_first", "rumor"], evidence: ["internal_only", "reference_only", "counsel_first", "ask_first", "rumor"], finding: ["internal_only", "counsel_first", "ask_first", "rumor"], table: ["internal_only"] }[type] || [];
+  const NAMES = { internal_only: "internal only", reference_only: "reference only", counsel_first: "counsel first", ask_first: "ask first", rumor: "rumor" };
   async function draw() {
     const d = await api.get("/api/caserules/for" + qs({ type, id })).catch(() => ({ rules: [] }));
     const add = h("details", { class: "small" }, h("summary", {}, "add a case rule"));
