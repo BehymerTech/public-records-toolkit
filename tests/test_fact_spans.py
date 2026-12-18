@@ -170,3 +170,9 @@ class MentionSnippets(unittest.TestCase):
         t = "the end of a page without a stop\n--- page 2 ---\nThe board barred Orla Quennell after a 2013 vote in Riverton."
         a = t.index("Orla")
         self.assertEqual(snippet(t, a, a + 13), "The board barred Orla Quennell after a 2013 vote in Riverton.")
+
+    def test_a_sentence_start_just_out_of_reach_is_still_used(self):
+        from datastore.identity import snippet
+        t = "Earlier text ends here.\n--- page 2 ---\n     The state board barred the applicant from getting an educator or pupil activity license after a 2013 vote in the Northwind County court for theft."
+        a = t.index("Northwind")
+        self.assertTrue(snippet(t, a, a + 16).startswith("The state board"))

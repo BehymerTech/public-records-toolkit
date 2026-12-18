@@ -144,7 +144,7 @@ def snippet(text, a, b, before=110, after=150, limit=260):
     with "…" where the passage is cut. Whitespace is collapsed. The name itself is always kept."""
     n = len(text)
     s, e = max(0, a - before), min(n, b + after)
-    starts = [x[1] for x in _sentence_edges(text, s, a)]                # a sentence that starts between s and the name
+    starts = [x[1] for x in _sentence_edges(text, max(0, s - 80), a)]   # a sentence that starts before the name (looking a little further back for one)
     if starts:
         s = starts[-1]
     else:
