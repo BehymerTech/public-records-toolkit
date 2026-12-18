@@ -149,6 +149,48 @@ FULL_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "
 ABBR = [(r"\be\.g\.", "for example"), (r"\bi\.e\.", "that is"), (r"\betc\.", "and so on"), (r"\bvs\.?(?=\s)", "versus"), (r"\bapprox\.", "about"),
         (r"\bDr\.(?=\s+[A-Z])", "Doctor"), (r"\bMr\.(?=\s+[A-Z])", "Mister"), (r"\bMrs\.(?=\s+[A-Z])", "Missus"), (r"\bMs\.(?=\s+[A-Z])", "Miz"),
         (r"\bSt\.(?=\s+[A-Z])", "Saint"), (r"\bNo\.(?=\s*\d)", "number"), (r"\bR\.C\.", "Revised Code"), (r"&", " and "), (r"\s/\s", " or "), (r"§+", "section ")]
+ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
+
+def _two(n):
+    return ONES[n] if n < 20 else TENS[n // 10] + ("-" + ONES[n % 10] if n % 10 else "")
+
+def year_words(y, plural=False):
+    """A year as it is said: 1986 nineteen eighty-six, 1905 nineteen oh five, 1900 nineteen hundred, 2000 two thousand, 2009 two thousand nine,
+    2024 twenty twenty-four. `plural`: the decade or century ("the 1990s": nineteen nineties)."""
+    hi, lo = divmod(int(y), 100)
+    if hi == 20 and lo < 10:
+        w = "two thousand" + (f" {ONES[lo]}" if lo else "")
+    else:
+        w = f"{_two(hi)} " + ("hundred" if lo == 0 else f"oh {ONES[lo]}" if lo < 10 else _two(lo))
+    if plural:
+        w = w[:-1] + "ies" if w.endswith("y") else w + ("es" if w.endswith("x") else "s")
+    return w
+
+STREET = {"dr": "Drive", "ave": "Avenue", "av": "Avenue", "st": "Street", "rd": "Road", "blvd": "Boulevard", "ln": "Lane", "ct": "Court", "pl": "Place",
+          "pkwy": "Parkway", "hwy": "Highway", "cir": "Circle", "ter": "Terrace", "terr": "Terrace", "trl": "Trail", "sq": "Square", "pk": "Pike",
+          "pike": "Pike", "way": "Way", "aly": "Alley", "xing": "Crossing", "expy": "Expressway", "fwy": "Freeway", "tpke": "Turnpike"}
+UNIT = {"apt": "apartment", "ste": "suite", "fl": "floor", "rm": "room", "bldg": "building", "unit": "unit", "#": "number"}
+DIRS = {"n": "North", "s": "South", "e": "East", "w": "West", "ne": "Northeast", "nw": "Northwest", "se": "Southeast", "sw": "Southwest"}
+STATES = {"OH": "Ohio", "MI": "Michigan", "KY": "Kentucky", "IN": "Indiana", "PA": "Pennsylvania", "TN": "Tennessee", "WV": "West Virginia", "IL": "Illinois",
+          "NY": "New York", "GA": "Georgia", "TX": "Texas", "FL": "Florida", "CA": "California", "NC": "North Carolina", "SC": "South Carolina", "VA": "Virginia",
+          "MD": "Maryland", "DC": "D C", "AL": "Alabama", "MS": "Mississippi", "MO": "Missouri", "WI": "Wisconsin", "MN": "Minnesota", "DE": "Delaware", "NJ": "New Jersey"}
+ADDRESS = re.compile(r"\b(\d{1,6}[A-Za-z]?)\s+(?:([NSEW]|N[EW]|S[EW])\.?\s+)?((?:[A-Za-z0-9][\w'.-]*\s+){0,3}?[A-Za-z][\w'-]*)\s+(%s)\b\.?" % "|".join(sorted(STREET, key=len, reverse=True)), re.I)
+
+def _address(m):
+    num, d, name, suf = m.groups()
+    if not (name[:1].isupper() or name[:1].isdigit()):
+        return m.group(0)                                         # "3 people st..." is not an address
+    return f"{num} " + (f"{DIRS[d.lower()]} " if d else "") + f"{name} {STREET[suf.lower()]}"
+
+def addresses(t):
+    """Street addresses read as said: 306 Pauly Dr is "306 Pauly Drive" (Dr. before a name stays Doctor), S Ludlow St "South Ludlow Street",
+    Apt 7 "apartment 7", OH 45402 "Ohio, 4 5 4 0 2"."""
+    t = ADDRESS.sub(_address, t)
+    t = re.sub(r"\b(%s)\.?\s*(?=#?\s*\w*\d)" % "|".join(k for k in UNIT if k != "#"), lambda m: UNIT[m.group(1).lower()] + " ", t, flags=re.I)
+    t = re.sub(r"\b(%s)\s+(\d{5})(?:-(\d{4}))?\b" % "|".join(STATES), lambda m: f"{STATES[m.group(1)]}, {' '.join(m.group(2))}" + (f", {' '.join(m.group(3))}" if m.group(3) else ""), t)
+    return t
+
 REF = re.compile(r"\b(?:(DOC|NAR|CAP|CLM|BIZ|ID)-)?EV-0*(\d+)\b")
 
 def _money(m):
@@ -181,13 +223,16 @@ def prepare_text(text):
     t = REF.sub(lambda m: {"DOC": "the review of ", "NAR": "the narrative of ", "CAP": "the capture task for ", "CLM": "claim on ", "BIZ": "the business task for ",
                            "ID": "the identity task for "}.get(m.group(1) or "", "") + f"evidence {int(m.group(2))}", t)
     t = re.sub(r"\b(\d{4})-(\d{2})-(\d{2})\b", _iso, t)
+    t = addresses(t)                                                               # before the titles below: "Pauly Dr" is a street, "Dr. Lawrence" a doctor
     t = re.sub(r"\$\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?(?:\s?([kKmMbB])\b)?", _money, t)
     t = re.sub(r"\b(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.(?=\s*\d)", lambda m: MONTHS[m.group(1).lower()], t)
     for pat, rep in ABBR:
         t = re.sub(pat, rep, t)
     t = re.sub(r"(\d)\s?%", r"\1 percent", t)
+    t = re.sub(r"\bDr\b\.?(?=\s+[A-Z])", "Doctor", t)                              # "Dr Lawrence", no period
     t = re.sub(r"(?<=\d)\s?[–—-]\s?(?=\d)", " to ", t)                             # 2014-2017, 3–4
     t = re.sub(r"\s*[—–]\s*", ", ", t)
+    t = re.sub(r"(?<![\d,.$#/])(19\d\d|20\d\d)(')?(s)?(?!\d|,\d|\.\d)", lambda m: year_words(m.group(1), bool(m.group(3))), t)   # after "2014-2017" became "2014 to 2017"
     t = re.sub(r"[ \t]+", " ", t)
     t = re.sub(r"\n{2,}", "\n\n", t)
     return "\n".join(x.strip() for x in t.splitlines()).strip()

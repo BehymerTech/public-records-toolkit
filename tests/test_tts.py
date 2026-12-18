@@ -21,12 +21,22 @@ class Text(unittest.TestCase):
     def test_text_is_written_the_way_it_is_said(self):
         t = tts.prepare_text("## What was checked\n- **EV-0514** shows [the page](https://x.test/a) on 2026-12-18.\n- Cost: $812,494.19 (24.0%), see DOC-EV-0468 & Dr. Twinley, Nov. 14, 2023.")
         self.assertIn("What was checked.", t)
-        self.assertIn("evidence 514 shows the page on December 18, 2026.", t)
+        self.assertIn("evidence 514 shows the page on December 18, twenty twenty-six.", t)
         self.assertIn("812,494 dollars and 19 cents (24.0 percent)", t)
-        self.assertIn("the review of evidence 468 and Doctor Twinley, November 14, 2023", t)
+        self.assertIn("the review of evidence 468 and Doctor Twinley, November 14, twenty twenty-three", t)
         self.assertNotIn("*", t); self.assertNotIn("https", t)
-        self.assertIn("AI narrative, written December 18, 2026.", tts.prepare_text("[AI narrative 2026-12-18]\nText."))
-        self.assertEqual(tts.prepare_text("$2M and $1 and 2014-2017"), "2 million dollars and 1 dollar and 2014 to 2017")
+        self.assertIn("AI narrative, written December 18, twenty twenty-six.", tts.prepare_text("[AI narrative 2026-12-18]\nText."))
+        self.assertEqual(tts.prepare_text("$2M and $1 and 2014-2017"), "2 million dollars and 1 dollar and twenty fourteen to twenty seventeen")
+
+    def test_years_and_addresses_are_read_as_people_say_them(self):
+        say = tts.prepare_text
+        self.assertEqual(say("1986, 1905, 1900, 2000, 2009, 2010, the 1990s."), "nineteen eighty-six, nineteen oh five, nineteen hundred, two thousand, two thousand nine, twenty ten, the nineteen nineties.")
+        self.assertEqual(say("$2,024 and 4,000 and 1,500"), "2,024 dollars and 4,000 and 1,500")                       # amounts and counts are not years
+        self.assertEqual(say("Lives at 12 Dunmorrow Dr, Riverton, OH 45402. Dr. Quennell and Dr Varga."),
+                         "Lives at 12 Dunmorrow Drive, Riverton, Ohio, 4 5 4 0 2. Doctor Quennell and Doctor Varga.")
+        self.assertEqual(say("136 S. Ashdown St., Apt 7; St. Orla's Church; 9 W Twinley Ave"),
+                         "136 South Ashdown Street, apartment 7; Saint Orla's Church; 9 West Twinley Avenue")
+        self.assertEqual(say("ADA QUENNELL 12 LAKE RD STE 4 LAKEPORT OH 43614-0001"), "ADA QUENNELL 12 LAKE Road suite 4 LAKEPORT Ohio, 4 3 6 1 4, 0 0 0 1")
 
     def test_long_text_is_split_at_sentences(self):
         text = " ".join(f"Sentence number {i} is here." for i in range(60)) + "\n\nA new paragraph."
