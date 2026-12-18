@@ -424,6 +424,7 @@ def expand_zip(case, path, match):
     event(case, pipeline="zip", file=name, sha=sha, stage="*", status="unpacked", message=msg[:1500], files=written, skipped=[{"entry": p, "why": w} for p, w in skip])
     return {"status": "unpacked", "file": name, "files": written, "skipped": skip}
 
+PASSES = 20             # how many times one run looks at the inbox again for files added while it worked
 MAIL_MAX_DEPTH = 5       # emails attached to emails: attachments are unpacked this many levels down in one run (deeper ones wait for the next run)
 
 def is_mail(name):
@@ -486,21 +487,27 @@ def run_all(case, connectors_root, only=None, log=print):
         return []
     try:
         results = []
-        for _round in range(MAIL_MAX_DEPTH + 1):                      # an email's attachments (and zips or emails among them) are filed in the same run
-            results += [r for r in expand_zips(case, log) if r["status"] == "failed"]
-            more = False
-            for pipe in load_all(case):
-                if only and pipe["name"] != only:
-                    continue
-                for f in waiting(case, pipe):
-                    r = process_file(case, connectors_root, pipe, f)
-                    results.append(r)
-                    log(f"pipeline {pipe['name']}: {r['status']} {f.name}")
-                    if r["status"] == "done" and is_mail(f.name) and r.get("path"):
-                        m = expand_mail(case, Path(r["path"]), r["ev_id"], match_all(case), r.get("provided", ""))
-                        log(f"dropbox email: {len(m['files'])} attachment(s) from {f.name}")
-                        more = more or bool(m["files"])
-            if not more:
+        # A file added while this run is working (a second upload; its own run found the dropbox busy and stopped) is picked up by looking
+        # at the inbox again after each pass, until a pass finds nothing new. Every processed file leaves the inbox, so this ends.
+        for _pass in range(PASSES):
+            before = len(results)
+            for _round in range(MAIL_MAX_DEPTH + 1):                  # an email's attachments (and zips or emails among them) are filed in the same run
+                results += [r for r in expand_zips(case, log) if r["status"] == "failed"]
+                more = False
+                for pipe in load_all(case):
+                    if only and pipe["name"] != only:
+                        continue
+                    for f in waiting(case, pipe):
+                        r = process_file(case, connectors_root, pipe, f)
+                        results.append(r)
+                        log(f"pipeline {pipe['name']}: {r['status']} {f.name}")
+                        if r["status"] == "done" and is_mail(f.name) and r.get("path"):
+                            m = expand_mail(case, Path(r["path"]), r["ev_id"], match_all(case), r.get("provided", ""))
+                            log(f"dropbox email: {len(m['files'])} attachment(s) from {f.name}")
+                            more = more or bool(m["files"])
+                if not more:
+                    break
+            if len(results) == before:
                 break
         return results
     finally:

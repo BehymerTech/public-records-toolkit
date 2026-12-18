@@ -46,6 +46,20 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(steps, [("*", "running"), ("text", "running"), ("text", "done"), ("pay", "running"), ("pay", "done"), ("sos", "running"), ("sos", "done"), ("linkedin", "running"), ("linkedin", "done"), ("evidence", "running"), ("evidence", "done"), ("*", "done")])
 
     @unittest.skipUnless(shutil.which("pdftotext"), "poppler is not installed")
+    def test_a_file_dropped_while_a_run_is_working_is_filed_by_that_run(self):
+        pipeline.accept(self.case, "first.pdf", tiny_pdf("First filing for the Riverton club"))
+        real = pipeline.process_file
+        def slow(case, root, pipe, f):                                  # the second upload lands while the first is being read; its own run finds the dropbox busy
+            if f.name == "first.pdf":
+                pipeline.accept(self.case, "second.pdf", tiny_pdf("Second filing for the Riverton club"))
+                self.assertEqual(pipeline.run_all(self.case, CONN, log=lambda m: None), [])
+            return real(case, root, pipe, f)
+        pipeline.process_file = slow
+        self.addCleanup(setattr, pipeline, "process_file", real)
+        res = pipeline.run_all(self.case, CONN, log=lambda m: None)
+        self.assertEqual(sorted((r["file"], r["status"]) for r in res), [("first.pdf", "done"), ("second.pdf", "done")])
+        self.assertEqual(pipeline.counts(self.case)["inbox"], 0)
+
     def test_same_content_is_a_duplicate_and_a_broken_file_fails_with_a_reason(self):
         data = tiny_pdf("Example text that is long enough to count as a text layer")
         pipeline.accept(self.case, "a.pdf", data); pipeline.run_all(self.case, CONN, log=lambda m: None)
