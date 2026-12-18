@@ -37,6 +37,7 @@ class Text(unittest.TestCase):
         self.assertEqual(say("136 S. Ashdown St., Apt 7; St. Orla's Church; 9 W Twinley Ave"),
                          "136 South Ashdown Street, apartment 7; Saint Orla's Church; 9 West Twinley Avenue")
         self.assertEqual(say("Near 9 W Twinley Ave. The next one."), "Near 9 West Twinley Avenue. The next one.")
+        self.assertEqual(say("Near 1 Orla St. and 2 Bram Rd., then home"), "Near 1 Orla Street and 2 Bram Road, then home")
         self.assertEqual(say("ADA QUENNELL 12 LAKE RD STE 4 LAKEPORT OH 43614-0001"), "ADA QUENNELL 12 LAKE Road suite 4 LAKEPORT Ohio, 4 3 6 1 4, 0 0 0 1")
 
     def test_long_text_is_split_at_sentences(self):

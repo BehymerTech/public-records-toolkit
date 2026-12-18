@@ -175,7 +175,7 @@ DIRS = {"n": "North", "s": "South", "e": "East", "w": "West", "ne": "Northeast",
 STATES = {"OH": "Ohio", "MI": "Michigan", "KY": "Kentucky", "IN": "Indiana", "PA": "Pennsylvania", "TN": "Tennessee", "WV": "West Virginia", "IL": "Illinois",
           "NY": "New York", "GA": "Georgia", "TX": "Texas", "FL": "Florida", "CA": "California", "NC": "North Carolina", "SC": "South Carolina", "VA": "Virginia",
           "MD": "Maryland", "DC": "D C", "AL": "Alabama", "MS": "Mississippi", "MO": "Missouri", "WI": "Wisconsin", "MN": "Minnesota", "DE": "Delaware", "NJ": "New Jersey"}
-ADDRESS = re.compile(r"\b(\d{1,6}[A-Za-z]?)\s+(?:([NSEW]|N[EW]|S[EW])\.?\s+)?((?:[A-Za-z0-9][\w'.-]*\s+){0,3}?[A-Za-z][\w'-]*)\s+(%s)\b(?:\.(?=\s*[,;:)]))?" % "|".join(sorted(STREET, key=len, reverse=True)), re.I)   # a period that ends the sentence stays
+ADDRESS = re.compile(r"\b(\d{1,6}[A-Za-z]?)\s+(?:([NSEW]|N[EW]|S[EW])\.?\s+)?((?:[A-Za-z0-9][\w'.-]*\s+){0,3}?[A-Za-z][\w'-]*)\s+(%s)\b(?:\.(?!\s+[A-Z]|\s*$))?" % "|".join(sorted(STREET, key=len, reverse=True)), re.I)   # a period that ends the sentence stays
 
 def _address(m):
     num, d, name, suf = m.groups()
