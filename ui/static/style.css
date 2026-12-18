@@ -282,7 +282,7 @@ th.rz { position:relative; } .colgrip { position:absolute; top:0; right:-4px; wi
 .login { max-width:26rem; margin:4rem auto; } .login input { width:100%; box-sizing:border-box; } .whoami { margin-left:auto; padding:0 .8rem; white-space:nowrap; }
 li.aicomment { border-left:3px solid var(--accent); padding-left:.6rem; background:color-mix(in srgb, var(--accent) 7%, transparent); } li.aicomment svg { width:1.1em; height:1.1em; vertical-align:-0.2em; }
 li.imagecomment svg, .ocrtext summary svg, .hitmeta svg, .comments button svg { width:1.1em; height:1.1em; vertical-align:-0.2em; }
-.commentimage { margin:4px 0 10px; } .commentimg { max-width:min(100%, 520px); max-height:420px; border:1px solid var(--border, #8884); border-radius:4px; display:block; }
+.commentimage { margin:4px 0 10px; } .commentimg { max-width:min(100%, 520px); max-height:420px; border:1px solid var(--line); border-radius:4px; display:block; }
 .ocrtext { max-width:80ch; margin-top:4px; } .ocrtext pre.ocr { white-space:pre-wrap; font:inherit; margin:4px 0; padding:6px 8px; background:color-mix(in srgb, var(--accent) 6%, transparent); border-radius:4px; }
 .tiles { display:flex; gap:.6rem; flex-wrap:wrap; margin:.4rem 0 .8rem; } .tile { display:flex; flex-direction:column; align-items:flex-start; min-width:7.5rem; padding:.5rem .8rem; border:1px solid var(--line); border-radius:8px; background:var(--card, transparent); color:inherit; cursor:pointer; text-align:left; }
 .tile .n { font-size:1.6rem; font-weight:700; line-height:1.1; } .tile .l { font-size:.78rem; opacity:.8; } .tile:hover { border-color:var(--accent); } .tile.hot .n { color:var(--warn); }
