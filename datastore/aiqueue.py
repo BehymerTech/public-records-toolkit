@@ -329,12 +329,24 @@ def owner(a):
         return "you", "AI result accepted; decide the next step"
     return "you", "a human task" if a.get("ai_class") != "ai" else "your move"
 
+EARLIER = "Earlier AI write-up, not yet reviewed when the task went back to the AI pass:\n\n"
+
+def keep_unreviewed(con, action_id):
+    """A write-up still waiting for review is kept as an AI comment before the task is queued again, so the next result cannot replace it unread."""
+    r = con.execute("SELECT review_state, ai_result FROM actions WHERE id=?", (action_id,)).fetchone()
+    if r and r[0] == "needed" and (r[1] or "").strip():
+        con.execute("INSERT INTO comments(id,target_type,target_id,body,author,created,kind) VALUES (?,?,?,?,?,?,?)",
+                    (store.new_id(), "action", action_id, EARLIER + r[1], "ai", store.today(), "ai"))
+        return True
+    return False
+
 def hand_off(con, action_id, to, actor=""):
     """A person passes a task on. to='ai': queue it for the AI pass again (the write-up so far and every comment go with it; an accepted or rejected result is reopened);
     to='you': take it back as a human task. Sending to the AI pass moves a new task to pending; taking it back never changes the status."""
     if to not in ("ai", "you"):
         raise ValueError("to must be ai or you")
     if to == "ai":
+        keep_unreviewed(con, action_id)
         cur = con.execute("UPDATE actions SET ai_class='ai', ai_class_basis='manual', ai_state='queued', review_state='', updated=? WHERE id=? AND status NOT IN ('complete','on_hold','with_agency') AND ai_state NOT IN ('queued','working')", (store.today(), action_id))
     else:
         cur = con.execute("UPDATE actions SET ai_class='human', ai_class_basis='manual', ai_state='', updated=? WHERE id=?", (store.today(), action_id))

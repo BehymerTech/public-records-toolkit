@@ -59,3 +59,20 @@ class FactSpans(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KeepUnreviewed(unittest.TestCase):
+    """Sending a task back to the AI pass before its write-up was reviewed keeps that write-up as an AI comment."""
+    def test_unreviewed_write_up_survives_a_rerun(self):
+        con = store.connect(":memory:")
+        a = aiqueue.add_task(con, "Review the profile")
+        con.execute("UPDATE actions SET ai_state='working' WHERE id=?", (a,))
+        aiqueue.submit(con, a, "First write-up: three employers")
+        aiqueue.hand_off(con, a, "ai", "joe")
+        con.execute("UPDATE actions SET ai_state='working' WHERE id=?", (a,))
+        aiqueue.submit(con, a, "Date pass only")
+        bodies = [r[0] for r in con.execute("SELECT body FROM comments WHERE target_id=? AND kind='ai'", (a,))]
+        self.assertEqual(len(bodies), 1); self.assertIn("First write-up: three employers", bodies[0])
+        aiqueue.review(con, a, True, "joe")                            # a reviewed result is not copied twice when sent back
+        aiqueue.hand_off(con, a, "ai", "joe")
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM comments WHERE target_id=? AND kind='ai'", (a,)).fetchone()[0], 2)
