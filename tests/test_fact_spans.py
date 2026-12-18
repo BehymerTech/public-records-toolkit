@@ -101,3 +101,33 @@ class PayLineDocuments(unittest.TestCase):
         store.add_fact(con, a, "pay_event", "$100", note="ADMINISTRATION New Hire 11/26/18 001 Administration Clerk $100 Annually [BoardDocs attachment (HR.pdf)]",
                        date="2018-11-13", url="https://example.org/files/AAA/$file/")
         self.assertEqual([e["doc"] for e in careers.events(con, a)], ["https://example.org/files/AAA/$file/"])
+
+
+class SubTasks(unittest.TestCase):
+    """Completing a parent completes its open sub-tasks; reopening it puts them back; a parent lists the changes waiting on its sub-tasks."""
+    def setUp(self):
+        from datastore import triage
+        self.t = triage
+        self.con = store.connect(":memory:")
+        mk = lambda ref, st="pending": (lambda i: (self.con.execute("INSERT INTO actions(id,ref,kind,title,status) VALUES (?,?,?,?,?)", (i, ref, "follow_up", ref, st)), i)[1])(store.new_id())
+        self.p, self.a, self.b, self.done = mk("SUM-9"), mk("DOC-1"), mk("DOC-2", "with_agency"), mk("DOC-3", "complete")
+        for c in (self.a, self.b, self.done):
+            triage.set_parent(self.con, c, self.p)
+        self.g = mk("DOC-4"); triage.set_parent(self.con, self.g, self.a)        # a sub-task of a sub-task
+
+    def st(self, i):
+        return self.con.execute("SELECT status FROM actions WHERE id=?", (i,)).fetchone()[0]
+
+    def test_complete_cascades_and_reopen_restores(self):
+        self.t.set_status(self.con, self.p, "complete", "joe")
+        self.assertEqual([self.st(i) for i in (self.a, self.b, self.done, self.g)], ["complete"] * 4)
+        self.t.set_status(self.con, self.p, "pending", "joe", "undo")
+        self.assertEqual([self.st(i) for i in (self.a, self.b, self.done, self.g)], ["pending", "with_agency", "complete", "pending"])
+
+    def test_parent_lists_waiting_sub_task_changes(self):
+        import json
+        from ui.api import actions as api_actions
+        self.con.execute("INSERT INTO ai_enrichments(id,action_id,kind,summary,confidence,evidence,quote,status,reason,payload,created) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                         (store.new_id(), self.g, "fact", "Orla Quennell: title = Clerk", "medium", "", "", "proposed", "stated medium confidence", json.dumps({}), store.today()))
+        got = api_actions._sub_changes(self.con, self.p)
+        self.assertEqual([(c["from_ref"], c["status"]) for c in got], [("DOC-4", "proposed")])

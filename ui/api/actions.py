@@ -42,6 +42,20 @@ def _decorate(con, rows):
         a["urgency"], a["urgency_why"] = triage.urgency(a, _today().isoformat())
     return rows
 
+def _sub_changes(con, action_id):
+    """The changes still waiting for approval on a task's sub-tasks (any depth), each marked with the sub-task it belongs to, so a parent shows them in one list."""
+    kids = triage.descendants(con, action_id)
+    if not kids:
+        return []
+    refs = dict(con.execute(f"SELECT id, ref FROM actions WHERE id IN ({','.join('?' * len(kids))})", kids))
+    out = []
+    for kid, rows in enrich.for_actions(con, kids).items():
+        for c in rows:
+            if c["status"] == "proposed":
+                out.append({**c, "from_ref": refs.get(kid, ""), "from_id": kid})
+    return out
+
+
 def register(routes, ctx):
     def listing(ctx, m, body, q=None):
         q = q or {}
@@ -75,7 +89,7 @@ def register(routes, ctx):
                 rows = [r for r in rows if r["attention"]]
             ch = enrich.for_actions(con, [r["id"] for r in rows])
             for r in rows:
-                r["changes"] = ch.get(r["id"], [])
+                r["changes"] = ch.get(r["id"], []) + (_sub_changes(con, r["id"]) if r.get("child_count") else [])
             if q.get("owner"):
                 rows = [r for r in rows if r["owner"] == q["owner"]]
             if q.get("assignee"):                                    # a username, or "me" for the signed-in person, or "none"
@@ -116,7 +130,7 @@ def register(routes, ctx):
             return 200, {"action": a, "events": events, "children": children, "event_kinds": lifecycle.EVENT_KINDS, "subject_entity_id": subject[0], "to_entity_id": subject[1],
                          "rule": rule, "suggested_due": lifecycle.suggest_due(a["jurisdiction"], a["sent_date"]),
                          "suggested_due_extended": lifecycle.suggest_due(a["jurisdiction"], a["sent_date"], True), "jurisdictions": {k: v["label"] for k, v in lifecycle.RULES.items()},
-                         "changes_waiting": con.execute("SELECT COUNT(*) FROM ai_enrichments WHERE action_id=? AND status='proposed'", (a["id"],)).fetchone()[0]}
+                         "changes_waiting": con.execute("SELECT COUNT(*) FROM ai_enrichments WHERE action_id=? AND status='proposed'", (a["id"],)).fetchone()[0] + len(_sub_changes(con, a["id"]))}
         finally:
             con.close()
 
@@ -294,12 +308,12 @@ def register(routes, ctx):
                 elif op == "priority":
                     try: ok = triage.set_priority(con, i, str(val), me)
                     except ValueError as e: return 400, {"error": str(e)}
-                elif op in ("approve-changes", "dismiss-changes"):
-                    ids2 = enrich.verified_proposed(con, [i])
+                elif op in ("approve-changes", "dismiss-changes"):         # a parent's own changes and those waiting on its sub-tasks
+                    ids2 = enrich.verified_proposed(con, [i] + triage.descendants(con, i))
                     r2 = enrich.bulk(con, ids2, "apply" if op == "approve-changes" else "dismiss", me)
                     ok = r2["done"] > 0
                 elif op == "accept-all":                         # approve every verified change on the task, then accept the AI's write-up
-                    r2 = enrich.bulk(con, enrich.verified_proposed(con, [i]), "apply", me)
+                    r2 = enrich.bulk(con, enrich.verified_proposed(con, [i] + triage.descendants(con, i)), "apply", me)
                     acc = row[3] == "needed" and aiqueue.review(con, i, True, me, "", "") is not None
                     ok = r2["done"] > 0 or acc
                 elif op in ("accept", "reject") and row[3] == "needed":
@@ -374,7 +388,7 @@ def register(routes, ctx):
         if con is None:
             return 200, []
         try:
-            return 200, enrich.for_actions(con, [m.group(1)]).get(m.group(1), [])
+            return 200, enrich.for_actions(con, [m.group(1)]).get(m.group(1), []) + _sub_changes(con, m.group(1))
         finally:
             con.close()
 

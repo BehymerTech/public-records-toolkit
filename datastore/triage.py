@@ -16,16 +16,48 @@ def log(con, action_id, summary, actor=""):
 STATUSES = ("new", "pending", "complete", "on_hold", "with_agency")
 PAUSED = ("on_hold", "with_agency")                  # parked on purpose: out of the AI queue, never flagged overdue or stale
 
+WITH_PARENT = "Completed with its parent task "        # the history line a cascade writes, followed by "<ref> (was <status>)"
+
+def descendants(con, action_id):
+    """Every sub-task under a task, at any depth (ids, parents before their own sub-tasks)."""
+    out, todo, seen = [], [action_id], {action_id}
+    while todo:
+        cur = todo.pop(0)
+        for (c,) in con.execute("SELECT id FROM actions WHERE parent_id=? ORDER BY ref", (cur,)):
+            if c not in seen:
+                seen.add(c); out.append(c); todo.append(c)
+    return out
+
 def set_status(con, action_id, status, actor="", why=""):
-    """A person sets a task's status (always manual). Putting a task on hold takes it out of the AI queue and stops it being flagged overdue; the history says who and why."""
+    """A person sets a task's status (always manual). Putting a task on hold takes it out of the AI queue and stops it being flagged overdue; the history says who and why.
+    Completing a task completes every open sub-task under it, each noting the parent and the status it had; opening the parent again puts those sub-tasks back as they were
+    (sub-tasks closed on their own stay closed)."""
     if status not in STATUSES:
         raise ValueError("status must be new, pending, complete, on hold or with agency")
+    was = (con.execute("SELECT status FROM actions WHERE id=?", (action_id,)).fetchone() or ("",))[0]
     cur = con.execute("UPDATE actions SET status=?, status_basis='manual', updated=? WHERE id=?", (status, store.today(), action_id))
     if cur.rowcount:
         if status in PAUSED:
             con.execute("UPDATE actions SET ai_state='' WHERE id=? AND ai_state='queued'", (action_id,))
         why = f": {why.strip()[:300]}" if why.strip() else ""
         log(con, action_id, "Put on hold" + why if status == "on_hold" else "With an agency" + why if status == "with_agency" else f"Status set to {status}", actor)
+        ref = con.execute("SELECT ref FROM actions WHERE id=?", (action_id,)).fetchone()[0]
+        if status == "complete" and was != "complete":
+            for c in descendants(con, action_id):
+                st = con.execute("SELECT status FROM actions WHERE id=?", (c,)).fetchone()[0]
+                if st != "complete":
+                    con.execute("UPDATE actions SET status='complete', status_basis='manual', updated=?, ai_state=CASE WHEN ai_state='queued' THEN '' ELSE ai_state END WHERE id=?", (store.today(), c))
+                    log(con, c, f"{WITH_PARENT}{ref} (was {st})", actor)
+        elif was == "complete" and status != "complete":
+            for c in descendants(con, action_id):
+                last = con.execute("SELECT summary FROM action_events WHERE action_id=? ORDER BY created DESC, rowid DESC LIMIT 1", (c,)).fetchone()
+                st = con.execute("SELECT status FROM actions WHERE id=?", (c,)).fetchone()[0]
+                prefix = f"{WITH_PARENT}{ref} (was "
+                if st == "complete" and last and last[0].startswith(prefix) and last[0].endswith(")"):
+                    back = last[0][len(prefix):-1]
+                    if back in STATUSES:
+                        con.execute("UPDATE actions SET status=?, updated=? WHERE id=?", (back, store.today(), c))
+                        log(con, c, f"Reopened with its parent task {ref} (back to {back})", actor)
     return cur.rowcount == 1
 
 def assign(con, action_id, username, actor=""):

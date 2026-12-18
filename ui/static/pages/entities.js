@@ -310,7 +310,7 @@ async function detail(root, api, id, all = false, tab = "") {
     else for (const [field, g] of Object.entries(d.facts)) {
       const block = h("div", { class: "fieldblock" }, h("h2", {}, `${field} (${g.count})`),
         h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Value", "Note", "Date", "Evidence", "Tier", "Matched by", ""].map((c) => h("th", {}, c)))),
-          h("tbody", {}, groupFacts(g.rows).flatMap((grp) => factRows(grp, field, api, e, again))))));
+          h("tbody", {}, (SPAN_FIELDS.has(field) ? spanOrder(groupFacts(g.rows)) : groupFacts(g.rows)).flatMap((grp) => factRows(grp, field, api, e, again))))));
       if (g.shown < g.count) {
         const more = h("button", { class: "secondary" }, `Show all ${g.count}`);
         more.addEventListener("click", async () => { root.replaceChildren(); await detail(root, api, id, true, tab); });
@@ -398,9 +398,19 @@ function editPanel(api, e, refresh) {
 
 // Per-fact Edit / Delete. Relationship facts (that link to another entity) are removed here but their target is changed under Connections.
 // A fact's date, or its span when it has an end (a title held from date to date_end).
+// A span "start – end"; a title still held ends "present"; a date seen on one document only (start and end the same) is "as of" that date, not an end.
 function when(r) {
+  if (r.date_end && r.date_end === r.date) return "as of " + r.date;
   return r.date_end ? `${r.date || "?"} – ${r.date_end}` : (r.date || "");
 }
+const SPAN_FIELDS = new Set(["title", "role", "employer", "affiliation"]);
+// Current (ends "present") first, then the rest newest first, so the job held now is at the top of a person's history.
+function spanOrder(grps) {
+  const cur = (g) => g.some((r) => r.date_end === "present");
+  const last = (g) => g.map((r) => (r.date_end && r.date_end !== "present" ? r.date_end : r.date) || "").sort().pop() || "";
+  return grps.sort((a, b) => (cur(b) - cur(a)) || last(b).localeCompare(last(a)));
+}
+const currentBadge = (grp, field) => SPAN_FIELDS.has(field) && grp.some((r) => r.date_end === "present") ? h("span", { class: "badge complete", title: "Held now: the record's span ends 'present'" }, "current") : "";
 
 function factButtons(api, e, field, r, refresh) {
   const locked = e.type === "Social" && (field === "platform" || field === "handle");
@@ -738,7 +748,7 @@ function groupFacts(rows) {
   return [...m.values()];
 }
 function factRows(grp, field, api, e, refresh) {
-  const row = (r, sub) => h("tr", { class: sub ? "subfact" : "" }, h("td", { class: "cell-title" }, r.related_entity_id ? h("a", { href: "#entities/" + r.related_entity_id }, r.related_name || r.value) : r.value),
+  const row = (r, sub) => h("tr", { class: sub ? "subfact" : "" }, h("td", { class: "cell-title" }, r.related_entity_id ? h("a", { href: "#entities/" + r.related_entity_id }, r.related_name || r.value) : r.value, sub ? "" : currentBadge([r], field)),
     h("td", { class: "cell-title" }, r.note), h("td", {}, when(r)), h("td", {}, evLinks(r.source_evidence)), h("td", {}, r.tier), h("td", {}, r.match_basis), h("td", {}, factButtons(api, e, field, r, refresh)));
   if (grp.length === 1) return [row(grp[0], false)];
   const evs = [...new Set(grp.flatMap((r) => String(r.source_evidence || "").split(/[;,\s]+/).filter(Boolean)))];
@@ -750,7 +760,7 @@ function factRows(grp, field, api, e, refresh) {
   const tog = h("button", { class: "link", type: "button", "aria-expanded": "false" }, `${evs.length || grp.length} source${(evs.length || grp.length) === 1 ? "" : "s"}`);
   tog.addEventListener("click", () => { detail.hidden = !detail.hidden; tog.setAttribute("aria-expanded", String(!detail.hidden)); });
   const main = h("tr", {}, h("td", { class: "cell-title" }, first.related_entity_id ? h("a", { href: "#entities/" + first.related_entity_id }, first.related_name || first.value) : first.value,
-      corroborated ? h("span", { class: "badge complete", title: "The same fact appears in more than one evidence item" }, "corroborated") : ""),
+      corroborated ? h("span", { class: "badge complete", title: "The same fact appears in more than one evidence item" }, "corroborated") : "", currentBadge(grp, field)),
     h("td", { class: "cell-title" }, first.note), h("td", {}, when(first)), h("td", {}, evs.length ? evs.flatMap((x, i) => [i ? " " : "", evLinks(x)]) : ""), h("td", {}, tiers.join(", ")), h("td", {}, how.join(", ")), h("td", {}, tog));
   return [main, detail];
 }

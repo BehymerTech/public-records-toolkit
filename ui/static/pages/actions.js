@@ -245,7 +245,7 @@ export async function render(root, api, arg = "") {
     if (!tr) return load();
     const undo = h("button", { class: "link", type: "button" }, "Undo");
     const gone = h("tr", { class: "rowgone", "data-ref": a.ref }, h("td", { colspan: 6, class: "small" }, h("span", { class: "badge " + (sent ? "pending" : "complete") }, sent ? "Sent" : "Done"),
-      sent ? ` ${a.ref} sent to the AI pass (now pending) and taken off this list. ` : ` ${a.ref} marked complete and taken off this list. `, undo));
+      sent ? ` ${a.ref} sent to the AI pass (now pending) and taken off this list. ` : ` ${a.ref} marked complete${a.child_count ? `, with its open sub-tasks (Undo reopens them too)` : ""} and taken off this list. `, undo));
     let t;
     undo.addEventListener("click", async () => {
       clearTimeout(t); undo.disabled = true;
@@ -305,14 +305,16 @@ export async function render(root, api, arg = "") {
       const makeAndApply = () => run(li, "applying…", () => api.put("/api/enrichments/" + c.id, { action: "apply",
         use: Object.fromEntries(picks.filter((x) => x.sel.value.startsWith("use:")).map((x) => [x.m.slot, x.sel.value.slice(4)])),
         create: Object.fromEntries(picks.filter((x) => x.sel.value.startsWith("new:")).map((x) => [x.m.slot, x.sel.value.slice(4)])) }), c.id);
-      li.append(h("span", { class: "badge " + (c.status === "applied" ? "complete" : c.status === "proposed" ? "new" : "") }, LABEL[c.status] || c.status), " ", h("span", { class: c.status === "dismissed" ? "struck" : "" }, changeText(c)), c.kind === "finding" && c.detail ? h("div", { class: "small chgdetail" }, c.detail) : "",
+      li.append(h("span", { class: "badge " + (c.status === "applied" ? "complete" : c.status === "proposed" ? "new" : "") }, LABEL[c.status] || c.status), " ",
+        c.from_ref ? [h("a", { class: "badge", href: "#triage/" + c.from_id, title: "Waiting on this sub-task; deciding it here decides it there" }, "from " + c.from_ref), " "] : "", h("span", { class: c.status === "dismissed" ? "struck" : "" }, changeText(c)), c.kind === "finding" && c.detail ? h("div", { class: "small chgdetail" }, c.detail) : "",
         h("div", { class: "small" }, "Confidence ", confidenceTag(c.confidence), " · ", c.evidence ? h("a", { href: "#evidence/" + c.evidence }, c.evidence) : "", c._same ? " · same passage as the change above" : ` · ${quoted(c)}`, c.reason && c.status === "proposed" ? " · " + c.reason : ""),
         h("div", { class: "small chgoutcome" }, outcome(c)), h("span", { class: "small chgstate", role: "status" }), h("span", { class: "small msg err chgerr" }), " ",
         c.status === "applied" ? btn("Undo", decide("undo", "undoing…")) : c.status === "proposed" && c.evidence && c.quote ? h("span", {},
           picks.length ? h("div", { class: "small chgcreate" }, "No record is named exactly this: ", picks.map((x) => h("div", {}, `“${x.m.name}” → `, x.sel)), btn("Apply with this choice", makeAndApply, "primary")) : btn("Apply", decide("apply", "applying…"), "primary"), " ", btn("Dismiss", decide("dismiss", "dismissing…"))) : "");
       return li;
     };
-    const head = [h("strong", {}, "Changes by the AI pass"), " ", h("span", { class: "small" }, `${ch.filter((c) => c.status === "proposed").length} waiting · ${ch.filter((c) => c.status === "applied").length} recorded · ${ch.filter((c) => c.status === "dismissed").length} dismissed`)];
+    const fromSubs = ch.filter((c) => c.from_ref).length;
+    const head = [h("strong", {}, "Changes by the AI pass"), " ", h("span", { class: "small" }, `${ch.filter((c) => c.status === "proposed").length} waiting${fromSubs ? ` (${fromSubs} from sub-tasks)` : ""} · ${ch.filter((c) => c.status === "applied").length} recorded · ${ch.filter((c) => c.status === "dismissed").length} dismissed`)];
     holder.append(...head, say_, h("ul", {}, ch.map((c, i) => { c._same = i > 0 && ch[i - 1].evidence === c.evidence && ch[i - 1].quote === c.quote && !!c.quote; return item(c); })));
     return holder;
   }
