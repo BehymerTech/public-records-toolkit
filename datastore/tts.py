@@ -22,7 +22,8 @@ VOICES_FILE = "voices-v1.0.bin"
 RELEASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
 MAX_TEXT = 40000           # characters one request may read
 PART = 420                 # characters per part, about 25 seconds of speech (made in about a third of that on a desktop CPU)
-FIRST = 160                # the first part is short, so playback starts within a few seconds; later parts are made while earlier ones play
+FIRST = 80                 # the first part is short (about a second to make), and each part after it about twice the last, up to PART: a part
+                           # takes about a third of its playing time to make, so the next one is always ready before the one playing ends
 CACHE_MB = 400
 SPEEDS = (0.8, 0.9, 1.0, 1.1, 1.25, 1.5)
 
@@ -193,29 +194,43 @@ def prepare_text(text):
 
 SENT = re.compile(r"(?<=[.!?:;])[\"')\]]*\s+(?=[\"'(\[]?[A-Z0-9])")
 
+def _cut(s, limit):
+    """A sentence longer than about `limit`: (head, rest), cut at the last comma, semicolon or colon before the limit, else at a space."""
+    for sep in (", ", "; ", ": ", " and ", " "):
+        i = s.rfind(sep, limit // 3, int(limit * 1.2))
+        if i > 0:
+            return s[:i + (1 if sep.strip() else 0)].strip(), s[i + len(sep):].strip()
+    return s[:limit], s[limit:].strip()
+
 def split_parts(text, size=PART, first=None):
     """Prepared text in parts of whole sentences, about `size` characters each (paragraphs start a new part when the current one is half full).
-    `first`: a smaller size for the first part (whole sentences still: a long first sentence is its own part)."""
+    `first`: a smaller size for the first part; each later part may be twice the one before, up to `size` (playback starts quickly, and the
+    next part is made while one plays). A sentence much longer than its part's size is cut at a comma."""
     parts, cur = [], ""
-    lim = lambda: first if first and not parts else size
+    def lim():
+        return min(size, first * 2 ** len(parts)) if first else size
+    def push():
+        nonlocal cur
+        if cur:
+            parts.append(cur); cur = ""
     for para in [p.strip() for p in text.split("\n\n") if p.strip()]:
         para = " ".join(para.split())
-        if cur and len(cur) >= size // 2:
-            parts.append(cur); cur = ""
-        for s in SENT.split(para):
-            while len(s) > size * 2:                                                   # one very long "sentence" (a list run together): cut at a comma
-                cut = s.rfind(", ", 0, size * 2)
-                cut = cut if cut > size // 2 else size * 2
-                head, s = s[:cut + 1], s[cut + 1:].strip()
-                if cur:
-                    parts.append(cur); cur = ""
-                parts.append(head.strip())
-            if cur and len(cur) + 1 + len(s) > lim():
-                parts.append(cur); cur = s
-            else:
-                cur = (cur + " " + s).strip()
-    if cur:
-        parts.append(cur)
+        if cur and len(cur) >= lim() // 2:
+            push()
+        pending = SENT.split(para)
+        while pending:
+            sent = pending.pop(0)
+            if not cur and len(sent) > lim() * 1.25 and (first or len(sent) > size * 2):
+                head, rest = _cut(sent, lim())
+                parts.append(head)
+                if rest:
+                    pending.insert(0, rest)
+                continue
+            if cur and len(cur) + 1 + len(sent) > lim():
+                push()
+                pending.insert(0, sent); continue
+            cur = (cur + " " + sent).strip()
+    push()
     return parts
 
 # ---------- parts and the cache ----------

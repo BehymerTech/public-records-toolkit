@@ -37,7 +37,10 @@ class Text(unittest.TestCase):
         self.assertEqual(" ".join(parts).split(), text.split())
         self.assertTrue(all(len(p) <= 240 for p in tts.split_parts("a, " * 400, 120)))
         quick = tts.split_parts(text, 400, 60)
-        self.assertLessEqual(len(quick[0]), 60); self.assertGreater(len(quick[1]), 200)                 # a short first part, so playback starts soon          # no sentence end at all: cut at commas
+        self.assertEqual([len(p) <= c for p, c in zip(quick, (60, 120, 240, 400, 400))], [True] * 5)  # a short first part, then each about twice the last
+        self.assertGreater(len(quick[2]), 150)
+        long_first = tts.split_parts("DPS superintendent (interim July 2023; permanent February 2024); cleared by the summary of August 14, 2026. Next.", 400, 80)
+        self.assertEqual(long_first[0], "DPS superintendent (interim July 2023; permanent February 2024);")          # no sentence end at all: cut at commas
 
 class Engine(unittest.TestCase):
     def setUp(self):

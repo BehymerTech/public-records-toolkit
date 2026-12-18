@@ -12,7 +12,14 @@ def main(argv):
     try:
         import numpy as np
         from kokoro_onnx import Kokoro
-        k = Kokoro(argv[1], argv[2])
+        import onnxruntime as ort
+        so = ort.SessionOptions()                                        # one thread per physical core: hyper-threads make it slower, not faster
+        so.intra_op_num_threads = int(os.environ.get("PRT_TTS_THREADS") or max(1, (os.cpu_count() or 2) // 2))
+        so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        try:
+            k = Kokoro.from_session(ort.InferenceSession(argv[1], so, providers=["CPUExecutionProvider"]), argv[2])
+        except Exception:                                                # an older kokoro-onnx without from_session: its own defaults
+            k = Kokoro(argv[1], argv[2])
         voices = sorted(k.get_voices())
     except Exception as e:                                             # report, do not crash: the server shows the reason
         print(json.dumps({"ready": False, "error": f"{type(e).__name__}: {e}"}), flush=True)

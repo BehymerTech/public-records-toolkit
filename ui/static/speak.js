@@ -77,6 +77,27 @@ async function next(token, i) {
   if (i + 1 < state.parts.length) fetch(`/api/tts/audio/${state.parts[i + 1].id}`).catch(() => {});   // make the next part while this one plays
 }
 
+// Pointing at (or tabbing to) a speaker button starts making the first part, so it is usually ready by the click. The plan is remembered per text,
+// voice and speed; the server keeps the audio.
+const plans = new Map();
+function planFor(text) {
+  const key = JSON.stringify([text, voice(), speed()]);
+  if (!plans.has(key)) {
+    const p = api.post("/api/tts/prepare", { text, voice: voice(), speed: speed() });
+    p.catch(() => plans.delete(key));
+    plans.set(key, p);
+    if (plans.size > 30) plans.delete(plans.keys().next().value);
+  }
+  return plans.get(key);
+}
+async function warmUp(getText) {
+  const s = await status();
+  if (!s.ready) return;
+  const text = String(getText() || "").trim();
+  if (!text) return;
+  try { const r = await planFor(text); fetch(`/api/tts/audio/${r.parts[0].id}`).catch(() => {}); } catch (e) { /* shown when pressed */ }
+}
+
 async function start(btn, getText, title, from = 0) {
   stop();
   const token = state.token, text = String(getText() || "").trim();
@@ -85,7 +106,7 @@ async function start(btn, getText, title, from = 0) {
   ensureBar(); bar.hidden = false; bar.querySelector(".ttstitle").textContent = title || "";
   say("preparing…");
   try {
-    const r = await api.post("/api/tts/prepare", { text, voice: voice(), speed: speed() });
+    const r = await planFor(text);
     if (token !== state.token) return;
     state.parts = r.parts;
     next(token, Math.min(from, r.parts.length - 1));
@@ -96,6 +117,9 @@ async function start(btn, getText, title, from = 0) {
 export function speakButton(getText, title = "", label = "Read aloud") {
   const b = h("button", { type: "button", class: "link speakbtn", "aria-pressed": "false", "data-label": label, title: label }, icon("speaker", 16));
   status().then((s) => { if (!s.ready) { b.disabled = true; b.title = "Read aloud is off: " + s.problem; } });
+  let warmed = false;
+  const warm = () => { if (!warmed && state.btn !== b) { warmed = true; warmUp(getText); } };
+  b.addEventListener("pointerenter", warm); b.addEventListener("focus", warm);
   b.addEventListener("click", async () => {
     if (state.btn === b) { stop(); return; }
     const s = await status();
