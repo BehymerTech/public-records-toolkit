@@ -264,7 +264,7 @@ def pull(case, a):
             when = e["modified"].strftime("%Y-%m-%d %H:%M UTC") if e["modified"] else "unknown"
             side = {"provided": f"pulled from Nextcloud ({urllib.parse.urlsplit(root).netloc}, account {user}) folder {folder}, file {sub}, last changed {when}, "
                                 f"by connector {CONNECTOR} on {now.strftime('%Y-%m-%d %H:%M UTC')}; SHA-256 {sha}",
-                    "url": dav.url(e["rel"]), "connector": CONNECTOR, "title": f"Nextcloud folder {folder}", "ref": sub, "captured": now.date().isoformat()}
+                    "url": dav.url(e["rel"]), "connector": CONNECTOR, "ref": sub, "captured": now.date().isoformat()}
             dest.with_name(dest.name + ".source.json").write_text(json.dumps({k: str(v)[:500] for k, v in side.items()}))
             os.replace(tmp, dest)                                              # complete file appears in the inbox in one step
         except Fail as x:

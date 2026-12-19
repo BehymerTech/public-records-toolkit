@@ -128,6 +128,7 @@ class NextcloudInbox(unittest.TestCase):
         self.assertEqual(self.inbox(), ["letter.txt", "minutes.txt"])
         side = json.loads((self.case / "dropbox" / "inbox" / "letter.txt.source.json").read_text())
         self.assertIn("pulled from Nextcloud", side["provided"]); self.assertIn("Case dropbox, file letter.txt", side["provided"])
+        self.assertNotIn("title", side)                                           # the item is titled from the file, not from the folder
         self.assertNotIn(PASSWORD, json.dumps(out) + json.dumps(side))
         self.assertEqual(sorted(self.nc.files), ["Case dropbox/Processed/letter.txt", "Case dropbox/Processed/scans/minutes.txt"])   # subfolder kept
         again = runner.run_job(NC, self.case, self.inputs)                       # the processed folder is never read again

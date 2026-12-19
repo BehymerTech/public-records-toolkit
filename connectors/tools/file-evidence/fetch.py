@@ -5,7 +5,7 @@ summary of how it was read (text layer, OCR, unread pages) come from the previou
 import datetime as dt, hashlib, json, re, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from datastore import identity, newstitle
+from datastore import identity, mediainfo, newstitle
 
 def sha256(p):
     h = hashlib.sha256()
@@ -156,9 +156,13 @@ def main():
         sites = a.get("news_sites") or None                           # the case's news sites (built-in list plus config/news-sites.yaml)
         news_title = newstitle.title(a.get("source_url") or "", meta, body, sites)
         news_url = newstitle.article_url(a.get("source_url") or "", body, sites) if news_title else ""
-    heading = (news_title or str(a.get("source_title") or "").strip() or mail_title or sos_title or src.name)[:200]
+    rec = mediainfo.describe(src) if src.suffix.lower() in MEDIA else None     # a recording is titled with what it is, when it was made and its length
+    rec_title = rec["title"] if rec else ""
+    heading = (news_title or str(a.get("source_title") or "").strip() or mail_title or sos_title or rec_title or src.name)[:200]
     md = [f"# {heading}", "" if heading == src.name else f"File: {src.name}", "", f"Dropped into the case dropbox and registered {today}. Provided by: {a.get('provided_by') or 'not stated'}.",
           f"SHA-256 of the original: {sha256(src)}.", ""] + ([f"News article: {news_url}", ""] if news_url else [])
+    if rec:
+        md += rec["lines"] + [""]
     if how:
         md += ["**Text extraction:** " + how, ""]
     if md0:
@@ -177,7 +181,7 @@ def main():
         md.append(f"- Warning: {w}")
     if (summary.get("ocr_pages") or not summary) and not is_mail:
         md += ["", "OCR text can contain errors. Check the original before quoting it."]
-    print(json.dumps({"evidence": {"title": (news_title or str(a.get("source_title") or "").strip() or mail_title or sos_title or src.stem)[:200], "type": "recording" if Path(src).suffix.lower() in MEDIA else "email" if is_mail else "document", "tier": "T3", "source_location": a.get("source_url") or f"dropbox: {src.name}", "collected": today,
+    print(json.dumps({"evidence": {"title": (news_title or str(a.get("source_title") or "").strip() or mail_title or sos_title or rec_title or src.stem)[:200], "type": "recording" if Path(src).suffix.lower() in MEDIA else "email" if is_mail else "document", "tier": "T3", "source_location": a.get("source_url") or f"dropbox: {src.name}", "collected": today,
                                    "content_md": "\n".join(md) + "\n", "originals": [{"filename": src.name, "copy_from": str(src)}], "text": texts}, "facts": facts}))
 
 if __name__ == "__main__":
