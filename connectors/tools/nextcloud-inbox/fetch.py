@@ -54,7 +54,7 @@ def server_root(url):
     if u.scheme not in ("https", "http") or not u.hostname:
         raise Fail("url must be the Nextcloud address, for example https://cloud.example.org")
     if u.username or u.password or u.query or u.fragment:
-        raise Fail("url must be just the Nextcloud address: no user name, password or ?query in it (the password goes under Settings, API tokens)")
+        raise Fail("url must be just the Nextcloud address: no user name, password or ?query in it (the password goes in the config's app password box)")
     if u.scheme == "http" and not loopback(u.hostname):
         raise Fail("use https: the app password would be sent unencrypted over plain http (http is allowed only for a server on this machine)")
     path = u.path.rstrip("/")
@@ -87,7 +87,7 @@ class Dav:
         except urllib.error.HTTPError as e:
             if e.code == 401:
                 raise Fail("Nextcloud refused the user name or app password (401). Check the user input, or create a new app password "
-                           "(Nextcloud: Personal settings, Security) and enter it under Settings, API tokens")
+                           "(Nextcloud: Personal settings, Security) and enter it on this config (Connectors)")
             if e.code in (301, 302, 303, 307, 308):
                 raise Fail(f"Nextcloud answered with a redirect ({e.code}) to {e.headers.get('Location', '?')}: use that address as url")
             raise
@@ -184,7 +184,7 @@ def main():
 def pull(case, a):
     password = os.environ.get("NEXTCLOUD_APP_PASSWORD", "").strip()
     if not password:
-        raise Fail("the Nextcloud app password is not set (Settings, API tokens)")
+        raise Fail("the Nextcloud app password is not set: enter it on this config (Connectors)")
     root = server_root(a.get("url"))
     user = str(a.get("user") or "").strip()
     if not user or "/" in user:

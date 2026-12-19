@@ -81,9 +81,9 @@ def write_evidence(case_dir, spec, doc, inputs):
     return ev_id, d, meta
 
 
-def run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None, timeout=None):
+def run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None, timeout=None, config_name=None):
     with RUN_LOCK:
-        return _run(connector_dir, case_dir, inputs, accept_restricted, db_path, timeout)
+        return _run(connector_dir, case_dir, inputs, accept_restricted, db_path, timeout, config_name)
 
 def entity_index(con):
     """Names a document may be matched against: people and businesses whose name belongs to exactly one record (a name shared by two records is never matched,
@@ -182,7 +182,7 @@ def expand_inputs(spec, case_dir, inputs, db_path=None):
         out["known"] = known
     return out, f"{len(people)} tagged: {len(sids)} by state ID, {len(names)} by name"
 
-def _run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None, timeout=None):
+def _run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None, timeout=None, config_name=None):
     spec = connector.load(connector_dir)
     if spec.get("kind") == "manual":
         raise ConnectorError(f"{spec['id']} is captured by hand: open Connectors, pick it and follow the steps, then upload what you saved")
@@ -190,11 +190,11 @@ def _run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None,
         raise ConnectorError(f"{spec['id']} is a restricted connector: {spec.get('terms_note', '')} Re-run with --accept-restricted.")
     if timeout is None:                          # a connector that reads many records declares a longer limit (seconds, at most two hours)
         timeout = max(60, min(int(spec.get("timeout") or 300), 7200))
-    absent = [] if inputs.get("fixture") else secrets.missing_required(case_dir, spec)      # an offline fixture run needs no token
+    absent = [] if inputs.get("fixture") else secrets.missing_required(case_dir, spec, config_name)      # an offline fixture run needs no token
     if absent:
-        raise ConnectorError(f"{spec['id']} needs the {absent[0].get('label', absent[0]['name'])}: enter it under Settings, API tokens" + (f" (get one at {absent[0]['help_url']})" if absent[0].get("help_url") else ""))
+        raise ConnectorError(missing_message(spec, absent[0], config_name))
     call_inputs, selected = expand_inputs(spec, case_dir, inputs, db_path)
-    proc = subprocess.run(shlex.split(spec["fetch"]), cwd=spec["_dir"], input=json.dumps(call_inputs), capture_output=True, text=True, timeout=timeout, env=secrets.env_for(case_dir, spec))
+    proc = subprocess.run(shlex.split(spec["fetch"]), cwd=spec["_dir"], input=json.dumps(call_inputs), capture_output=True, text=True, timeout=timeout, env=secrets.env_for(case_dir, spec, config_name))
     if proc.returncode != 0:
         raise ConnectorError(f"connector exited {proc.returncode}: {proc.stderr.strip()[:500]}")
     try:
@@ -287,7 +287,11 @@ def run_transform(connector_dir, case_dir, inputs, timeout=None):
     except json.JSONDecodeError as e:
         raise ConnectorError(f"{spec['id']} output is not JSON: {e}")
 
-def run_job(connector_dir, case_dir, inputs, timeout=None):
+def missing_message(spec, s, config_name=None):
+    where = f"enter it on the config {config_name} (Connectors)" if s.get("credential") else "enter it under Settings, API tokens"
+    return f"{spec['id']} needs the {s.get('label', s['name'])}: {where}" + (f" (get one at {s['help_url']})" if s.get("help_url") else "")
+
+def run_job(connector_dir, case_dir, inputs, timeout=None, config_name=None):
     """Run a `kind: job` connector: a maintenance task (such as a backup) that works on the case itself and records no evidence.
     It is given case_dir in its inputs, so only connectors that ship with the toolkit or that you wrote and placed in connectors/ should be jobs.
     Returns its short JSON summary."""
@@ -296,8 +300,11 @@ def run_job(connector_dir, case_dir, inputs, timeout=None):
         raise ConnectorError(f"{spec['id']} is not a job connector")
     if timeout is None:
         timeout = max(60, min(int(spec.get("timeout") or 300), 7200))
+    absent = secrets.missing_required(case_dir, spec, config_name) if config_name else []
+    if absent:
+        raise ConnectorError(missing_message(spec, absent[0], config_name))
     with RUN_LOCK:                                   # nothing else writes to the case while a job copies it
-        proc = subprocess.run(shlex.split(spec["fetch"]), cwd=spec["_dir"], input=json.dumps({**inputs, "case_dir": str(Path(case_dir).resolve())}), capture_output=True, text=True, timeout=timeout, env=secrets.env_for(case_dir, spec))
+        proc = subprocess.run(shlex.split(spec["fetch"]), cwd=spec["_dir"], input=json.dumps({**inputs, "case_dir": str(Path(case_dir).resolve())}), capture_output=True, text=True, timeout=timeout, env=secrets.env_for(case_dir, spec, config_name))
     if proc.returncode != 0:
         raise ConnectorError(f"{spec['id']} exited {proc.returncode}: {(proc.stderr.strip() or proc.stdout.strip())[:500]}")
     try:
@@ -317,7 +324,7 @@ def run_config(case_dir, name, connectors_root, accept_restricted=False):
     spec0 = specs[cfg["connector"]]
     inputs = config.validate_inputs(spec0, schedule.resolve_inputs(cfg["inputs"], spec=spec0, last=schedule.last_ok_date(case_dir, name)))     # relative dates ({today-30d}, {last_run}) become real dates now
     if specs[cfg["connector"]].get("kind") == "job":
-        out = run_job(specs[cfg["connector"]]["_dir"], case_dir, inputs)
+        out = run_job(specs[cfg["connector"]]["_dir"], case_dir, inputs, config_name=name)
         if int(out.get("dropbox_added") or 0) > 0:               # a job that put files in the dropbox inbox (the Nextcloud inbox): file them now, not at the next sweep
             from . import pipeline
             done = pipeline.run_all(case_dir, connectors_root, log=lambda m: None)
@@ -325,7 +332,7 @@ def run_config(case_dir, name, connectors_root, accept_restricted=False):
         return out
     if specs[cfg["connector"]].get("kind") == "transform":
         raise ConnectorError(f"{cfg['connector']} is a pipeline step, not something to run on its own")
-    return run(specs[cfg["connector"]]["_dir"], case_dir, inputs, accept_restricted)
+    return run(specs[cfg["connector"]]["_dir"], case_dir, inputs, accept_restricted, config_name=name)
 
 def run_once(case_dir, connector_id, raw_inputs, connectors_root, accept_restricted=False):
     """One-off run of a source connector with the inputs given now, without saving a config. Only connectors that need no setup beyond their inputs
@@ -349,6 +356,8 @@ def once_blocked(case_dir, spec):
         return "this source is captured by hand: follow the steps and upload what you save"
     if spec.get("kind") == "transform" or (spec.get("kind") == "job" and not spec.get("once")):
         return "this is a processing step, not a search; it runs from Collect"
+    if any(c.get("required") for c in spec.get("credentials") or []):
+        return "this connector's password belongs to a saved config: save a config with it, then run that"
     gone = [s["name"] for s in secrets.missing_required(case_dir, spec)]
     if gone:
         return "needs " + ", ".join(gone) + " set under Settings, API tokens"

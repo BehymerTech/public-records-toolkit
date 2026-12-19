@@ -34,7 +34,7 @@ def polling_of(spec):
     return schedule.polling(spec)
 
 def public_spec(spec):
-    return {k: spec.get(k) for k in ("id", "kind", "jurisdiction", "title", "tier", "sensitivity", "inputs", "emits", "rate_limit", "terms_note", "secrets", "manual", "purpose", "alternative_to")} | {"polling": polling_of(spec)}
+    return {k: spec.get(k) for k in ("id", "kind", "jurisdiction", "title", "tier", "sensitivity", "inputs", "emits", "rate_limit", "terms_note", "secrets", "credentials", "manual", "purpose", "alternative_to")} | {"polling": polling_of(spec)}
 
 def validate_inputs(spec, inputs):
     declared = {i["name"]: i for i in spec.get("inputs") or []}
@@ -66,7 +66,9 @@ def validate_inputs(spec, inputs):
 def config_dir(case_dir):
     return Path(case_dir) / "config" / "connectors"
 
-def save(case_dir, specs, name, connector_id, inputs, schedule="manual", at=""):
+def save(case_dir, specs, name, connector_id, inputs, schedule="manual", at="", credentials=None):
+    """Save a config. `credentials` ({NAME: value}) are the connector's per-config passwords: stored in the case's secrets folder
+    (runner/secrets.py), never in the config file; an empty value leaves a stored one as it is."""
     if not NAME.match(name or ""):
         raise ConfigError("name must be lowercase letters, digits, - or _ (max 61 chars)")
     if connector_id not in specs:
@@ -77,10 +79,21 @@ def save(case_dir, specs, name, connector_id, inputs, schedule="manual", at=""):
     if at:
         sched.check_at(schedule, at)
     clean = validate_inputs(specs[connector_id], inputs)
+    from . import secrets
+    allowed = {c["name"] for c in specs[connector_id].get("credentials") or []}
+    given = {k: str(v).strip() for k, v in (credentials or {}).items() if str(v or "").strip()}
+    bad = sorted(set(given) - allowed)
+    if bad:
+        raise ConfigError(f"{connector_id} takes no credential {bad[0]}")
+    for k, v in given.items():
+        try:
+            secrets.config_put(case_dir, specs[connector_id], name, k, v)
+        except ValueError as e:
+            raise ConfigError(str(e))
     d = config_dir(case_dir)
     d.mkdir(parents=True, exist_ok=True)
     (d / f"{name}.yaml").write_text(yaml.safe_dump({"connector": connector_id, "schedule": schedule, **({"at": at} if at else {}), "inputs": clean}, sort_keys=False))
-    return {"name": name, "connector": connector_id, "schedule": schedule, "at": at, "inputs": clean}
+    return {"name": name, "connector": connector_id, "schedule": schedule, "at": at, "inputs": clean, "credentials_set": secrets.config_set(case_dir, name)}
 
 def load(case_dir, name):
     if not NAME.match(name or ""):
@@ -89,7 +102,9 @@ def load(case_dir, name):
     if not p.exists():
         raise FileNotFoundError(name)
     d = yaml.safe_load(p.read_text()) or {}
-    return {"name": name, "connector": d.get("connector", ""), "schedule": d.get("schedule", "manual"), "at": str(d.get("at") or ""), "inputs": d.get("inputs") or {}}
+    from . import secrets
+    return {"name": name, "connector": d.get("connector", ""), "schedule": d.get("schedule", "manual"), "at": str(d.get("at") or ""), "inputs": d.get("inputs") or {},
+            "credentials_set": secrets.config_set(case_dir, name)}
 
 def list_configs(case_dir):
     d = config_dir(case_dir)

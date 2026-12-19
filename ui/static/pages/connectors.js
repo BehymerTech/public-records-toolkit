@@ -4,7 +4,7 @@ import { h, qs } from "/app.js";
 export async function render(root, api, arg = "") {
   const [connectors, configs] = await Promise.all([api.get("/api/connectors"), api.get("/api/configs")]);
   const byId = Object.fromEntries(connectors.map((c) => [c.id, c]));
-  const state = { selected: null, name: "", values: {}, schedule: "manual", at: "" };
+  const state = { selected: null, name: "", values: {}, schedule: "manual", at: "", creds: {} };
   const tokens = await api.get("/api/secrets").catch(() => []);
   const sched = Object.fromEntries((await api.get("/api/schedule")).map((x) => [x.name, x]));
   const left = h("div"), right = h("div", { class: "card" });
@@ -12,7 +12,7 @@ export async function render(root, api, arg = "") {
 
   function pick(connectorId, name = "", values = {}, schedule = "manual", at = "") {
     if (!name) for (const i of (connectors.find((c) => c.id === connectorId)?.inputs || [])) if (i.since_last_run && !values[i.name]) values[i.name] = "{last_run}";      // new configs only read what is new
-    Object.assign(state, { selected: connectorId, name, values, schedule, at });
+    Object.assign(state, { selected: connectorId, name, values, schedule, at, creds: {} });
     draw();
   }
 
@@ -57,6 +57,24 @@ export async function render(root, api, arg = "") {
         h("code", {}, "{today-30d}"), ", to choose the window yourself. ", state.name && sched[state.name]?.last_ok ? `This config last succeeded ${String(sched[state.name].last_ok).slice(0, 10)}, so ${String(state.values[i.name] || "").trim() === "{last_run}" ? "its next run reads from that date" : "it uses the value above instead"}.` : state.name ? "It has no successful run yet." : "") : "";
       return [h("label", { for: "in-" + i.name, class: i.required ? "req" : "" }, i.name), input, i.note ? h("div", { class: "small" }, i.note) : "", lr];
     });
+    // Passwords that belong to this config (connector `credentials`, such as a Nextcloud app password): typed here, stored in the case's private
+    // secrets folder, never in the config file and never shown again; an empty box keeps the stored one.
+    const credSet = configs.find((x) => x.name === state.name)?.credentials_set || [];
+    const credFields = (c.credentials || []).map((cr) => {
+      const has = credSet.includes(cr.name);
+      const box = h("input", { id: "cred-" + cr.name, type: "password", autocomplete: "new-password", value: state.creds[cr.name] || "", placeholder: has ? "set: leave empty to keep it" : "" });
+      box.addEventListener("input", () => (state.creds[cr.name] = box.value));
+      const clear = has ? h("button", { type: "button", onclick: async () => {
+        try {
+          const r = await api.del("/api/configs/" + encodeURIComponent(state.name) + "/credentials/" + cr.name);
+          const i = configs.findIndex((x) => x.name === state.name); if (i >= 0) configs[i].credentials_set = r.credentials_set;
+          state.flash = `${cr.label} removed from ${state.name}`; draw();
+        } catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
+      } }, "Remove") : "";
+      return [h("label", { for: "cred-" + cr.name, class: cr.required ? "req" : "" }, cr.label), box, " ", clear,
+        h("div", { class: has ? "small" : "notice" }, has ? "Stored with this config only. " : cr.required ? "Not set: this config does not run until it is entered. " : "Not set (optional). ",
+          cr.help_url ? h("a", { href: cr.help_url, target: "_blank", rel: "noopener" }, "How to get one") : "")];
+    });
     const pol = c.polling || { recommended: "weekly", minimum: "daily" }, order = ["manual", "monthly", "weekly", "daily"].concat(pol.minimum === "often" ? ["often"] : []);   // "often" only for a job that reads your own storage
     const atInput = h("input", { id: "cfg-at", type: "time", value: state.at || "", "aria-label": "Time of day for a daily run" });
     atInput.addEventListener("change", () => (state.at = atInput.value));
@@ -69,7 +87,8 @@ export async function render(root, api, arg = "") {
       msg.className = "msg"; msg.textContent = "";
       const name = nameInput.value.trim();
       try {
-        const saved = await api.put("/api/configs/" + encodeURIComponent(name), { connector: c.id, inputs: state.values, schedule: state.schedule, at: state.at });
+        const saved = await api.put("/api/configs/" + encodeURIComponent(name), { connector: c.id, inputs: state.values, schedule: state.schedule, at: state.at, credentials: state.creds });
+        state.creds = {};
         const i = configs.findIndex((x) => x.name === saved.name);
         i >= 0 ? (configs[i] = saved) : configs.push(saved);
         state.name = saved.name;
@@ -85,8 +104,9 @@ export async function render(root, api, arg = "") {
         `${sx.label}: ${t && t.set ? "set" : sx.required ? "not set; runs wait until you enter it" : "not set (optional)"}. `, h("a", { href: "#settings" }, "Settings, API tokens")); }),
       c.sensitivity === "restricted" ? h("div", { class: "notice" }, "Restricted connector. ", c.terms_note) : (c.terms_note ? h("p", { class: "small" }, c.terms_note) : ""),
       h("label", { for: "cfg-name", class: "req" }, "Config name"), nameInput,
-      h("div", { class: "small" }, "Saved as config/connectors/<name>.yaml in the case workspace. Secrets are never stored."),
+      h("div", { class: "small" }, "Saved as config/connectors/<name>.yaml in the case workspace. Passwords and tokens are never stored in it."),
       h("h2", { class: "gap" }, "Inputs"), ...fields.flat(Infinity),
+      credFields.length ? h("h2", { class: "gap" }, "Password") : "", ...credFields.flat(Infinity),
       state.name && configs.some((x) => x.name === state.name) ? "" : onceRun(c),                       // a saved config has its own Run below: two run buttons for one search is confusing
       h("h2", { class: "gap" }, "How often"), h("label", { for: "cfg-schedule" }, "Run automatically"), scheduleSel, atRow,
       h("div", { class: "small" }, c.sensitivity === "restricted" ? "Restricted connectors are never run automatically." : pol.minimum === "often" ? "Runs while the server is up. Every few minutes: checks that find nothing new are not added to the run history; anything pulled is filed through the dropbox straight away." : `Runs while the server is up; this source should be asked no more often than ${pol.minimum}. Use relative dates (for example from {today-30d}, to {today+90d}) so each run asks for a current window.`),

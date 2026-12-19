@@ -155,9 +155,9 @@ def status_of(cfg, spec, runs, now=None, case_dir=None):
         return out
     if case_dir is not None and not (cfg.get("inputs") or {}).get("fixture"):
         from . import secrets
-        absent = secrets.missing_required(case_dir, spec)
+        absent = secrets.missing_required(case_dir, spec, cfg["name"])
         if absent:                                                  # waiting for a token is not a failure: do not run, do not back off
-            out["blocked"] = f"waiting for the {absent[0].get('label', absent[0]['name'])} (Settings, API tokens)"
+            out["blocked"] = f"waiting for the {absent[0].get('label', absent[0]['name'])} ({'enter it on this config' if absent[0].get('credential') else 'Settings, API tokens'})"
             return out
     interval = INTERVALS[schedule]
     base = parse_time(out["last_ok"]) if out["last_ok"] else None

@@ -6,7 +6,7 @@ from xml.sax.saxutils import escape
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from datastore import ingest
-from runner import config, run as runner, schedule
+from runner import config, run as runner, schedule, secrets
 
 CONN = ROOT / "connectors"
 NC = CONN / "tools" / "nextcloud-inbox"
@@ -170,7 +170,8 @@ class NextcloudInbox(unittest.TestCase):
 
     def test_saved_config_runs_often_and_files_what_it_pulled_at_once(self):
         specs = config.discover(CONN)
-        config.save(self.case, specs, "nextcloud", "tool-nextcloud-inbox", self.inputs, schedule="often")
+        os.environ.pop("NEXTCLOUD_APP_PASSWORD")                                # a saved config uses its own password, not the server's
+        config.save(self.case, specs, "nextcloud", "tool-nextcloud-inbox", self.inputs, schedule="often", credentials={"NEXTCLOUD_APP_PASSWORD": PASSWORD})
         self.nc.put("Case dropbox/note.txt", b"Orla Quennell wrote to the Northwind Gazette about the Riverton budget.")
         res = schedule.run_due(self.case, CONN, log=lambda m: None)
         self.assertEqual(res, [("nextcloud", "done")])
@@ -184,6 +185,29 @@ class NextcloudInbox(unittest.TestCase):
         self.assertEqual((self.case / "runs" / "runs.jsonl").read_text().count("\n"), lines)
         st = [s for s in schedule.statuses(self.case, CONN) if s["name"] == "nextcloud"][0]
         self.assertEqual(st["last_status"], "done")
+
+    def test_the_app_password_belongs_to_each_config_and_never_to_the_config_file_or_api_tokens(self):
+        specs = config.discover(CONN)
+        os.environ.pop("NEXTCLOUD_APP_PASSWORD")
+        self.nc.put("Case dropbox/a.txt", b"Northwind Gazette clipping.")
+        self.nc.dirs.add("Other")
+        saved = config.save(self.case, specs, "nc-one", "tool-nextcloud-inbox", self.inputs, schedule="often", credentials={"NEXTCLOUD_APP_PASSWORD": PASSWORD})
+        config.save(self.case, specs, "nc-two", "tool-nextcloud-inbox", {**self.inputs, "folder": "Other"}, schedule="often", credentials={"NEXTCLOUD_APP_PASSWORD": "wrong-pass"})
+        self.assertEqual(saved["credentials_set"], ["NEXTCLOUD_APP_PASSWORD"])
+        text = (self.case / "config" / "connectors" / "nc-one.yaml").read_text()
+        self.assertNotIn(PASSWORD, text)
+        self.assertNotIn("NEXTCLOUD_APP_PASSWORD", [t["name"] for t in secrets.status(self.case, specs)])   # not an API token
+        self.assertEqual(runner.run_config(self.case, "nc-one", CONN)["dropbox_added"], 1)
+        with self.assertRaisesRegex(runner.ConnectorError, "app password"):           # the other config keeps its own (wrong) password
+            runner.run_config(self.case, "nc-two", CONN)
+        config.save(self.case, specs, "nc-one", "tool-nextcloud-inbox", self.inputs, schedule="often")     # saving again without a password keeps it
+        self.assertEqual(config.load(self.case, "nc-one")["credentials_set"], ["NEXTCLOUD_APP_PASSWORD"])
+        secrets.config_clear(self.case, "nc-one", "NEXTCLOUD_APP_PASSWORD")
+        st = [x for x in schedule.statuses(self.case, CONN) if x["name"] == "nc-one"][0]
+        self.assertIn("enter it on this config", st["blocked"])                       # waits, does not fail
+        with self.assertRaisesRegex(runner.ConnectorError, "enter it on the config nc-one"):
+            runner.run_config(self.case, "nc-one", CONN)
+        self.assertTrue(runner.once_blocked(self.case, specs["tool-nextcloud-inbox"]))
 
     def test_only_a_job_that_asks_for_it_may_run_every_check(self):
         specs = config.discover(CONN)
