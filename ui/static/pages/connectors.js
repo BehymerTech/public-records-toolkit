@@ -57,12 +57,12 @@ export async function render(root, api, arg = "") {
         h("code", {}, "{today-30d}"), ", to choose the window yourself. ", state.name && sched[state.name]?.last_ok ? `This config last succeeded ${String(sched[state.name].last_ok).slice(0, 10)}, so ${String(state.values[i.name] || "").trim() === "{last_run}" ? "its next run reads from that date" : "it uses the value above instead"}.` : state.name ? "It has no successful run yet." : "") : "";
       return [h("label", { for: "in-" + i.name, class: i.required ? "req" : "" }, i.name), input, i.note ? h("div", { class: "small" }, i.note) : "", lr];
     });
-    const pol = c.polling || { recommended: "weekly", minimum: "daily" }, order = ["manual", "monthly", "weekly", "daily"];
+    const pol = c.polling || { recommended: "weekly", minimum: "daily" }, order = ["manual", "monthly", "weekly", "daily"].concat(pol.minimum === "often" ? ["often"] : []);   // "often" only for a job that reads your own storage
     const atInput = h("input", { id: "cfg-at", type: "time", value: state.at || "", "aria-label": "Time of day for a daily run" });
     atInput.addEventListener("change", () => (state.at = atInput.value));
     const atRow = h("div", { class: "small", hidden: state.schedule !== "daily" }, h("label", { for: "cfg-at" }, "At (this computer's time, leave empty for any time)"), " ", atInput);
     const scheduleSel = h("select", { id: "cfg-schedule" }, order.map((v) => h("option", { value: v, selected: v === state.schedule, disabled: c.sensitivity === "restricted" && v !== "manual" || order.indexOf(v) > order.indexOf(pol.minimum) },
-      v === "manual" ? "Manual (only when I press Run)" : v[0].toUpperCase() + v.slice(1) + (v === pol.recommended ? " (recommended)" : ""))));
+      (v === "manual" ? "Manual (only when I press Run)" : v === "often" ? "Every few minutes (each check, about every 10 minutes)" : v[0].toUpperCase() + v.slice(1)) + (v !== "manual" && v === pol.recommended ? " (recommended)" : ""))));
     scheduleSel.addEventListener("change", () => { state.schedule = scheduleSel.value; atRow.hidden = scheduleSel.value !== "daily"; if (scheduleSel.value !== "daily") { state.at = ""; atInput.value = ""; } });
     const st = sched[state.name];
     const save = h("button", { class: "primary", onclick: async () => {
@@ -89,7 +89,7 @@ export async function render(root, api, arg = "") {
       h("h2", { class: "gap" }, "Inputs"), ...fields.flat(Infinity),
       state.name && configs.some((x) => x.name === state.name) ? "" : onceRun(c),                       // a saved config has its own Run below: two run buttons for one search is confusing
       h("h2", { class: "gap" }, "How often"), h("label", { for: "cfg-schedule" }, "Run automatically"), scheduleSel, atRow,
-      h("div", { class: "small" }, c.sensitivity === "restricted" ? "Restricted connectors are never run automatically." : `Runs while the server is up; this source should be asked no more often than ${pol.minimum}. Use relative dates (for example from {today-30d}, to {today+90d}) so each run asks for a current window.`),
+      h("div", { class: "small" }, c.sensitivity === "restricted" ? "Restricted connectors are never run automatically." : pol.minimum === "often" ? "Runs while the server is up. Every few minutes: checks that find nothing new are not added to the run history; anything pulled is filed through the dropbox straight away." : `Runs while the server is up; this source should be asked no more often than ${pol.minimum}. Use relative dates (for example from {today-30d}, to {today+90d}) so each run asks for a current window.`),
       st && st.schedule !== "manual" ? h("div", { class: "small" }, st.blocked ? "Not scheduled: " + st.blocked : `Last run: ${st.last_run ? st.last_run.replace("T", " ").replace("Z", " UTC") + " (" + st.last_status + ")" : "never"}. Next: ${st.next_due ? st.next_due.replace("T", " ").replace("Z", " UTC") : "-"}${st.due ? " (due now)" : ""}.`) : "",
       st && st.last_status === "error" ? h("div", { class: "msg err" }, "Last run failed: " + st.last_error) : "",
       save, msg,

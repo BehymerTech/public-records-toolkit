@@ -1,0 +1,23 @@
+id: tool-nextcloud-inbox
+kind: job                      # works on the case itself: files go into the dropbox inbox and are filed by the normal pipeline
+jurisdiction: any
+title: Pull new files from a Nextcloud folder into the dropbox
+tier: T3
+sensitivity: normal
+fetch: python3 fetch.py
+timeout: 3600
+inputs:
+  - {name: url, type: string, required: true, note: "the Nextcloud address, for example https://cloud.example.org (https; plain http only for a server on this machine)"}
+  - {name: user, type: string, required: true, note: "the Nextcloud account that owns the folder (the login name shown under Personal settings)"}
+  - {name: folder, type: string, required: true, note: "the folder in that account to read, for example Case dropbox (a File drop share's folder works: read it with the owner's account)"}
+  - {name: after, type: string, required: false, note: "what to do with a file in Nextcloud once it is in the dropbox: move (default) puts it in the processed folder; leave keeps it where it is (it is remembered and not pulled again unless it changes)"}
+  - {name: processed_folder, type: string, required: false, note: "subfolder of folder that pulled files are moved into (default Processed); never read"}
+  - {name: settle_minutes, type: integer, required: false, note: "only take a file that has not changed for this many minutes, so an upload still in progress is left for the next check (default 2)"}
+  - {name: max_files, type: integer, required: false, note: "most files to pull in one run (default 100); the rest come on the next check"}
+secrets:
+  - {name: NEXTCLOUD_APP_PASSWORD, label: Nextcloud app password, help_url: "https://docs.nextcloud.com/server/latest/user_manual/en/session_management.html#managing-devices", required: true}
+emits:
+  files: [dropbox/inbox/]
+polling: {recommended: often, minimum: often}      # it reads your own storage, so it may run at every scheduler check (about every 10 minutes)
+rate_limit: one folder listing per check, then one download per new file
+terms_note: "Reads a folder in your own Nextcloud over WebDAV with an app password (Nextcloud: Personal settings, Security, Create new app password; revoke it there at any time). Each new file is downloaded, its size checked, and put in the dropbox inbox with a note of where it came from (server, folder, file, last change), which becomes part of the evidence item's chain of custody; the dropbox then files it like an upload (duplicates by SHA-256, text, OCR, emails and zips unpacked). Afterwards the file is moved to the processed subfolder (or left, if after is leave). Kinds of file the dropbox does not read are left in Nextcloud and listed. Nothing is ever deleted in Nextcloud, and nothing from the case is sent to it."

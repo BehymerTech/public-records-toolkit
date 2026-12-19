@@ -317,7 +317,12 @@ def run_config(case_dir, name, connectors_root, accept_restricted=False):
     spec0 = specs[cfg["connector"]]
     inputs = config.validate_inputs(spec0, schedule.resolve_inputs(cfg["inputs"], spec=spec0, last=schedule.last_ok_date(case_dir, name)))     # relative dates ({today-30d}, {last_run}) become real dates now
     if specs[cfg["connector"]].get("kind") == "job":
-        return run_job(specs[cfg["connector"]]["_dir"], case_dir, inputs)
+        out = run_job(specs[cfg["connector"]]["_dir"], case_dir, inputs)
+        if int(out.get("dropbox_added") or 0) > 0:               # a job that put files in the dropbox inbox (the Nextcloud inbox): file them now, not at the next sweep
+            from . import pipeline
+            done = pipeline.run_all(case_dir, connectors_root, log=lambda m: None)
+            out["filed"] = [{"file": r.get("file") or r.get("name", ""), "status": r.get("status"), "ev_id": r.get("ev_id", "")} for r in done]
+        return out
     if specs[cfg["connector"]].get("kind") == "transform":
         raise ConnectorError(f"{cfg['connector']} is a pipeline step, not something to run on its own")
     return run(specs[cfg["connector"]]["_dir"], case_dir, inputs, accept_restricted)

@@ -26,5 +26,6 @@
 The picture under **Workflow pictures** is generated from `config/pipelines/pdf-dropbox.yaml` and the connectors it names, so editing that file (for example adding a step) changes the picture. The same page shows every saved connector config as a chain from source to evidence to records, with its schedule and last run.
 
 ## Related
+- [Pull files from a Nextcloud folder](workflow-nextcloud.md): files put in a Nextcloud folder come through this dropbox automatically
 - [Start a case and collect your first records](workflow-first-case.md)
 - [Watch a public body on a schedule](workflow-monitor.md)

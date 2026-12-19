@@ -4,7 +4,7 @@ A saved config can say how often it should run:
 
     # <case>/config/connectors/board-agendas.yaml
     connector: us-boarddocs
-    schedule: weekly            # manual (default) | daily | weekly | monthly
+    schedule: weekly            # manual (default) | often | daily | weekly | monthly
     inputs: {site: ..., committee: ..., from: "{today-30d}", to: "{today+90d}"}
 
 Date inputs may be relative so a scheduled run always asks for a current window: {today}, {today-30d}, {today+2w}, {today-1m}
@@ -12,7 +12,10 @@ Date inputs may be relative so a scheduled run always asks for a current window:
 
     polling: {recommended: weekly, minimum: daily}
 
-A config may not poll more often than the connector's minimum (default: daily; nothing runs more often than daily). Restricted
+A config may not poll more often than the connector's minimum (default: daily). `often` (at every scheduler check, about every
+10 minutes) is only for job connectors that read the investigator's own storage and declare `minimum: often`, such as tool-nextcloud-inbox;
+a public source never runs more often than daily. An `often` run that found nothing to do (its result says quiet) is not added to the
+run history: it is kept in runs/quiet.json, one line per config, so the history is not filled with empty checks. Restricted
 connectors are never scheduled: they need a person to accept their terms each time.
 
 Nothing runs by itself unless something calls run_due(): the web server does it every few minutes while it is up (unless started
@@ -20,18 +23,19 @@ with --no-scheduler), and you can run it from cron or a systemd timer instead:
 
     python3 -m runner.schedule CASE_DIR [--dry-run]
 
-A failed run is retried after 6 hours, then 12, then 24, and never sooner than the next scheduled time would be; the failure shows
-in the run history and on the Connectors page.
+A failed run is retried after 6 hours, then 12, then 24 (an `often` run: after 15 minutes, then 1 hour, then 2), and never sooner than
+the next scheduled time would be; the failure shows in the run history and on the Connectors page.
 """
 import argparse, datetime, json, re, sys
 from pathlib import Path
 
 from . import config, connector
 
-INTERVALS = {"daily": datetime.timedelta(days=1), "weekly": datetime.timedelta(days=7), "monthly": datetime.timedelta(days=30)}
+INTERVALS = {"often": datetime.timedelta(minutes=5), "daily": datetime.timedelta(days=1), "weekly": datetime.timedelta(days=7), "monthly": datetime.timedelta(days=30)}
 SCHEDULES = ("manual",) + tuple(INTERVALS)
-RANK = {"manual": 0, "monthly": 1, "weekly": 2, "daily": 3}        # higher = more often
+RANK = {"manual": 0, "monthly": 1, "weekly": 2, "daily": 3, "often": 4}        # higher = more often
 BACKOFF = (6, 12, 24)                                              # hours after the 1st, 2nd, 3rd and later failed attempt
+BACKOFF_OFTEN = (0.25, 1, 2)                                       # the same for an `often` run (hours)
 TOKEN = re.compile(r"^\{today(?:([+-])(\d{1,4})([dwm]))?\}$")
 
 def utcnow():
@@ -84,6 +88,8 @@ def check_schedule(spec, schedule):
     if schedule != "manual" and spec.get("kind") == "manual":
         raise config.ConfigError("a person captures this source by hand, so it cannot run on a schedule")
     if schedule != "manual":
+        if schedule == "often" and spec.get("kind") != "job":
+            raise config.ConfigError("only a job that reads your own storage (such as the Nextcloud inbox) may run at every check")
         if spec["sensitivity"] == "restricted":
             raise config.ConfigError("restricted connectors cannot be scheduled: a person must accept their terms each time")
         if RANK[schedule] > RANK[polling(spec)["minimum"]]:
@@ -105,9 +111,19 @@ def next_slot(after, at):
         cand += datetime.timedelta(days=1)
     return cand.astimezone(datetime.timezone.utc)
 
+def quiet_path(case_dir):
+    return Path(case_dir) / "runs" / "quiet.json"
+
 def history(case_dir):
+    """Every run, oldest first: runs/runs.jsonl plus the latest quiet `often` check of each config (runs/quiet.json)."""
     p = Path(case_dir) / "runs" / "runs.jsonl"
     rows = {}
+    try:
+        for j in (json.loads(quiet_path(case_dir).read_text()) or {}).values():
+            if isinstance(j, dict) and j.get("id"):
+                rows[j["id"]] = j
+    except (OSError, ValueError, AttributeError):
+        pass
     if p.exists():
         for line in p.read_text().splitlines():
             try:
@@ -157,7 +173,8 @@ def status_of(cfg, spec, runs, now=None, case_dir=None):
         fails += 1
     if fails:
         t = parse_time(last.get("finished") or last.get("started"))
-        due_at = max(due_at if base else now, (t or now) + datetime.timedelta(hours=BACKOFF[min(fails, len(BACKOFF)) - 1]))
+        back = BACKOFF_OFTEN if schedule == "often" else BACKOFF
+        due_at = max(due_at if base else now, (t or now) + datetime.timedelta(hours=back[min(fails, len(back)) - 1]))
     out["next_due"] = due_at.strftime("%Y-%m-%dT%H:%M:%SZ")
     out["due"] = due_at <= now
     return out
@@ -185,13 +202,28 @@ def run_due(case_dir, connectors_root, now=None, dry_run=False, log=print):
         except Exception as e:                                       # one bad source must not stop the others
             job["status"], job["error"] = "error", f"{type(e).__name__}: {e}"
         job["finished"] = utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
-        p = Path(case_dir) / "runs" / "runs.jsonl"
-        p.parent.mkdir(parents=True, exist_ok=True)
-        with open(p, "a") as f:
-            f.write(json.dumps(job) + "\n")
+        record(case_dir, job)
         out.append((name, job["status"] if job["status"] == "done" else job["error"]))
         log(f"{name}: {out[-1][1]}")
     return out
+
+def record(case_dir, job):
+    """Append a finished run to runs/runs.jsonl; a quiet run (its result says quiet: nothing found, nothing done) replaces that config's
+    line in runs/quiet.json instead, so checks every few minutes do not fill the history."""
+    p = Path(case_dir) / "runs" / "runs.jsonl"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    if job.get("status") == "done" and isinstance(job.get("result"), dict) and job["result"].get("quiet"):
+        q = quiet_path(case_dir)
+        try:
+            d = json.loads(q.read_text())
+            d = d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            d = {}
+        d[job["config"]] = {**job, "id": "quiet-" + job["config"]}
+        tmp = q.with_suffix(".tmp"); tmp.write_text(json.dumps(d)); tmp.replace(q)
+        return
+    with open(p, "a") as f:
+        f.write(json.dumps(job) + "\n")
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])

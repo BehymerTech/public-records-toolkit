@@ -127,7 +127,13 @@ def register(routes, ctx):
                      {"type": "evidence", "label": "Evidence", "sub": "originals, hashes, text"},
                      {"type": "records", "label": "Records", "sub": "; ".join(records) or "evidence only"},
                      {"type": "tags", "label": "Tags", "sub": "rules re-applied"}]
-            if (spec or {}).get("kind") == "job":
+            if cfg["connector"] == "tool-nextcloud-inbox":
+                i = cfg.get("inputs") or {}
+                steps = [{"type": "source", "label": "Nextcloud", "sub": f"{urlparse(str(i.get('url', ''))).netloc} · {i.get('folder', '')}"[:70]},
+                         steps[1], {"type": "dropbox", "label": "Dropbox", "sub": "filed like an upload"},
+                         {"type": "evidence", "label": "Evidence", "sub": "with where it came from"},
+                         {"type": "records", "label": "Nextcloud", "sub": "left in place" if str(i.get("after", "move")).lower() == "leave" else f"moved to {i.get('processed_folder') or 'Processed'}"}]
+            elif (spec or {}).get("kind") == "job":
                 keep = (cfg.get("inputs") or {}).get("keep", "3")
                 steps = [{"type": "records", "label": "This case", "sub": (cfg.get("inputs") or {}).get("include", "database, config, photos")},
                          steps[1], {"type": "backups", "label": "Backups", "sub": f"newest {keep} kept in {(cfg.get('inputs') or {}).get('dest', 'backups')}"}]
