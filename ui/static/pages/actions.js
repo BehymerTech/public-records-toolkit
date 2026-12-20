@@ -76,8 +76,25 @@ function changeText(c) {
 }
 // A change as it is read aloud: what it would record, how sure the AI pass is, and the words in the evidence it rests on.
 function spokenChange(c) {
-  return [changeText(c) + ".", c.kind === "finding" && c.detail ? c.detail : "", c.confidence ? `Confidence: ${c.confidence}.` : "",
+  return [changeText(c) + ".", c.kind === "finding" && c.detail ? c.detail : "", c.note ? `Note: ${c.note}` : "", c.confidence ? `Confidence: ${c.confidence}.` : "",
     c.quote ? `${c.evidence || "The evidence"} says: “${c.quote}”` : "", c.reason && c.status === "proposed" ? `Note: ${c.reason}.` : ""].filter(Boolean).join("\n\n");
+}
+// A field name as a label: "address_on_filing" -> "Address on filing".
+const fieldLabel = (f) => { const t = String(f || "fact").replace(/_/g, " "); return t.charAt(0).toUpperCase() + t.slice(1); };
+// A proposed change laid out in parts: the headline says what kind of change and to whom (names in bold), then the value on its own line.
+// Falls back to the stored summary for changes recorded before the parts were kept.
+function changeView(c) {
+  const B = (t) => h("strong", {}, t);
+  if (c.kind === "fact" && c.field && c.about) {
+    const v = c.field === "statement" ? `“${c.value}”` : c.value;
+    return [h("div", { class: "chgwhat" }, "Add ", B(fieldLabel(c.field)), " to ", B(c.about), c.when ? h("span", { class: "small" }, " · " + c.when) : ""),
+            h("div", { class: "chgvalue" }, v)];
+  }
+  if (c.kind === "link" && c.from_name && c.to_name)
+    return [h("div", { class: "chgwhat" }, "Link ", B(c.from_name), " → ", B(c.to_name)), c.link_kind ? h("div", { class: "chgvalue" }, c.link_kind) : ""];
+  if (c.kind === "finding" && c.issue)
+    return [h("div", { class: "chgwhat" }, B("Finding"), ` (${c.category || "note"})`, c.about ? [" on ", B(c.about)] : ""), h("div", { class: "chgvalue" }, c.issue)];
+  return [h("div", { class: "chgwhat" }, c.summary)];
 }
 // The exact passage the change rests on, in quotation marks, with "…" where it starts or stops partway through a sentence of the evidence.
 function quoted(c) {
@@ -312,8 +329,12 @@ export async function render(root, api, arg = "") {
         create: Object.fromEntries(picks.filter((x) => x.sel.value.startsWith("new:")).map((x) => [x.m.slot, x.sel.value.slice(4)])) }), c.id);
       li.append(speakButton(() => spokenChange(c), `${a.ref}: change by the AI pass`, "Read this change aloud"), " ",
         h("span", { class: "badge " + (c.status === "applied" ? "complete" : c.status === "proposed" ? "new" : "") }, LABEL[c.status] || c.status), " ",
-        c.from_ref ? [h("a", { class: "badge", href: "#triage/" + c.from_id, title: "Waiting on this sub-task; deciding it here decides it there" }, "from " + c.from_ref), " "] : "", h("span", { class: c.status === "dismissed" ? "struck" : "" }, changeText(c)), c.kind === "finding" && c.detail ? h("div", { class: "small chgdetail" }, c.detail) : "",
-        h("div", { class: "small" }, "Confidence ", confidenceTag(c.confidence), " · ", c.evidence ? h("a", { href: "#evidence/" + c.evidence }, c.evidence) : "", c._same ? " · same passage as the change above" : ` · ${quoted(c)}`, c.reason && c.status === "proposed" ? " · " + c.reason : ""),
+        c.from_ref ? [h("a", { class: "badge", href: "#triage/" + c.from_id, title: "Waiting on this sub-task; deciding it here decides it there" }, "from " + c.from_ref), " "] : "",
+        h("div", { class: "chgbody" + (c.status === "dismissed" ? " struck" : "") }, changeView(c)), c.kind === "finding" && c.detail ? h("div", { class: "small chgdetail" }, c.detail) : "",
+        c.note ? h("div", { class: "small chgnote" }, h("strong", {}, "Note "), c.note) : "",
+        c.evidence || c.quote ? h("div", { class: "small chgevidence" }, h("strong", {}, "Evidence "), c.evidence ? h("a", { href: "#evidence/" + c.evidence }, c.evidence) : "",
+          c._same ? " · same passage as the change above" : c.quote ? [" ", h("q", { class: "chgquote" }, quoted(c).slice(1, -1))] : "") : "",
+        h("div", { class: "small" }, h("strong", {}, "Confidence "), confidenceTag(c.confidence), c.reason && c.status === "proposed" ? " · " + c.reason : ""),
         h("div", { class: "small chgoutcome" }, outcome(c)), h("span", { class: "small chgstate", role: "status" }), h("span", { class: "small msg err chgerr" }), " ",
         c.status === "applied" ? btn("Undo", decide("undo", "undoing…")) : c.status === "proposed" && c.evidence && c.quote ? h("span", {},
           picks.length ? h("div", { class: "small chgcreate" }, "No record is named exactly this: ", picks.map((x) => h("div", {}, `“${x.m.name}” → `, x.sel)), btn("Apply with this choice", makeAndApply, "primary")) : btn("Apply", decide("apply", "applying…"), "primary"), " ", btn("Dismiss", decide("dismiss", "dismissing…"))) : "");

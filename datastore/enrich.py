@@ -154,6 +154,10 @@ def resolve(con, ref):
 def _name(con, eid):
     return con.execute("SELECT name FROM entities WHERE id=?", (eid,)).fetchone()[0]
 
+def _name_or_blank(con, eid):
+    r = con.execute("SELECT name FROM entities WHERE id=?", (eid,)).fetchone() if eid else None
+    return r[0] if r else ""
+
 def fill_dates(con, action_id, eid, field, value, ev, start, end, quote=""):
     """Add a start or end date to a fact that is already recorded from the same evidence item and has none. A date it already has is never changed (a
     person may have set it), and a fact from another document is left alone: the dates belong to the document that shows them. Logged on the task."""
@@ -457,13 +461,22 @@ def for_actions(con, ids):
     for r in con.execute(f"SELECT id,action_id,kind,summary,confidence,evidence,quote,status,reason,decided_by,payload FROM ai_enrichments WHERE action_id IN ({q}) ORDER BY created, rowid", list(ids)):
         d = dict(zip(("id", "action_id", "kind", "summary", "confidence", "evidence", "quote", "status", "reason", "decided_by"), r))
         d["missing"] = missing_slots(r[2], r[10], r[3], r[8], con) if r[7] == "proposed" else []        # ends that name no record yet: the person can create them when approving
+        try:
+            pl = json.loads(r[10] or "{}")
+        except ValueError:
+            pl = {}
+        d["note"] = pl.get("note", "")                                     # context a person added to the change (who printed the words, what a screenshot cuts off)
         if r[2] == "finding":                                              # the finding in full (the summary line is cut to fit a log)
-            try:
-                pl = json.loads(r[10] or "{}")
-            except ValueError:
-                pl = {}
             d["issue"], d["detail"], d["category"] = pl.get("issue", ""), pl.get("detail", ""), pl.get("category", "")
             d["about"] = _name(con, pl["entity"]) if pl.get("entity") else ""
+        elif r[2] == "fact":                                               # the parts of the change, so the page can show who, what and when apart
+            d["about"] = _name_or_blank(con, pl.get("entity")) or pl.get("entity_name", "")
+            d["field"], d["value"] = pl.get("field", ""), pl.get("value", "")
+            d["when"] = (span_text(pl.get("date", ""), pl.get("date_end", "")).strip(" ()") if pl.get("field") in SPAN_FIELDS else pl.get("date", ""))
+        elif r[2] == "link":
+            d["from_name"] = _name_or_blank(con, pl.get("a")) or pl.get("a_name", "")
+            d["to_name"] = _name_or_blank(con, pl.get("b")) or pl.get("b_name", "")
+            d["link_kind"] = pl.get("kind", "")
         if r[6]:                                                           # does the quote start or stop partway through a sentence: shown with "…"
             if r[5] not in texts:
                 texts[r[5]] = raw_text(con, r[5]) if r[5] else ""

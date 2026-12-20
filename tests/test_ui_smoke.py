@@ -419,6 +419,21 @@ class Smoke(unittest.TestCase):
         self.assertIn("Read this comment aloud", o["labels"]); self.assertIn("Read this change aloud", o["labels"])
         self.assertFalse(o["stray"], "an element was printed as text"); self.assertIn("Read every waiting change aloud", o["readAll"])
 
+    def test_each_ai_change_says_what_to_whom_and_on_what_evidence(self):
+        js = r"""for (let i = 0; i < 25 && !document.querySelector('.aichanges .chgwhat'); i++) await new Promise((r) => setTimeout(r, 200));
+                 const lis = [...document.querySelectorAll('.aichanges li')];
+                 return lis.map((li) => ({ what: li.querySelector('.chgwhat')?.textContent || '', bold: [...li.querySelectorAll('.chgwhat strong')].map((b) => b.textContent),
+                   value: li.querySelector('.chgvalue')?.textContent || '', evidence: li.querySelector('.chgevidence')?.textContent || '', conf: !!li.querySelector('strong + .conf, .chg-conf, [class*=conf]') }));"""
+        r = self.visit([["#triage", ["table"], js]])["#triage"]
+        self.assertEqual(r["errors"], [])
+        rows = r["after"]
+        fact = next(x for x in rows if x["what"].startswith("Add "))
+        self.assertEqual(len(fact["bold"]), 2); self.assertEqual(fact["bold"][0], "Title")             # the field and the record, in bold
+        self.assertEqual(fact["value"], "Treasurer")
+        self.assertTrue(fact["evidence"].startswith("Evidence EV-") and "Treasurer of the Riverton Water Board" in fact["evidence"])
+        finding = next(x for x in rows if x["what"].startswith("Finding"))
+        self.assertEqual(finding["bold"][0], "Finding"); self.assertIn("Owns a business", finding["value"])
+
     def test_a_broken_page_is_caught(self):                                   # the test itself works: a thrown error is reported
         r = self.visit([["#dashboard", ["#no-such-thing"], "setTimeout(() => { throw new Error('boom'); }, 0); return 1;"]])["#dashboard"]
         self.assertEqual(r["missing"], ["#no-such-thing"]); self.assertTrue(any("boom" in e for e in r["errors"]))
