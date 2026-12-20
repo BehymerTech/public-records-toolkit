@@ -5,7 +5,8 @@ import { h } from "/app.js";
 // How a capture works, said the same way everywhere the form appears. `extra` adds what is particular to that place.
 export const CAPTURE_HOW = "An ordinary page is saved as a readable copy and filed like a dropped file: duplicates caught, text extracted, names it mentions noted, a review task opened. " +
   "A page that needs a login (Facebook, Instagram, LinkedIn and the like) is captured by the browser service with the login saved on Collect > Browser capture: a full recording (.wacz) with its text. " +
-  "No saved login for that site yet: nothing is filed and a CAP- task in Triage says to sign in there first. A login form, an empty or an error page is never filed.";
+  "No saved login for that site yet: nothing is filed and a CAP- task in Triage says to sign in there first. A login form, an empty or an error page is never filed. " +
+  "A video's page (YouTube, Vimeo) saves the recording itself: it is downloaded, transcribed on this machine and filed as a recording, which can take several minutes.";
 
 export function captureForm(api, { entityId = "", url = "", note = "", onDone = () => {}, onStart = () => {} } = {}) {
   const input = h("input", { type: "url", size: 54, value: url, placeholder: "https://…", "aria-label": "Web address to capture", autocomplete: "off" });

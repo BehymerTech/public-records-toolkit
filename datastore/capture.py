@@ -15,7 +15,9 @@ saved connector config on a schedule):
 Every attempt is one row in web_captures (address, record, evidence item, status: filed, unchanged, duplicate, queued, rejected, failed). A page that cannot be rendered
 fully (empty, a login or sign-up form, a script or browser check, an HTTP error) is REJECTED, not filed: the note says "could not be captured programmatically" and the
 warning says why; use a manual capture while logged in for those.
-A scheduled run of the same workflow is a page monitor: it only files something when the page's text changed."""
+A scheduled run of the same workflow is a page monitor: it only files something when the page's text changed.
+A RECORDING's page (a YouTube video, short or ended live stream, a Vimeo video) is not printed: the recording itself is downloaded by the video-capture connector
+(yt-dlp, no login or cookies), put in the dropbox with its page, title, channel and upload date, transcribed on this machine and filed as a recording."""
 import datetime as dt, hashlib, ipaddress, json, os, re, shutil, socket, subprocess, tempfile, urllib.error, urllib.parse, urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
@@ -231,14 +233,36 @@ def active(case, entity_id=""):
         out.append({k: row.get(k, "") for k in ("url", "entity_id", "started", "stage")})
     return sorted(out, key=lambda r: r["started"])
 
+RECORDING = re.compile(r"^https?://(?:(?:www\.|m\.|music\.)?youtube\.com/(?:watch\?\S*\bv=[\w-]+|(?:shorts|live|embed)/[\w-]+)|youtu\.be/[\w-]+|(?:www\.)?vimeo\.com/(?:video/)?\d+|player\.vimeo\.com/video/\d+)", re.I)
+
+def recording_page(url):
+    """True for the page of one recording (a YouTube video, short or live stream, a Vimeo video): the recording is saved, not a picture of its page."""
+    return bool(RECORDING.match(str(url or "").strip()))
+
+def fetch_recording(case, url, root):
+    """Download one recording into the case's dropbox inbox with the video-capture connector (yt-dlp; no login, no cookies). Returns {file, url, summary};
+    ValueError says why it could not be saved (yt-dlp missing, a playlist, a stream still live, too long, private)."""
+    import sys
+    script = Path(root) / "tools" / "video-capture" / "fetch.py"
+    try:
+        p = subprocess.run([sys.executable, str(script)], input=json.dumps({"case_dir": str(case), "url": url}), capture_output=True, text=True, timeout=7200, cwd=str(script.parent))
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise ValueError(f"the download did not finish: {e}")
+    if p.returncode != 0:
+        raise ValueError((p.stderr.strip().splitlines() or ["the download failed"])[-1][:300])
+    try:
+        return json.loads(p.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        raise ValueError("the download gave no result")
+
 def social_first(url):
     """The platform name for a site known to need a login (Facebook, Instagram, LinkedIn, X, TikTok ...), else ''."""
     from . import socialcap as social
     return social.platform(url) if social.platform(url) not in ("", "Reddit", "Pinterest") else ""
 
-def run(case_dir, url, entity_id="", title="", connectors_root=None, render="auto", allow_private=None, opener=None, pdf=None, actor=""):
+def run(case_dir, url, entity_id="", title="", connectors_root=None, render="auto", allow_private=None, opener=None, pdf=None, actor="", video=None):
     """Capture one page. Returns {status, ev_id, warning, summary, ...}; raises ValueError for an address that is refused. `render`: auto (browser if there is one),
-    html (the page as sent). `opener`/`pdf` replace the network and the browser (tests)."""
+    html (the page as sent). `opener`/`pdf`/`video` replace the network, the browser and the recording download (tests)."""
     from runner import pipeline
     case = Path(case_dir)
     url = check_url(url, allow_private)
@@ -284,9 +308,36 @@ def run(case_dir, url, entity_id="", title="", connectors_root=None, render="aut
                     "summary": f"{url}: captured with the browser service's saved login: {f['summary']}. Its review is DOC-{f['ev_id']}"}, ""
         except (ValueError, OSError) as e:
             return None, str(e)
+    def recording():
+        """A recording's page: download the recording, let the dropbox transcribe and file it, and tie it to the record."""
+        progress.stage("downloading the recording")
+        pipeline.ensure_default(case)                                  # the dropbox and its standard pipeline exist before the recording lands in the inbox
+        try:
+            got = (video or fetch_recording)(case, url, root)
+        except ValueError as e:
+            return record("failed", note=str(e), summary=f"{url}: the recording could not be saved: {e}")
+        final = got.get("url") or url
+        progress.stage("transcribing and filing the recording")
+        results = pipeline.run_all(case, root, log=lambda m: None)
+        res = next((r for r in results if r.get("file") == got.get("file")), None)
+        how = "the recording, downloaded with yt-dlp and transcribed on this machine"
+        if res is None:
+            return record("queued", final_url=final, note=how, summary=f"{url}: the recording is in the dropbox inbox; it will be transcribed and filed when the dropbox is free")
+        ev_id = res.get("ev_id") or ""
+        if res["status"] == "failed":
+            why = res.get("error") or res.get("message") or "no details"
+            return record("failed", final_url=final, note=why, summary=f"{url}: the recording was downloaded but processing failed: {why}")
+        status = "duplicate" if res["status"] == "duplicate" else "filed"
+        if entity_id and ev_id:
+            store.add_fact(con, entity_id, "captured_page", final, note="the same recording was already filed" if status == "duplicate" else f"recording saved {now[:10]}",
+                           date=now[:10], evidence=ev_id, tier="T3", record_ref=ev_id, loaded_from="web-capture")
+        return record(status, final_url=final, ev_id=ev_id, note=how,
+                      summary=f"{url}: {'the same recording is already filed as ' + ev_id if status == 'duplicate' else 'recording filed as ' + ev_id} ({how})")
     try:
         if entity_id and not con.execute("SELECT 1 FROM entities WHERE id=?", (entity_id,)).fetchone():
             raise ValueError("no such record to tie the capture to")
+        if recording_page(url):                                        # a video's page: the recording is what is worth keeping, so it is downloaded and transcribed
+            return recording()
         if social_first(url):                                          # a site that shows nothing without a login: no plain request is made
             return rejected(url, "the site shows nothing without a login (" + social_first(url) + ")", 200)
         got = fetch(url, opener)

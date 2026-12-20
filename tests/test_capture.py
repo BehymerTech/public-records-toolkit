@@ -1,3 +1,4 @@
+import json
 import http.server, shutil, sys, tempfile, threading, unittest
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,6 +65,38 @@ class Capture(unittest.TestCase):
         changed = self.cap("/club", entity_id=self.eid)
         self.assertEqual(changed["status"], "filed"); self.assertNotEqual(changed["ev_id"], ev)
         self.assertEqual([c["status"] for c in capture.history(self.con, entity_id=self.eid)], ["filed", "unchanged", "filed"])
+
+    def test_a_video_page_saves_the_recording_through_the_dropbox_not_a_picture_of_the_page(self):
+        for u in ("https://www.youtube.com/watch?v=abcDEF12345", "https://youtu.be/abcDEF12345", "https://www.youtube.com/shorts/abcDEF12345",
+                  "https://www.youtube.com/live/abcDEF12345", "https://vimeo.com/123456789"):
+            self.assertTrue(capture.recording_page(u), u)
+        for u in ("https://www.youtube.com/@somechannel", "https://www.youtube.com/playlist?list=PL1", "https://example.org/watch?v=abc", "https://vimeo.com/about"):
+            self.assertFalse(capture.recording_page(u), u)
+        asked = []
+        def video(case, url, root):
+            asked.append(url)
+            inbox = Path(case) / "dropbox" / "inbox"; inbox.mkdir(parents=True, exist_ok=True)
+            (inbox / "20250102_Board_meeting_abc.txt.source.json").write_text(json.dumps({"url": url, "title": "Board meeting", "provided": "downloaded with yt-dlp"}))
+            (inbox / "20250102_Board_meeting_abc.txt").write_text("[00:00:05] The meeting of the Example Club board is called to order.\n")
+            return {"file": "20250102_Board_meeting_abc.txt", "url": url, "summary": "saved"}
+        url = "https://www.youtube.com/watch?v=abcDEF12345"
+        r = capture.run(self.case, url, self.eid, allow_private=True, video=video,
+                        opener=lambda *a, **k: self.fail("a video page is not fetched as a web page"), pdf=lambda *a: self.fail("a video page is not printed"))
+        self.assertEqual((r["status"], asked), ("filed", [url]), r)
+        self.assertRegex(r["ev_id"], r"^EV-\d+$")
+        self.assertIn("recording filed as " + r["ev_id"], r["summary"])
+        fact = self.con.execute("SELECT value, source_evidence, note FROM facts WHERE entity_id=? AND field='captured_page'", (self.eid,)).fetchone()
+        self.assertEqual((fact[0], fact[1]), (url, r["ev_id"]))
+        self.assertIn("recording saved", fact[2])
+        row = self.con.execute("SELECT status, ev_id, note FROM web_captures WHERE url=?", (url,)).fetchone()
+        self.assertEqual(row[:2], ("filed", r["ev_id"])); self.assertIn("yt-dlp", row[2])
+        self.assertEqual(capture.active(self.case), [])
+        # a recording that cannot be saved (private, a playlist, yt-dlp missing) files nothing and says why
+        def refused(case, url, root):
+            raise ValueError("yt-dlp is not installed on this machine")
+        r2 = capture.run(self.case, "https://youtu.be/zzzzzzzzzzz", allow_private=True, video=refused)
+        self.assertEqual(r2["status"], "failed"); self.assertIn("yt-dlp is not installed", r2["summary"])
+        self.assertNotIn("ev_id", {k: v for k, v in r2.items() if v})
 
     def test_a_capture_shows_as_in_progress_while_it_runs_and_not_after(self):
         seen = []
