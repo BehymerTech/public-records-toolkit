@@ -17,6 +17,7 @@ ALLOWED_FIELDS = ("role", "title", "affiliation", "business_interest", "family_m
                   "event", "statement", "contract", "vendor_id", "incorporated", "sos_filing", "trademark", "funding", "records_request", "press_coverage",
                   "ethics_position", "ethics_income_source")
 MIN_QUOTE = 15
+REVIEWED_FIELDS = ("event", "contract")                    # facts a person always approves: what an action meant is a judgment, even when the words are quoted
 CONFIDENCE = ("high", "medium", "low")
 
 def squash(s):
@@ -244,6 +245,8 @@ def process(con, action_id, proposals, cfg=None, actor="ai"):
             if not value: problems.append("no value given")
             if eid and value and squash(value) not in squash(quote):
                 problems.append("the value is not in the quote")
+            if field in ("event", "contract") and value and len(value.split()) < 4:   # "$22.00 per" or "voted no" says nothing on the record: a few words that say what happened
+                problems.append(f"an {field}'s value must say what happened in at least four words from the quote")
             if field == "statement" and value and text is not None:                # someone's own words are kept whole: the full quote, not a phrase lifted from a sentence
                 if squash(value) != squash(quote):
                     problems.append("a statement's value must be the whole quote")
@@ -306,8 +309,10 @@ def process(con, action_id, proposals, cfg=None, actor="ai"):
         if con.execute("SELECT 1 FROM ai_enrichments WHERE action_id=? AND kind=? AND payload=? AND evidence=? AND quote=? AND status IN ('proposed','applied')", (action_id, p["type"], json.dumps(payload), ev if text is not None else ev[:20], quote[:600])).fetchone():
             out["skipped"] += 1; continue                                   # the same change is already waiting or recorded for this task (a re-run proposes it again)
         eid_ = store.new_id()
-        auto = not problems and conf == "high" and cfg["auto_apply"] == "high" and p["type"] != "finding"
-        reason = "; ".join(problems) if problems else ("" if auto else ("findings are always approved by a person" if p["type"] == "finding" else "automatic changes are off" if conf == "high" else f"stated {conf} confidence"))
+        reviewed_field = p["type"] == "fact" and str(p.get("field", "")).strip().lower() in REVIEWED_FIELDS
+        auto = not problems and conf == "high" and cfg["auto_apply"] == "high" and p["type"] != "finding" and not reviewed_field
+        reason = "; ".join(problems) if problems else ("" if auto else ("findings are always approved by a person" if p["type"] == "finding" else
+                 "events and contracts are always approved by a person" if reviewed_field and conf == "high" else "automatic changes are off" if conf == "high" else f"stated {conf} confidence"))
         reason = "; ".join(x for x in [reason] + notes if x)               # (a date left off is said, whether or not the change waits)
         con.execute("INSERT INTO ai_enrichments(id,action_id,kind,payload,summary,confidence,evidence,quote,status,reason,created) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                     (eid_, action_id, p["type"], json.dumps(payload), snippet(summary, 300), conf, ev if text is not None else ev[:20], quote[:600], "proposed", reason, store.today()))

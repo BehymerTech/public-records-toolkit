@@ -25,12 +25,19 @@ class Enrich(unittest.TestCase):
         return [(r[0], r[1]) for r in self.con.execute("SELECT kind,status FROM ai_enrichments ORDER BY rowid")]
 
     def test_a_dated_event_or_own_words_can_be_proposed_but_a_home_address_cannot(self):
-        out = enrich.process(self.con, self.a, [self.fact(field="event", value="Marisol Quillfeather LLC", confidence="medium", start="2024-03"),
+        out = enrich.process(self.con, self.a, [self.fact(field="event", value="Business: Marisol Quillfeather LLC", confidence="medium", start="2024-03"),
                                                 self.fact(field="statement", value="Business: Marisol Quillfeather LLC (owner).", quote="Business: Marisol Quillfeather LLC (owner).", confidence="medium"),
                                                 self.fact(field="home_address", value="Marisol Quillfeather LLC", confidence="medium")])
         reasons = [r[0] for r in self.con.execute("SELECT reason FROM ai_enrichments ORDER BY rowid")]
         self.assertTrue(reasons[0].startswith("stated medium confidence")); self.assertEqual(reasons[1], "stated medium confidence")
         self.assertEqual(reasons[2], "home_address is not a field the AI pass may add")
+
+    def test_an_event_says_what_happened_and_always_waits_for_a_person(self):
+        enrich.process(self.con, self.a, [self.fact(field="event", value="Quillfeather LLC", confidence="high"),
+                                          self.fact(field="event", value="Business: Marisol Quillfeather LLC", confidence="high")])
+        rows = list(self.con.execute("SELECT status, reason FROM ai_enrichments ORDER BY rowid"))
+        self.assertTrue(rows[0][1].startswith("an event's value must say what happened"))
+        self.assertEqual(rows[1], ("proposed", "events and contracts are always approved by a person"))
 
     def test_a_statement_is_the_whole_sentence_not_a_phrase_from_it(self):
         enrich.process(self.con, self.a, [self.fact(field="statement", value="Marisol Quillfeather LLC", quote="Business: Marisol Quillfeather LLC", confidence="medium")])
