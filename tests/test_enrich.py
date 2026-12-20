@@ -26,11 +26,18 @@ class Enrich(unittest.TestCase):
 
     def test_a_dated_event_or_own_words_can_be_proposed_but_a_home_address_cannot(self):
         out = enrich.process(self.con, self.a, [self.fact(field="event", value="Marisol Quillfeather LLC", confidence="medium", start="2024-03"),
-                                                self.fact(field="statement", value="Business: Marisol Quillfeather LLC", confidence="medium"),
+                                                self.fact(field="statement", value="Business: Marisol Quillfeather LLC (owner).", quote="Business: Marisol Quillfeather LLC (owner).", confidence="medium"),
                                                 self.fact(field="home_address", value="Marisol Quillfeather LLC", confidence="medium")])
         reasons = [r[0] for r in self.con.execute("SELECT reason FROM ai_enrichments ORDER BY rowid")]
         self.assertTrue(reasons[0].startswith("stated medium confidence")); self.assertEqual(reasons[1], "stated medium confidence")
         self.assertEqual(reasons[2], "home_address is not a field the AI pass may add")
+
+    def test_a_statement_is_the_whole_sentence_not_a_phrase_from_it(self):
+        enrich.process(self.con, self.a, [self.fact(field="statement", value="Marisol Quillfeather LLC", quote="Business: Marisol Quillfeather LLC", confidence="medium")])
+        enrich.process(self.con, self.a, [self.fact(field="statement", value="Business: Marisol Quillfeather", quote="Business: Marisol Quillfeather", confidence="medium")])
+        reasons = [r[0] for r in self.con.execute("SELECT reason FROM ai_enrichments ORDER BY rowid")]
+        self.assertEqual(reasons[0], "a statement's value must be the whole quote")
+        self.assertTrue(reasons[1].startswith("a statement must be whole sentences"), reasons[1])
 
     def test_verified_high_confidence_fact_is_recorded_and_can_be_undone(self):
         out = enrich.process(self.con, self.a, [self.fact()])

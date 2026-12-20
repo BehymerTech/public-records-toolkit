@@ -244,6 +244,11 @@ def process(con, action_id, proposals, cfg=None, actor="ai"):
             if not value: problems.append("no value given")
             if eid and value and squash(value) not in squash(quote):
                 problems.append("the value is not in the quote")
+            if field == "statement" and value and text is not None:                # someone's own words are kept whole: the full quote, not a phrase lifted from a sentence
+                if squash(value) != squash(quote):
+                    problems.append("a statement's value must be the whole quote")
+                elif any(quote_cuts(raw_text(con, ev), quote)):
+                    problems.append("a statement must be whole sentences: the quote starts or stops partway through one")
             # when: a title, role, employer or affiliation carries its start and end ("present" if current) when the evidence states them; a date the evidence
             # does not show is left off and the note says so. Other facts keep one date.
             start = when(p.get("start") or p.get("date"))
