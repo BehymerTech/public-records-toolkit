@@ -2,7 +2,7 @@
 import { leave } from "/effects.js";
 import { icon } from "/icons.js";
 import { speakButton } from "/speak.js";
-import { h, qs, evLinks, sortHead, commentsPanel, md, confidenceTag, richPaste } from "/app.js";
+import { h, qs, evLinks, sortHead, commentsPanel, md, confidenceTag, richPaste, growable } from "/app.js";
 
 const STATUSES = ["new", "pending", "with_agency", "on_hold", "complete"];
 const DEFAULT_STATUS = "new,pending,with_agency,on_hold";                                       // everything but complete
@@ -343,7 +343,7 @@ export async function render(root, api, arg = "") {
       const dec = (accepted) => async () => { try { await api.put(`/api/actions/${a.id}/review`, { accepted, comment: note.value, then: accepted ? thenSel.value : "" }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } };
       const yes = h("button", { class: "primary", type: "button" }, "Accept"), no = h("button", { class: "secondary", type: "button", title: "Reject the write-up; the task becomes yours and changes the AI recorded by itself are undone" }, "Reject");
       yes.addEventListener("click", dec(true)); no.addEventListener("click", dec(false));
-      const decision = h("div", { class: "review-decision" }, note, h("div", {}, thenSel, " ", yes, " ", no));
+      const decision = h("div", { class: "review-decision" }, growable(note, "prt-reviewnote-h"), h("div", {}, thenSel, " ", yes, " ", no));
       if (a.review_state !== "accepted") {                                           // an accepted write-up is already in the comments above; do not show it twice
         box.append(h("details", { open: a.review_state === "needed" }, h("summary", {}, "What the AI wrote (a suggestion; check it against the evidence)"), h("p", { class: "small" }, speakButton(() => a.ai_result, `${a.ref}: AI write-up`, "Read the write-up aloud"), " Read aloud"), md(a.ai_result, "aiout"),
           a.review_state === "needed" ? decision : ""));

@@ -378,6 +378,29 @@ class Smoke(unittest.TestCase):
         if o["width"]:                                                            # the comment box under a task fills its column (no 70-character cap)
             self.assertGreaterEqual(o["width"][0], o["width"][1] - 2)
 
+    def test_a_comment_box_grows_when_its_drag_bar_is_pulled_down(self):
+        js = r"""localStorage.removeItem('prt-commentbox-h');
+                 for (let i = 0; i < 25 && !document.querySelector('.inlinecomments .growgrip'); i++) await new Promise((r) => setTimeout(r, 200));
+                 const grip = document.querySelector('.inlinecomments .growgrip'); if (!grip) return null;
+                 const ta = grip.previousElementSibling, h0 = ta.getBoundingClientRect().height, r = grip.getBoundingClientRect();
+                 const at = (type, y) => grip.dispatchEvent(new PointerEvent(type, { pointerId: 1, bubbles: true, clientX: r.x + 5, clientY: y, isPrimary: true, pointerType: 'mouse', buttons: 1 }));
+                 at('pointerdown', r.y + 4); at('pointermove', r.y + 154); at('pointerup', r.y + 154);
+                 const h1 = ta.getBoundingClientRect().height, kept = +localStorage.getItem('prt-commentbox-h');
+                 grip.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); const h2 = ta.getBoundingClientRect().height;
+                 const note = document.querySelector('.review-decision textarea'), wrap = note && note.closest('.review-decision');
+                 if (wrap) wrap.style.width = '1100px';
+                 return { h0, h1, h2, kept, noteGrip: !!(note && note.nextElementSibling?.classList.contains('growgrip')),
+                          note: note ? [note.getBoundingClientRect().width, wrap.getBoundingClientRect().width] : null };"""
+        r = self.visit([["#triage", ["table"], js]])["#triage"]
+        self.assertEqual(r["errors"], [])
+        o = r["after"]
+        self.assertIsNotNone(o, "no drag bar under a comment box on the triage page")
+        self.assertAlmostEqual(o["h1"] - o["h0"], 150, delta=3)
+        self.assertAlmostEqual(o["kept"], o["h1"], delta=1)                      # remembered for the next box
+        self.assertAlmostEqual(o["h2"], o["h0"], delta=3)                        # double-click resets
+        self.assertIsNotNone(o["note"], "no AI review note on the triage page")  # the note on an AI review: its own drag bar, full width
+        self.assertTrue(o["noteGrip"]); self.assertGreaterEqual(o["note"][0], o["note"][1] - 2)
+
     def test_a_broken_page_is_caught(self):                                   # the test itself works: a thrown error is reported
         r = self.visit([["#dashboard", ["#no-such-thing"], "setTimeout(() => { throw new Error('boom'); }, 0); return 1;"]])["#dashboard"]
         self.assertEqual(r["missing"], ["#no-such-thing"]); self.assertTrue(any("boom" in e for e in r["errors"]))

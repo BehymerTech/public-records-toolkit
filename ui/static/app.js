@@ -102,7 +102,7 @@ export function commentsPanel(api, type, id, tail) {
       edit.addEventListener("click", () => {
         const t = richPaste(h("textarea", { rows: 8, class: "commentbox", "aria-label": "Edit comment" }, c.body)), save = h("button", { class: "primary" }, "Save");
         save.addEventListener("click", async () => { try { await api.put("/api/comments/" + c.id, { body: t.value }); await load(); } catch (e) { msg.className = "msg err"; msg.textContent = e.message; } });
-        body.replaceChildren(t, " ", save);
+        body.replaceChildren(growable(t), save);
       });
       del.addEventListener("click", async () => { if (!c.image || confirm("Delete this comment and its image?")) { await api.del("/api/comments/" + c.id); await load(); } });
       const ai = c.kind === "ai";
@@ -127,7 +127,7 @@ export function commentsPanel(api, type, id, tail) {
     try { await api.post("/api/comments", { target_type: type, target_id: id, body: text.value, author: who.value }); localStorage.setItem("prt-author", who.value); text.value = ""; msg.textContent = ""; await load(); }
     catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
   });
-  box.append(title, list, tail || "", text, h("div", {}, who, " ", add, " ", addImg, pick), msg);
+  box.append(title, list, tail || "", growable(text), h("div", {}, who, " ", add, " ", addImg, pick), msg);
   load();
   return box;
 }
@@ -321,8 +321,8 @@ async function parse(r) {
 }
 
 import { render as renderMd } from "/markdown.js";
-import { richPaste } from "/htmlmd.js";
-export { richPaste };
+import { richPaste, growable } from "/htmlmd.js";
+export { richPaste, growable };
 // Free text that people or the AI write as Markdown: built from DOM nodes (never innerHTML), links open in a new tab, nothing else can inject markup.
 export function md(text, cls = "") { const d = h("div", { class: ("md " + cls).trim() }); d.append(renderMd(String(text ?? ""), { resolve: (href) => /^https?:/i.test(href) ? { href, external: true } : null })); return d; }
 import { mountThemePicker } from "/theme.js";

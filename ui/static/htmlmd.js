@@ -105,3 +105,27 @@ export function richPaste(textarea) {
   });
   return textarea;
 }
+
+// A drag bar under a textarea: drag it to make the box taller or shorter (mouse, pen or touch), or use the arrow keys on it; double-click resets.
+// The height chosen is remembered in this browser under KEY (comment boxes share one, the AI-review note has its own) and used for the next box too.
+export function growable(textarea, KEY = "prt-commentbox-h") {
+  const min = 48;
+  const saved = +localStorage.getItem(KEY);
+  if (saved >= min) textarea.style.height = saved + "px";
+  const grip = document.createElement("button");
+  grip.type = "button"; grip.className = "growgrip"; grip.title = "Drag to resize the comment box (double-click to reset)";
+  grip.setAttribute("aria-label", "Resize the comment box: drag, or use the up and down arrow keys");
+  const set = (px) => { const h = Math.max(min, Math.round(px)); textarea.style.height = h + "px"; localStorage.setItem(KEY, String(h)); };
+  grip.addEventListener("pointerdown", (ev) => {
+    ev.preventDefault(); grip.setPointerCapture(ev.pointerId); grip.classList.add("dragging");
+    const y0 = ev.clientY, h0 = textarea.getBoundingClientRect().height;
+    const move = (e) => set(h0 + e.clientY - y0);
+    const up = () => { grip.classList.remove("dragging"); grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up); grip.removeEventListener("pointercancel", up); };
+    grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", up); grip.addEventListener("pointercancel", up);
+  });
+  grip.addEventListener("keydown", (e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); set(textarea.getBoundingClientRect().height + (e.key === "ArrowDown" ? 40 : -40)); } });
+  grip.addEventListener("dblclick", () => { textarea.style.height = ""; localStorage.removeItem(KEY); });
+  const wrap = document.createElement("div"); wrap.className = "growwrap";
+  wrap.append(textarea, grip);
+  return wrap;
+}
