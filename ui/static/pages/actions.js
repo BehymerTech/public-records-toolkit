@@ -2,7 +2,7 @@
 import { leave } from "/effects.js";
 import { icon } from "/icons.js";
 import { speakButton } from "/speak.js";
-import { h, qs, evLinks, sortHead, commentsPanel, md, confidenceTag } from "/app.js";
+import { h, qs, evLinks, sortHead, commentsPanel, md, confidenceTag, richPaste } from "/app.js";
 
 const STATUSES = ["new", "pending", "with_agency", "on_hold", "complete"];
 const DEFAULT_STATUS = "new,pending,with_agency,on_hold";                                       // everything but complete
@@ -338,7 +338,7 @@ export async function render(root, api, arg = "") {
     if ((a.changes || []).length) box.append(changesBlock(a));
     if (a.ai_result) {
       // one decision: Accept or Reject, with an optional comment and what happens next (one set of controls instead of four buttons)
-      const note = h("textarea", { rows: 2, "aria-label": "Your comment (optional)", placeholder: "Comment (optional, Markdown works)" });
+      const note = richPaste(h("textarea", { rows: 2, "aria-label": "Your comment (optional)", placeholder: "Comment (optional, Markdown works)" }));
       const thenSel = h("select", { "aria-label": "Then" }, [["", "Then: I decide the next step"], ["close", "Then: close the task (complete)"], ["ai", "Then: send it back to the AI pass"]].map(([v, t]) => h("option", { value: v }, t)));
       const dec = (accepted) => async () => { try { await api.put(`/api/actions/${a.id}/review`, { accepted, comment: note.value, then: accepted ? thenSel.value : "" }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } };
       const yes = h("button", { class: "primary", type: "button" }, "Accept"), no = h("button", { class: "secondary", type: "button", title: "Reject the write-up; the task becomes yours and changes the AI recorded by itself are undone" }, "Reject");

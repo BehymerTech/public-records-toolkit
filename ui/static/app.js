@@ -73,7 +73,7 @@ export function qs(params) {
 // `tail` (optional) is shown after the last comment and before the comment box, so a result still waiting for review is the end of the conversation the box replies to.
 export function commentsPanel(api, type, id, tail) {
   const box = h("section", { class: "comments" }), list = h("ul", { class: "runs" });
-  const text = h("textarea", { rows: 6, class: "commentbox", "aria-label": "New comment", placeholder: "Add a comment (Markdown works). Paste or drop an image to add it with its text read by OCR." });
+  const text = richPaste(h("textarea", { rows: 6, class: "commentbox", "aria-label": "New comment", placeholder: "Add a comment (Markdown works; formatted text is pasted as Markdown). Paste or drop an image to add it with its text read by OCR." }));
   const who = h("input", { size: 14, "aria-label": "Your name (optional)", placeholder: "your name (optional)", value: localStorage.getItem("prt-author") || "", hidden: !!window.PRT_USER });
   const msg = h("p", { class: "msg", role: "status" }), add = h("button", { class: "primary" }, "Add comment");
   const pick = h("input", { type: "file", accept: "image/jpeg,image/png,image/gif,image/webp", hidden: true, "aria-label": "Add an image" });
@@ -100,7 +100,7 @@ export function commentsPanel(api, type, id, tail) {
       const edit = h("button", { class: "link" }, "edit"), del = h("button", { class: "link" }, "delete");
       const body = h("div", { class: "commentbody" }, c.body ? md(c.body) : "");
       edit.addEventListener("click", () => {
-        const t = h("textarea", { rows: 8, class: "commentbox", "aria-label": "Edit comment" }, c.body), save = h("button", { class: "primary" }, "Save");
+        const t = richPaste(h("textarea", { rows: 8, class: "commentbox", "aria-label": "Edit comment" }, c.body)), save = h("button", { class: "primary" }, "Save");
         save.addEventListener("click", async () => { try { await api.put("/api/comments/" + c.id, { body: t.value }); await load(); } catch (e) { msg.className = "msg err"; msg.textContent = e.message; } });
         body.replaceChildren(t, " ", save);
       });
@@ -321,6 +321,8 @@ async function parse(r) {
 }
 
 import { render as renderMd } from "/markdown.js";
+import { richPaste } from "/htmlmd.js";
+export { richPaste };
 // Free text that people or the AI write as Markdown: built from DOM nodes (never innerHTML), links open in a new tab, nothing else can inject markup.
 export function md(text, cls = "") { const d = h("div", { class: ("md " + cls).trim() }); d.append(renderMd(String(text ?? ""), { resolve: (href) => /^https?:/i.test(href) ? { href, external: true } : null })); return d; }
 import { mountThemePicker } from "/theme.js";

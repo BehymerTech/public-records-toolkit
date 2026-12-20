@@ -349,6 +349,35 @@ class Smoke(unittest.TestCase):
         self.assertEqual(self.q("SELECT COUNT(*) FROM entities WHERE id=?", self.held[0])[0][0], 0)
         self.assertEqual(self.q("SELECT status FROM new_records WHERE entity_id=?", self.held[1])[0][0], "proposed")
 
+    def test_pasted_rich_text_becomes_markdown_and_triage_comment_boxes_fill_the_column(self):
+        js = r"""const { htmlToMarkdown, richPaste } = await import('/htmlmd.js');
+                 const cases = {
+                   web: '<p>A <b>bold</b> and <i>italic</i> word, <a href="https://example.org/a">a link</a> and <code>x_y</code>.</p><ul><li>one<ul><li>two</li></ul></li><li>three</li></ul>',
+                   gdocs: '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1"><p><span style="font-weight:700;">Heavy</span><span> plain </span><span style="font-style:italic;">slanted</span></p></b>',
+                   table: '<h2>Pay</h2><table><tr><th>Year</th><th>Amount</th></tr><tr><td>2025</td><td>$500</td></tr></table><blockquote>quoted</blockquote>',
+                   unsafe: '<p>ok</p><script>window.__x=1</script><a href="javascript:alert(1)">bad</a><img src=x onerror="window.__y=1"><img src="https://example.org/p.png" alt="pic">' };
+                 const out = Object.fromEntries(Object.entries(cases).map(([k, v]) => [k, htmlToMarkdown(v)]));
+                 const ta = richPaste(document.createElement('textarea')); document.body.append(ta); ta.value = 'Before: '; ta.selectionStart = ta.selectionEnd = 8;
+                 const dt = new DataTransfer(); dt.setData('text/html', '<strong>pasted</strong>'); dt.setData('text/plain', 'pasted');
+                 ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); out.pasted = ta.value; ta.remove();
+                 await new Promise((r) => setTimeout(r, 2500));
+                 const box = document.querySelector('.inlinecomments textarea.commentbox'), col = box && box.closest('td, .inlinecomments');
+                 if (box) box.closest('.inlinecomments').style.width = '1100px';           // a wide column, as on a wide screen: the box must use all of it
+                 out.width = box ? [box, box.closest('.inlinecomments')].map((e) => Math.round(e.getBoundingClientRect().width)) : null;
+                 out.ran = !!(window.__x || window.__y);
+                 return out;"""
+        r = self.visit([["#triage", ["table"], js]])["#triage"]
+        self.assertEqual(r["errors"], [])
+        o = r["after"]
+        self.assertEqual(o["web"], "A **bold** and *italic* word, [a link](https://example.org/a) and `x_y`.\n\n- one\n  - two\n- three")
+        self.assertEqual(o["gdocs"], "**Heavy** plain *slanted*")
+        self.assertEqual(o["table"], "## Pay\n\n| Year | Amount |\n| --- | --- |\n| 2025 | $500 |\n\n> quoted")
+        self.assertEqual(o["unsafe"], "ok\n\nbad"); self.assertFalse(o["ran"])
+        self.assertEqual(o["pasted"], "Before: **pasted**")
+        self.assertIsNotNone(o["width"], "no comment box under a task on the triage page")
+        if o["width"]:                                                            # the comment box under a task fills its column (no 70-character cap)
+            self.assertGreaterEqual(o["width"][0], o["width"][1] - 2)
+
     def test_a_broken_page_is_caught(self):                                   # the test itself works: a thrown error is reported
         r = self.visit([["#dashboard", ["#no-such-thing"], "setTimeout(() => { throw new Error('boom'); }, 0); return 1;"]])["#dashboard"]
         self.assertEqual(r["missing"], ["#no-such-thing"]); self.assertTrue(any("boom" in e for e in r["errors"]))
