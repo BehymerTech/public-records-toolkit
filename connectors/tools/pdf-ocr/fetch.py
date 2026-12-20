@@ -7,7 +7,7 @@ tesseract, scanned pages are reported as unread instead of failing the file. Aud
 presentations (Word, Excel, PowerPoint, OpenDocument, RTF and older binary formats) are read by datastore/doctext.py, with LibreOffice converting
 the older formats; each sheet or slide is a page. Emails (.eml, Outlook .msg) are read by datastore/mail.py: headers, the list of attachments and
 the message text (the attachments are filed as their own items by the dropbox). Standard library only."""
-import json, re, shutil, subprocess, sys, tempfile
+import json, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 STAMP = re.compile(r"^\s*DOC ID\s*-*>?\s*\d+\s*$", re.M | re.I)     # the Secretary of State prints this on every page of a scanned filing; it is not content
@@ -34,7 +34,35 @@ def layer_text(pdf, n):
 
 def ocr_image(img, ocr_cmd="tesseract"):
     r = run([ocr_cmd, str(img), "stdout"], timeout=600)
-    return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else ""
+    text = r.stdout.decode("utf-8", "replace") if r.returncode == 0 else ""
+    if len(text.strip()) < 20:                               # a small screenshot: tesseract reads little below ~20 px letters, so try once more enlarged
+        big = enlarged(img)
+        if big:
+            try:
+                r = run([ocr_cmd, str(big), "stdout"], timeout=600)
+                if r.returncode == 0 and len(r.stdout.strip()) > len(text.strip()):
+                    text = r.stdout.decode("utf-8", "replace")
+            finally:
+                big.unlink(missing_ok=True)
+    return text
+
+def enlarged(img, factor=3, max_side=1600):
+    """A grey copy of a small image scaled up `factor` times (a temporary PNG beside nothing the case keeps), or None when the image is already
+    large or Pillow is not installed (it is optional: without it small screenshots are read as they are)."""
+    try:
+        from PIL import Image, ImageOps
+    except ImportError:
+        return None
+    try:
+        with Image.open(img) as im:
+            if max(im.size) >= max_side:
+                return None
+            g = ImageOps.grayscale(im).resize((im.width * factor, im.height * factor), Image.LANCZOS)
+            fd, out = tempfile.mkstemp(suffix=".png"); os.close(fd)
+            g.save(out)
+            return Path(out)
+    except (OSError, ValueError):
+        return None
 
 def ocr_page(pdf, n, dpi, tmp):
     stem = Path(tmp) / f"p{n}"
@@ -80,6 +108,11 @@ def extract(path, dpi=200, have_ocr=None):
     have_ocr = shutil.which("tesseract") is not None if have_ocr is None else have_ocr
     suffix = path.suffix.lower()
     warnings = []
+    with open(path, "rb") as f:                                   # a PDF or image saved without its extension (some portals do this) is read as what it is
+        head = f.read(8)
+    real = next((e for m, e in ((b"%PDF-", ".pdf"), (b"\x89PNG", ".png"), (b"\xff\xd8\xff", ".jpg"), (b"GIF8", ".gif"), (b"II*\x00", ".tif"), (b"MM\x00*", ".tif")) if head.startswith(m)), "")
+    if real and suffix != real and not (real == ".jpg" and suffix == ".jpeg") and not (real == ".tif" and suffix == ".tiff"):
+        suffix = real
     if suffix in (".txt", ".md", ".csv", ".tsv", ".json"):
         return [path.read_text(encoding="utf-8", errors="replace")], ["text"], warnings
     if suffix in (".html", ".htm"):                               # a saved web page: the visible text, without scripts and styles

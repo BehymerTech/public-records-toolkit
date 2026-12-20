@@ -94,11 +94,32 @@ def visible_text(html):
         pass
     return re.sub(r"\s+", " ", p.title).strip(), re.sub(r"\n\s*\n+", "\n\n", re.sub(r"[ \t]+", " ", "".join(p.out))).strip()
 
+# What a server, a CDN or a bot check says instead of the page. Only short texts are judged (a real document that mentions "404" is long).
+ERROR_PAGE = re.compile(r"http error \d{3}|\b(400 bad request|401 unauthori[sz]ed|403 forbidden|404 not found|405 method not allowed|408 request time-?out|410 gone|429 too many requests"
+                        r"|500 internal server error|502 bad gateway|503 service (temporarily )?unavailable|504 gateway time-?out)\b|^\s*(forbidden|not found|access denied|bad gateway|service unavailable)\s*$"
+                        r"|access denied[^.\n]{0,80}(permission|reference #)|you don'?t have permission to access|the requested url was rejected|request unsuccessful\. incapsula"
+                        r"|attention required!? \| cloudflare|error 10\d\d|just a moment\.\.\.|checking (if the site connection is secure|your browser)|verify(ing)? you are (a )?human"
+                        r"|ddos protection by|request blocked|too many requests|rate limit(ed)? exceeded|this site can.t be reached|page (not found|could not be found)|the page you (are looking for|requested) (does not|doesn.t|could not)",
+                        re.I | re.M)
+ERROR_MAX = 1500
+
+def error_page_reason(text):
+    """'' when the text is a real page or document; otherwise why it is an error page (HTTP 403/404/429/5xx, an access-denied or rate-limit notice,
+    a Cloudflare or other bot check). Only texts under ERROR_MAX characters are judged, so a long document that mentions an error is kept."""
+    t = re.sub(r"[ \t]+", " ", text or "").strip()
+    if not t or len(t) > ERROR_MAX:
+        return ""
+    m = ERROR_PAGE.search(t)
+    return f"it is an error page, not the document (\"{m.group(0).strip()[:60]}\")" if m else ""
+
 def wall_reason(text, html="", status=200, check_length=True):
     """Why a page is not worth filing, or ''. A page that is empty, that is a login or sign-up form (a password box, or several of the words a login page uses), that
     asks for JavaScript or a browser check, or that the site answered with an error, shows nothing about the subject: it is rejected, not filed."""
     if status >= 400:
         return f"the site answered HTTP {status}"
+    err = error_page_reason(text)
+    if err:                                                   # a 200 answer that is really an error or a bot check
+        return f"the site sent {err[6:]}"
     low = (text or "")[:3000].lower()
     if check_length and len(text or "") < 400:
         return "the page is empty or nearly empty"

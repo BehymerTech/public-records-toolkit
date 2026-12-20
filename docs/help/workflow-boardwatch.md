@@ -18,7 +18,7 @@
 ## Check your work
 - A mention is a name match, not an identification: open the original and confirm it is the same person before relying on it.
 - Lines in the mentions have any withheld words ([case rules](workflow-caserules.md)) blanked. Attachments themselves can name students: they stay in the case.
-- A scanned attachment with no text layer is filed but cannot be searched until it is read by the OCR tool (Collect > Connectors, *Read the text of evidence PDFs and images that were saved without it*).
+- A scanned attachment with no text layer is filed but cannot be searched until it is read by the OCR tool (Collect > Connectors, *Read the text of evidence saved without it*).
 - Documents a portal lists without linking them from the agenda (for example minutes PDFs on Diligent, or BoardDocs library items) are not downloaded.
 - No AI reads the agendas: the search is the same every time.
 

@@ -27,24 +27,29 @@ class OcrExisting(unittest.TestCase):
     def test_adds_text_to_an_item_that_had_none_and_keeps_the_manifest_valid(self):
         before = (self.item / "originals" / "scan.pdf").read_bytes()
         r = runner.run_job(JOB, self.case, {})
-        self.assertEqual(r["read"], ["EV-9001"])
+        mine = [x for x in r["read"] if x.startswith("EV-9001/")]                    # the sample case's own unread files are read too
+        self.assertEqual(len(mine), 1); self.assertTrue(mine[0].startswith("EV-9001/scan.pdf -> text/scan.txt"))
         self.assertIn("never extracted", next((self.item / "text").glob("*.txt")).read_text())
         self.assertEqual(ingest.verify_manifest(self.item), [])
         self.assertEqual((self.item / "originals" / "scan.pdf").read_bytes(), before)
         self.assertIn("tool-ocr-existing", (self.item / "chain-of-custody.md").read_text())
         again = runner.run_job(JOB, self.case, {})
-        self.assertEqual((again["read"], again["waiting"]), ([], 0))      # tried once, so not read every run
+        self.assertEqual((again["read"], again["waiting"]), ([], 0))      # read once, so not read every run
 
     def test_other_manifest_layouts_get_rows_in_their_own_format(self):
         h = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
         (self.item / "manifest.csv").write_text(f"{h(self.item / 'originals/scan.pdf')} *originals/scan.pdf\n{h(self.item / 'chain-of-custody.md')} *chain-of-custody.md\n")
         runner.run_job(JOB, self.case, {})
         lines = (self.item / "manifest.csv").read_text().splitlines()
-        self.assertEqual(len(lines), 3); self.assertTrue(lines[2].endswith(" *text/scan-ocr.txt"))
+        self.assertEqual(len(lines), 3); self.assertTrue(lines[2].endswith(" *text/scan.txt"))
         self.assertIn(h(self.item / "chain-of-custody.md"), lines[1])
         (self.item / "manifest.csv").write_text("something else entirely\n")
-        (self.item / "text" / "scan-ocr.txt").unlink(); (self.item / "text").rmdir()
-        self.assertEqual(runner.run_job(JOB, self.case, {"redo": "EV-9001"})["read"], [])       # an unknown layout is left alone
+        (self.item / "text" / "scan.txt").unlink(); (self.item / "text").rmdir()
+        con = __import__("datastore.store", fromlist=["x"]).connect(self.case / "datastore" / "case.db")
+        con.execute("DELETE FROM evidence_files WHERE ev_id='EV-9001' AND role='text'"); con.commit(); con.close()
+        r = runner.run_job(JOB, self.case, {"redo": "EV-9001"})
+        self.assertFalse([x for x in r["read"] if x.startswith("EV-9001/")]); self.assertIn("layout", [x for x in r["failed"] if x.startswith("EV-9001/")][0])                 # an unknown layout is left alone, and says so
+        self.assertFalse((self.item / "text").exists())
 
 if __name__ == "__main__":
     unittest.main()

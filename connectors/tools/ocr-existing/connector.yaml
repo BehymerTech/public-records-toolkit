@@ -1,16 +1,16 @@
 id: tool-ocr-existing
-kind: job                      # works on the case itself: adds extracted text to evidence items that were saved without any
+kind: job                      # works on the case itself: adds extracted text to evidence originals that were saved without it
 jurisdiction: any
-title: Read the text of evidence PDFs and images that were saved without it (OCR)
+title: Read the text of evidence saved without it (documents, pages, spreadsheets, email, captures; OCR for scans and images)
 tier: T3
 sensitivity: normal
 fetch: python3 fetch.py
 timeout: 7200
 inputs:
-  - {name: limit, type: integer, required: false, note: "items to read per run (default 10, cap 200); the rest wait for the next run"}
+  - {name: limit, type: integer, required: false, note: "files to read per run (default 50, cap 2000); the rest wait for the next run"}
   - {name: redo, type: string, required: false, note: "evidence IDs to read again even if they were tried or already have text, comma separated, for example EV-0081,EV-0092"}
   - {name: dpi, type: integer, required: false, note: "OCR resolution, default 200"}
 emits:
   files: [text/<original>.txt]
 rate_limit: none (local processing)
-terms_note: "Runs on this machine only (pdftotext, then tesseract for scanned pages and images). The original is never touched. The text is added to the item as text/<name>.txt, listed in the item's manifest with its SHA-256, noted in the chain of custody and indexed for Search. An item counts as unread when it has an original PDF or image and under 200 characters of text. OCR can contain errors: check the original before quoting it."
+terms_note: "Runs on this machine only (pdftotext, then tesseract for scanned pages and images). The original is never touched. The text is added to the item as text/<name>.txt, listed in the item's manifest with its SHA-256, noted in the chain of custody and indexed for Search. An original counts as unread when the item holds no text for it (its own text, a text file named after it, or for a single-original item at least 200 characters of text). Documents, web pages, spreadsheets, email, CSV, JSON, .wacz captures and zips are read as text; recordings are left to the transcription job. OCR can contain errors: check the original before quoting it."

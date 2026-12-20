@@ -76,6 +76,11 @@ def main():
         summary = json.loads((work / "summary.json").read_text())
     if work and (work / "text").is_dir():
         texts = [{"filename": p.name, "text": p.read_text(encoding="utf-8", errors="replace")} for p in sorted((work / "text").glob("*.txt"))]
+    if a.get("source_url") and texts:                                          # a saved web page that is only a server's error or a bot check is not evidence
+        from datastore.capture import error_page_reason
+        err = error_page_reason("\n".join(t["text"] for t in texts))
+        if err:
+            raise SystemExit(f"not filed: the copy of {a['source_url']} is {err[6:]}. Capture the page again later or save it by hand from a browser that can open it")
     facts = []
     if work and (work / "pay_events.json").exists():                           # from the optional pay-history step
         pay = json.loads((work / "pay_events.json").read_text())

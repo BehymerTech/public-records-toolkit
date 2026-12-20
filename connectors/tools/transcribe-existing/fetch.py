@@ -4,7 +4,7 @@ Finds audio and video files in evidence item folders (originals/ or any other fo
 yet (datastore/speech.py) and adds the transcript to the item with a "text-added" line in its chain of custody. An older item that keeps a
 manifest.csv also gets the file text/<name>-transcript.txt and a manifest line, as the OCR job does. Recordings already tried are listed in
 <case>/config/state/transcribe-existing.json so one that fails is not retried every run. Standard library only."""
-import datetime as dt, importlib.util, json, sys
+import datetime as dt, json, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -13,12 +13,7 @@ sys.path.insert(0, str(ROOT))
 def media_files(d):
     return sorted(p for p in d.rglob("*") if p.is_file() and p.suffix.lower() in speech.MEDIA and "text" not in p.relative_to(d).parts[:1])
 
-def ocr_tools():
-    spec = importlib.util.spec_from_file_location("ocr_existing", ROOT / "connectors" / "tools" / "ocr-existing" / "fetch.py")
-    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
-    return m
-
-from datastore import ingest, layout, speech, store
+from datastore import ingest, layout, speech, store, textfill
 
 def main():
     a = json.load(sys.stdin)
@@ -44,7 +39,6 @@ def main():
                 continue
             todo.append((ev, d, f, key, name))
     done, failed, today = [], [], dt.date.today().isoformat()
-    ocr = None
     for ev, d, f, key, name in todo[:limit]:
         try:
             r = speech.transcribe(f)
@@ -59,8 +53,7 @@ def main():
                 out.write_text(text, encoding="utf-8")
                 with open(d / "chain-of-custody.md", "a") as cc:
                     cc.write(f"\n{today}: {rel} transcribed on this machine ({r['engine']}, model {r['model']}) and added as text/{name}; the recording was not changed. A machine transcript can mishear names.\n")
-                ocr = ocr or ocr_tools()
-                ocr.list_in_manifest(d / "manifest.csv", d, [out])
+                textfill.list_in_manifest(d / "manifest.csv", d, [out])
                 ingest.ingest_evidence(con, case, only={ev})
             else:
                 ingest.add_text(con, case, ev, name, text, tool="tool-transcribe-existing", original=rel, engine=r["engine"], model=r["model"],
