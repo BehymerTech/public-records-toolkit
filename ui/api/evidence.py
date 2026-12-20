@@ -2,7 +2,7 @@
 import json, mimetypes
 from pathlib import Path
 from datastore import aiqueue, ingest, store
-from ui.responses import Raw
+from ui.responses import MEDIA_TYPES, Raw, RawFile
 from . import _db
 from .. import who
 
@@ -112,6 +112,9 @@ def register(routes, ctx):
             return 200, Raw(r["text_md"].encode(), "text/plain; charset=utf-8", {"Content-Disposition": f'inline; filename="{Path(r["path"]).name}"', "Content-Security-Policy": "sandbox"})
         if root not in p.parents or not p.is_file():          # the database path must stay inside the case folder
             return 404, {"error": "file not available"}
+        ext = p.suffix.lower()
+        if ext in MEDIA_TYPES:                                 # audio and video: streamed with Range support so the page can play and seek; no size cap
+            return 200, RawFile(p, MEDIA_TYPES[ext], {"Content-Disposition": f'inline; filename="{p.name.replace(chr(34), "")}"'})
         if p.stat().st_size > MAX_RAW:
             return 413, {"error": f"file is {p.stat().st_size // 1048576} MB; open it from the case folder instead"}
         ext = p.suffix.lower()

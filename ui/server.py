@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from .responses import Raw
+from .responses import Raw, RawFile, byte_range
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -106,6 +106,41 @@ def make_handler(ctx, routes):
                 self.send_header("Content-Security-Policy", "default-src 'self'; frame-src http: https:; connect-src 'self' http: https:")
             self.end_headers()
             self.wfile.write(body)
+        def _send_file(self, obj):
+            # a file from disk, in pieces; a single Range is honoured so audio and video can seek
+            try:
+                size = obj.path.stat().st_size
+                f = obj.path.open("rb")
+            except OSError:
+                return self._send(404, {"error": "file not available"})
+            with f:
+                rng = byte_range(self.headers.get("Range"), size)
+                if rng == "bad":
+                    return self._send(416, {"error": "range not satisfiable"}, headers={"Content-Range": f"bytes */{size}"})
+                start, end = rng or (0, size - 1)
+                self.send_response(206 if rng else 200)
+                for k, v in obj.headers.items():
+                    self.send_header(k, v)
+                self.send_header("Content-Type", obj.ctype)
+                self.send_header("Content-Length", str(max(0, end - start + 1)))
+                self.send_header("Accept-Ranges", "bytes")
+                if rng:
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                if self.command == "HEAD":
+                    return
+                f.seek(start)
+                left = end - start + 1
+                try:
+                    while left > 0:
+                        chunk = f.read(min(1 << 20, left))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk); left -= len(chunk)
+                except (BrokenPipeError, ConnectionResetError):       # the player moved on (a seek, or the page closed)
+                    self.close_connection = True
         def _host_ok(self):
             # blocks DNS-rebinding: the Host header must be an IP literal or a name we were told about
             return host_allowed(self.headers.get("Host"), ctx.allowed_hosts)
@@ -163,6 +198,8 @@ def make_handler(ctx, routes):
                     code, obj = fn(ctx, mt, body, query)
                 except Exception as e:  # keep the server up; report the error text only
                     return self._send(500, {"error": f"{type(e).__name__}: {e}"})
+                if isinstance(obj, RawFile):
+                    return self._send_file(obj) if code == 200 else self._send(code, {"error": "file not available"})
                 if isinstance(obj, Raw):
                     return self._send(code, obj.data, obj.ctype, obj.headers)
                 return self._send(code, obj)

@@ -13,6 +13,9 @@ Open **Collect > Connectors**, choose **Set up speech to text on this machine** 
 ## How a recording is titled
 The item is titled with what it is, when it was made and how long it is, for example *Audio recording, March 11, 2026, 7:28 a.m. (32:52): Voice 260311_072805*. The start time comes from the file name when the phone or recorder wrote one there (such as `260311_072805`), read as the device's own time; the summary also gives the time stored in the file itself and says whether the two agree with the length. With no time in the name, the file's stored time is given as when the file was written (on many phones, when the recording stopped). A *(2)* or *_2_* left by a copied file is dropped from the title. A recording saved from a link keeps the page's own title.
 
+## Play the recording
+Open the evidence item (Evidence, then the item): the recording plays at the top of its page, with a seek bar, so you can jump to a time from the transcript (the file's **text** button below shows it). Video plays in the page too. Seeking works on long recordings because the toolkit sends only the part being played. If the browser cannot play a format (some MOV or FLAC files), the page says so and offers a download.
+
 ## What a transcript looks like
 A header says it is a machine transcript, which model made it and how long the recording is; then one line per passage: `[1:05:12] Motion by ...`, hours, minutes and seconds into the recording. The text is searchable in Search, and the board watch's saved searches can find names in it.
 

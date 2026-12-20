@@ -32,7 +32,9 @@ const report = [];
 for (const [hash, selectors, js] of pages) {
   errors.length = 0;
   await send("Page.navigate", { url: base + "/" + hash }); await sleep(300); await send("Page.reload"); await sleep(1000);
-  const found = await ev(`JSON.stringify(${JSON.stringify(selectors)}.map((s) => !!document.querySelector(s)))`);     // checked before the page is used
+  const probe = `JSON.stringify(${JSON.stringify(selectors)}.map((s) => !!document.querySelector(s)))`;
+  let found = await ev(probe);                                     // checked before the page is used; a slow page (several API calls) gets up to 8 s more
+  for (let t = 0; t < 40 && JSON.parse(found).includes(false); t++) { await sleep(200); found = await ev(probe); }
   const heading = await ev(`(document.querySelector("#page h2")||{}).textContent||""`);
   let after = null;
   if (js) { after = await ev(`(async () => { ${js} })()`); await sleep(800); }

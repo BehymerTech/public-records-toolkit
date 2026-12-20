@@ -1,6 +1,6 @@
 // Evidence page: search items (optionally inside file text), open one for its summary, files and citations.
 import { h, qs, evLinks, pager, sortHead, commentsPanel, md, rulesBanner } from "/app.js";
-import { preview as filePreview, canPreview } from "/preview.js";
+import { preview as filePreview, canPreview, isMedia, player } from "/preview.js";
 import { speakButton } from "/speak.js";
 
 const PAGE = 50;
@@ -70,6 +70,14 @@ export async function render(root, api, arg = "") {
   await load();
 }
 
+// Audio and video originals play right on the item's page, above the file list (the transcript is the "text" of the file below).
+function mediaPlayers(id, files) {
+  const media = files.filter((f) => f.role === "original" && isMedia(f.path));
+  if (!media.length) return "";
+  return h("div", { class: "media" }, h("h2", { class: "gap" }, media.length > 1 ? "Recordings" : "Recording"),
+    media.map((f) => h("div", {}, media.length > 1 ? h("div", { class: "small" }, f.path.split("/").pop()) : "", player(`/api/evidence/${id}/files/${f.id}/raw`, f.path))));
+}
+
 async function detail(root, api, id) {
   const d = await api.get("/api/evidence/" + id);
   const e = d.evidence, c = d.cited_by;
@@ -83,6 +91,7 @@ async function detail(root, api, id) {
       h("dt", {}, "Folder"), h("dd", {}, e.folder)),
     triageBlock(api, id, d.triage),
     h("h2", {}, "Summary", e.content_md ? [" ", speakButton(() => e.content_md, `${e.ev_id}: summary`, "Read the summary aloud")] : ""), e.content_md ? md(e.content_md) : h("p", { class: "small" }, "(no summary recorded)"),
+    mediaPlayers(id, d.files),
     h("h2", { class: "gap" }, `Files (${d.files.length})`),
     h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["File", "Role", "Size", "SHA-256", ""].map((x) => h("th", {}, x)))), h("tbody", {}, d.files.map((fl) => {
       const acts = h("td", {});

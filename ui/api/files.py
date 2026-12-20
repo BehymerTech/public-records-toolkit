@@ -12,7 +12,7 @@ import zipfile
 from pathlib import Path
 import yaml
 from . import _db
-from ..responses import Raw
+from ..responses import MEDIA_TYPES, Raw, RawFile
 
 DEFAULT_ROOTS = ("evidence", "investigation", "deliverables", "photos", "mail")
 MAX_ZIP = 300 * 1024 * 1024
@@ -76,6 +76,9 @@ def register(routes, ctx):
         if hit is None or not hit[1].is_file():
             return 404, {"error": "no such file"}
         p = hit[1]
+        name = p.name.replace('"', "")
+        if p.suffix.lower() in MEDIA_TYPES and (q or {}).get("download") != "1":     # audio and video: streamed so a player can seek
+            return 200, RawFile(p, MEDIA_TYPES[p.suffix.lower()], {"Content-Disposition": f'inline; filename="{name}"'})
         ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
         inline = p.suffix.lower() in INLINE and (q or {}).get("download") != "1"
         name = p.name.replace('"', "")

@@ -38,6 +38,10 @@ class Smoke(unittest.TestCase):
         from datastore import aiqueue, enrich                                 # one AI result waiting for review, with two verified changes
         ev = con.execute("SELECT ev_id FROM evidence ORDER BY ev_id LIMIT 1").fetchone()[0]
         con.execute("INSERT INTO evidence_files(id,ev_id,path,role,text_md) VALUES ('smoke1',?,'text/s.txt','text',?)", (ev, "Jordan Doe, Treasurer of the Riverton Water Board. Business: Example Club Inc (owner)."))
+        folder = con.execute("SELECT folder FROM evidence WHERE ev_id=?", (ev,)).fetchone()[0]        # a recording, so the evidence page draws its player
+        (cls.case / folder / "originals").mkdir(parents=True, exist_ok=True); (cls.case / folder / "originals" / "voice.m4a").write_bytes(b"\0" * 64)
+        con.execute("INSERT INTO evidence_files(id,ev_id,path,role,ext,size_bytes) VALUES ('5b0a1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d',?,?,'original','.m4a',64)", (ev, f"{folder}/originals/voice.m4a"))
+        cls.ev = ev
         cls.task = aiqueue.add_task(con, "Review the report", "Read it", source_evidence=ev, ref="DOC-" + ev)
         con.execute("UPDATE actions SET ai_state='working' WHERE id=?", (cls.task,))
         enrich.process(con, cls.task, [{"type": "fact", "entity": cls.person, "field": "title", "value": "Treasurer", "confidence": "medium", "evidence": ev, "quote": "Jordan Doe, Treasurer of the Riverton Water Board"},
@@ -67,7 +71,7 @@ class Smoke(unittest.TestCase):
 
     def test_every_page_loads_without_script_errors(self):
         pages = [["#dashboard", ["#nav a"]], ["#triage", ["table"]], ["#search", ["input"]], ["#workflows", ["nav.tabs"]], ["#workflows/connectors", ["nav.tabs"]],
-                 ["#workflows/browser", ["nav.tabs"]], ["#evidence", ["table"]], ["#evidence/EV-0001", ["h2"]], ["#documents", ["h2"]], ["#documents/tables", ["h2"]],
+                 ["#workflows/browser", ["nav.tabs"]], ["#evidence", ["table"]], [f"#evidence/{self.ev}", ["h2", "audio.audioframe"]], ["#documents", ["h2"]], ["#documents/tables", ["h2"]],
                  ["#entities", ["table"]], [f"#entities/{self.person}", ["h2"]], [f"#entities/{self.biz}", ["h2"]], ["#findings", ["table"]], ["#timeline", ["h2"]],
                  ["#connections", ["h2"]], ["#boards", ["h2"]], ["#share", ["h2"]], ["#help", ["h2"]], ["#settings", ["nav.tabs"]], ["#settings/logs", ["nav.tabs"]],
                  ["#settings/users", ["nav.tabs"]], ["#entities/duplicates", ["h2"]]]
