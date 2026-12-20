@@ -10,7 +10,7 @@ def tier_of(col):
     """Normalize the free-text tier column to T1..T4 or 'untiered'."""
     return f"CASE WHEN {col} GLOB 'T[0-9]*' THEN substr({col},1,2) ELSE 'untiered' END"
 
-SORTS = {"ev_id": "e.ev_id", "title": "e.title COLLATE NOCASE", "type": "e.type", "tier": tier_of("e.tier"), "collected": "e.collected",
+SORTS = {"ev_id": "e.ev_id", "title": "e.title COLLATE NOCASE", "type": "e.type", "tier": tier_of("e.tier"), "collected": "e.collected", "ai_reviewed": "COALESCE(e.ai_reviewed,'')",
          "files": "(SELECT COUNT(*) FROM evidence_files f WHERE f.ev_id=e.ev_id)"}
 MAX_RAW = 50 * 1024 * 1024
 MAX_TEXT = 200 * 1024
@@ -41,7 +41,7 @@ def register(routes, ctx):
             limit, offset = _db.intval(q.get("limit"), 50, 1, 200), _db.intval(q.get("offset"), 0, 0, 10**9)
             order = _db.order_by(q, SORTS, "e.ev_id DESC", "e.ev_id DESC")
             rows = [dict(r) for r in con.execute(
-                f"""SELECT e.ev_id, e.title, e.type, ({tier_of('e.tier')}) AS tier, e.tier AS tier_text, e.collected, e.source_location, e.status,
+                f"""SELECT e.ev_id, e.title, e.type, ({tier_of('e.tier')}) AS tier, e.tier AS tier_text, e.collected, e.ai_reviewed, e.source_location, e.status,
                            (SELECT COUNT(*) FROM evidence_files f WHERE f.ev_id=e.ev_id) AS file_count,
                            (SELECT a.id || '|' || a.status || '|' || a.ai_state || '|' || a.review_state FROM actions a WHERE a.loaded_from='ai-queue' AND a.ref='DOC-' || e.ev_id) AS triage
                     FROM evidence e {w} {order} LIMIT ? OFFSET ?""", args + [limit, offset])]

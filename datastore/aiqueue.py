@@ -131,6 +131,19 @@ def send_evidence(con, ev_id, note="", actor=""):
         con.execute("INSERT INTO comments(id,target_type,target_id,body,author,created,kind) VALUES (?,?,?,?,?,?,?)", (store.new_id(), "action", aid, note.strip()[:8000], actor, store.today(), "human"))
     return {"id": aid, "ref": "DOC-" + ev_id, "state": state}
 
+def queue_reviews(con, ev_ids=None, note="", actor=""):
+    """Queue a full AI review (the DOC- task) of these evidence items, or with ev_ids=None of every item the AI pass has never reviewed (evidence.ai_reviewed empty).
+    Items already queued stay as they are. Returns {"queued": n, "added": n, "already": n, "missing": [ids]}."""
+    if ev_ids is None:
+        ev_ids = [r[0] for r in con.execute("SELECT ev_id FROM evidence WHERE COALESCE(ai_reviewed,'')='' ORDER BY ev_id")]
+    out = {"queued": 0, "added": 0, "already": 0, "missing": []}
+    for ev in ev_ids:
+        try:
+            out[send_evidence(con, ev, note, actor)["state"]] += 1
+        except LookupError:
+            out["missing"].append(ev)
+    return out
+
 def generate(con, doc_days=3):
     """Add tasks the AI pass should work, without duplicating any: one document review per evidence item collected in the last `doc_days` days (older material is not swept
     unless a person queues it), and one re-check per claim whose support has moved. Returns {"documents": n, "claims": n}."""
@@ -180,12 +193,30 @@ def evidence_text(con, ev_ids, limit=TEXT_LIMIT):
         r = con.execute("SELECT title, source_location, content_md FROM evidence WHERE ev_id=?", (ev,)).fetchone()
         if not r:
             continue
-        txt = "\n".join(x[0] for x in con.execute("SELECT text_md FROM evidence_files WHERE ev_id=? AND role='text' AND text_md!='' ORDER BY path", (ev,)))
+        txt = "\n".join(x[0] for x in con.execute("SELECT text_md FROM evidence_files WHERE ev_id=? AND role IN ('text','original') AND COALESCE(text_md,'')!='' ORDER BY role DESC, path", (ev,)))
         item = {"ev_id": ev, "title": r[0], "source": r[1], "summary": r[2][:2000], "text": txt[:limit]}
         item["text_note"] = (f"The stored text is {len(txt):,} characters; only the first {limit:,} are given here. The rest IS in the case: never say the document is cut off, "
-                             "incomplete or missing pages because of this; say instead which part you did not see." if len(txt) > limit else
+                             "incomplete or missing pages because of this: read the rest with the case_query tool (evidence <id> --offset N) when it matters." if len(txt) > limit else
                              f"This is the complete stored text ({len(txt):,} characters).")
         out.append(item)
+    return out
+
+def _rules_brief(con):
+    """The case's active handling rules, short: what the AI must respect in a write-up and in what it proposes."""
+    out = []
+    for kind, ttype, tid, label, note in con.execute("SELECT kind, target_type, target_id, label, substr(note,1,240) FROM case_rules WHERE active=1 ORDER BY kind"):
+        what = tid
+        if ttype == "entity":
+            what = (con.execute("SELECT name FROM entities WHERE id=?", (tid,)).fetchone() or [tid])[0]
+        elif ttype == "link":
+            r = con.execute("SELECT a.name, l.kind, b.name FROM links l JOIN entities a ON a.id=l.a_entity_id JOIN entities b ON b.id=l.b_entity_id WHERE l.id=?", (tid,)).fetchone()
+            what = f"{r[0]} / {r[1]} / {r[2]}" if r else tid
+        elif kind == "withhold_term":
+            what = "(a withheld word: never repeat names or numbers the text marks [withheld])"
+        out.append(f"{kind} on {ttype} {what}: {label}. {note}".strip())
+    dead = [r[0] for r in con.execute("SELECT DISTINCT e.name FROM facts f JOIN entities e ON e.id=f.entity_id WHERE f.field='date_of_death'")]
+    if dead:
+        out.append("deceased (propose nothing new about them): " + ", ".join(dead))
     return out
 
 def context(con, row):
@@ -201,9 +232,14 @@ def context(con, row):
     if a["subject_entity_id"]:
         name = con.execute("SELECT name, type FROM entities WHERE id=?", (a["subject_entity_id"],)).fetchone()
         a["subject"] = {"name": name[0], "type": name[1]} if name else None
-        a["subject_facts"] = [dict(zip(("field", "value", "date", "evidence"), r)) for r in con.execute(
-            "SELECT field, substr(value,1,200), date, source_evidence FROM facts WHERE entity_id=? ORDER BY COALESCE(date,'') DESC LIMIT 40", (a["subject_entity_id"],))]
+        from . import casequery
+        rec = casequery.entity(con, a["subject_entity_id"], fact_cap=150)       # everything the case holds on the record, not just a few facts
+        a["subject_record"] = {k: rec.get(k) for k in ("aliases", "tags", "description", "case_rules", "deceased", "facts_shown", "connections", "findings", "claims", "open_tasks")}
+        a["subject_record"]["connections"] = (rec.get("connections") or [])[:120]
+        a["subject_facts"] = [{k: f.get(k) for k in ("field", "value", "date", "date_end", "evidence", "related")} for f in (rec.get("facts") or [])]
     del a["subject_entity_id"]
+    from . import casequery
+    a["case_rules"] = _rules_brief(con)
     evs = re.findall(r"EV-\d{4}", a["source_evidence"] or "")
     if a["ref"].startswith("CAP-"):
         from . import socialcap as social
@@ -229,7 +265,7 @@ def context(con, row):
         a["recorded_from_this_document"] = [{"entity": r[0], "field": r[1], "value": r[2][:200], "how": r[3]} for r in con.execute(
             """SELECT e.name, f.field, f.value, f.match_basis FROM facts f JOIN entities e ON e.id=f.entity_id
                WHERE f.loaded_from LIKE 'connector:%' AND (f.source_evidence=? OR f.source_evidence LIKE ?) AND f.field!='state_id' ORDER BY e.name LIMIT 40""", (evs[0], evs[0] + ";%"))]
-    return a
+    return casequery.scrub(a, casequery.withheld(con))                     # words the case withholds (victims' names, an SSN) never reach the AI
 
 def comment_added(con, action_id, actor=""):
     """The investigator commented on a task the AI has already written up (or failed): queue it again so the next sweep takes the comment into account.
@@ -270,6 +306,8 @@ def submit(con, action_id, result_md, failed=False, proposals=None, cfg=None):
                       (state, str(result_md)[:20000], now(), "needed", store.today(), action_id))
     if cur.rowcount == 1 and not failed:
         r = con.execute("SELECT ref, subject_entity_id FROM actions WHERE id=?", (action_id,)).fetchone()
+        if r[0].startswith("DOC-EV-"):                                   # a whole-item review: the item records when the AI pass last read it
+            con.execute("UPDATE evidence SET ai_reviewed=? WHERE ev_id=?", (store.today(), r[0][4:]))
         if r[0].startswith("NAR-") and r[1]:                           # a narrative goes into the record's description at once; rejecting it in Triage takes it out
             from . import narrative
             narrative.apply(con, r[1], result_md, action_id=action_id)

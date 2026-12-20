@@ -7,7 +7,9 @@ usage: ai_sweep.py classify <case>              classify actions and queue the o
        ai_sweep.py submit <case> <id> [--failed] [--proposals FILE.json] < result.md     store a write-up for a person to review;
                                                   FILE.json is a list of proposals (facts, links, findings, as below), checked like the sweep's own
        ai_sweep.py run <case> [--limit N]       classify, claim, ask the AI command to work them, submit what it returns
-The AI command is $PRT_AI_COMMAND (default: `claude -p`). It receives the prompt on stdin and must print one JSON object
+       ai_sweep.py queue <case> --unreviewed | --ids EV-nnnn[,EV-nnnn] [--note TEXT]
+                                                queue a full review (DOC- task) of evidence items: every item the AI pass has never reviewed, or these
+The AI command is $PRT_AI_COMMAND (default: `claude -p` allowed to read the case's files and to run tools/case_query.py, the read-only case search; see default_command). It receives the prompt on stdin and must print one JSON object
 {"results": [{"id": "<task id>", "result_md": "<markdown write-up>"}]} and nothing else. It is NOT given any way to write: the sweep itself stores each
 result as a suggestion with review_state `needed`. Nothing here changes an action's status or sends anything. A result may carry "proposals" (facts and links, each backed by an exact quote from an evidence item); datastore/enrich.py checks them and records only the high-confidence ones that verify.
 Run it from cron/systemd every 30 minutes; a lock file stops two sweeps from overlapping."""
@@ -18,8 +20,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from datastore import aiqueue, enrich, store   # noqa: E402
 
-PROMPT = """You are the AI pass on one investigation case, working alongside the investigator. Below are tasks from its Triage list that need analysis, not outreach. For each task, use only the
-facts and history given here (and any files you can read in the case folder: {case}). Write what you found as short markdown in an impersonal, neutral voice (no "I" or "we"). Use headings such as
+PROMPT = """You are the AI pass on one investigation case, working alongside the investigator. Below are tasks from its Triage list that need analysis, not outreach. For each task, use the
+facts and history given here, the case data you can search (see CASE DATA below) and the files in the case folder: {case}. Write what you found as short markdown in an impersonal, neutral voice (no "I" or "we"). Use headings such as
 "What was checked", "What the evidence shows" and "What is unknown": what was checked, what the evidence shows (cite EV-NNNN ids as given; a task with "evidence" carries that document's text, and its "text_note" says whether that is the whole text), and what is still unknown.
 A name in a document is not identity. Before treating a named person as the case's record of that name, compare what the document prints with the name (an address or city, a middle name,
 an employer, an age) with the record's facts in the task; when they differ (a different city, a different middle name), say it is probably a different person and propose nothing on the record.
@@ -53,6 +55,19 @@ the checks are recorded automatically and shown to the investigator (who can und
 
 Reply with ONLY this JSON, no other text: {{"results": [{{"id": "<task id>", "result_md": "<markdown>", "proposals": []}}]}}
 
+CASE DATA. The tasks below carry only a slice of the case. Search the rest before you write, so connections are not missed: run
+  python3 {tool} "{case}" search "<words>"            evidence text, record names and aliases, fact values (a name, an address, a company, a phrase)
+  python3 {tool} "{case}" entity "<name or id>"        everything the case holds on one record: aliases, tags, facts, connections, findings, claims, rules
+  python3 {tool} "{case}" path "<name>" "<name>"       recorded chains of connections between two records
+  python3 {tool} "{case}" evidence EV-nnnn [--offset N] an evidence item's full text, a page at a time (when the text given here was cut)
+  python3 {tool} "{case}" find "<query>"               records by query, for example "tag:dps-board" or "type:Business name:*Taft*"
+For a document review: look up every person and organization it names (by surname too: "Dr. Lawrence", a maiden name, a business's other name), and say
+which the case already holds and how they connect to the case's people. A connection is worth reporting only with a document behind it; cite it.
+The tool is read-only. Use nothing else to change the case: your proposals below are the only way anything is recorded.
+RULES. "case_rules" in each task are the investigator's standing rules: respect them in the write-up and in proposals. Propose nothing about a person listed
+as deceased. Label anything about a rumored connection as a rumor. Never repeat a withheld word ([withheld] in the text). Internal-only evidence may be
+used and cited inside the case.
+
 TASKS:
 {tasks}
 """
@@ -77,7 +92,14 @@ def parse_proposals(text, wanted):
         return {}
     return {str(r["id"]): [x for x in r["proposals"] if isinstance(x, dict)] for r in data.get("results", []) if isinstance(r, dict) and str(r.get("id")) in wanted and isinstance(r.get("proposals"), list)}
 
-def run(case, limit=5, command=None, timeout=900):
+TOOL = ROOT / "tools" / "case_query.py"
+
+def default_command():
+    """`claude -p` allowed to read the case's files and to run the read-only case query tool, and nothing else (no edits, no other commands, no secrets)."""
+    return ("claude -p --allowedTools Read,Grep,Glob " + shlex.quote(f"Bash(python3 {TOOL}:*)")
+            + " --disallowedTools " + shlex.quote("Read(./secrets/**)") + " " + shlex.quote("Read(./private/**)"))
+
+def run(case, limit=5, command=None, timeout=1800):
     db = Path(case) / "datastore" / "case.db"
     con = store.connect(db)
     made = aiqueue.generate(con); aiqueue.classify_all(con); con.commit()
@@ -87,9 +109,9 @@ def run(case, limit=5, command=None, timeout=900):
         con.close(); return summary
     from datastore import enrich
     cfg = enrich.settings(case)
-    cmd = command or os.environ.get("PRT_AI_COMMAND") or "claude -p"
+    cmd = command or os.environ.get("PRT_AI_COMMAND") or default_command()
     try:
-        p = subprocess.run(shlex.split(cmd), input=PROMPT.format(case=case, fields=", ".join(cfg["fields"]), tasks=json.dumps(tasks, indent=1, ensure_ascii=False)), capture_output=True, text=True, timeout=timeout, cwd=case)
+        p = subprocess.run(shlex.split(cmd), input=PROMPT.format(case=case, tool=TOOL, fields=", ".join(cfg["fields"]), tasks=json.dumps(tasks, indent=1, ensure_ascii=False)), capture_output=True, text=True, timeout=timeout, cwd=case)
         got = parse_results(p.stdout, {t["id"] for t in tasks}) if p.returncode == 0 else {}
         props = parse_proposals(p.stdout, set(got)) if got else {}
         err = p.stderr.strip()[:300] or f"exit {p.returncode}"
@@ -105,7 +127,7 @@ def run(case, limit=5, command=None, timeout=900):
     return summary
 
 def main(argv):
-    if len(argv) < 2 or argv[0] not in ("classify", "claim", "submit", "run"):
+    if len(argv) < 2 or argv[0] not in ("classify", "claim", "submit", "run", "queue"):
         raise SystemExit(__doc__)
     cmd, case = argv[0], Path(argv[1])
     lim = int(argv[argv.index("--limit") + 1]) if "--limit" in argv else 5
@@ -119,6 +141,12 @@ def main(argv):
     con = store.connect(case / "datastore" / "case.db")
     if cmd == "classify":
         out = aiqueue.classify_all(con)
+    elif cmd == "queue":
+        ids = [x.strip().upper() for x in argv[argv.index("--ids") + 1].split(",") if x.strip()] if "--ids" in argv else None
+        if ids is None and "--unreviewed" not in argv:
+            raise SystemExit("queue: give --unreviewed or --ids")
+        note = argv[argv.index("--note") + 1] if "--note" in argv else ""
+        out = aiqueue.queue_reviews(con, ids, note=note, actor="ai-sweep")
     elif cmd == "claim":
         ids = [x.strip() for x in argv[argv.index("--ids") + 1].split(",") if x.strip()] if "--ids" in argv else None
         out = aiqueue.claim(con, lim, refs=ids)

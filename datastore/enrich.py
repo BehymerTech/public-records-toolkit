@@ -201,6 +201,19 @@ def also_found(con, enrich_id, ev, where=""):
     if r is not None and tag not in r[0]:
         con.execute("UPDATE ai_enrichments SET reason=? WHERE id=?", ((r[0] + "; " if r[0] else "") + tag, enrich_id))
 
+def rule_block(con, kind, payload, quote=""):
+    """Why the case's rules forbid this change, or ''. A record with a date_of_death gets no new facts, connections or findings (the founder's rule:
+    they do not help the case); a change that would store a word the case withholds (a victim's name, an SSN) is never made."""
+    ends = [payload.get("entity")] if kind in ("fact", "finding") else [payload.get("a"), payload.get("b")]
+    for e in ends:
+        if e and con.execute("SELECT 1 FROM facts WHERE entity_id=? AND field='date_of_death'", (e,)).fetchone():
+            return f"{_name(con, e)} is deceased: the case adds nothing new about deceased people"
+    blob = " ".join(str(payload.get(k, "")) for k in ("value", "issue", "detail", "kind", "entity_name", "a_name", "b_name")).lower()
+    for (t,) in con.execute("SELECT target_id FROM case_rules WHERE kind='withhold_term' AND active=1"):
+        if t and t.lower() in blob:
+            return "it would store a word the case withholds"
+    return ""
+
 def process(con, action_id, proposals, cfg=None, actor="ai"):
     """Check every proposal from one AI write-up; apply the verified high-confidence ones when allowed. Returns counts {applied, proposed, skipped}."""
     cfg = cfg or {"auto_apply": "high", "fields": ALLOWED_FIELDS}
@@ -275,6 +288,9 @@ def process(con, action_id, proposals, cfg=None, actor="ai"):
             why = identity.check_record(con, e, f"{quote} {payload.get('value', '')}") if e else ""
             if why:
                 problems.append(f"probably a different person with the same name: {why}"); conf = "low"
+        blocked = rule_block(con, p["type"], payload, quote)                # the case's standing rules: nothing new about the dead, no withheld words
+        if blocked:
+            out["skipped"] += 1; out.setdefault("blocked", []).append(f"{summary[:120]}: {blocked}"); continue
         other = twin(con, p["type"], payload, not_action=action_id, evidence=ev if text is not None else ev[:20])       # (the same finding from another document on THIS task stays: a second source is corroboration)
         if other:                                                           # the same finding is already waiting on another task: shown once, with a note
             also_found(con, other, ev if text is not None else ev[:20], ref)

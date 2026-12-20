@@ -37,7 +37,7 @@ export async function render(root, api, arg = "") {
   root.append(h("h2", {}, "Evidence"), summary,
     h("div", { class: "filters" }, h("div", {}, h("label", { for: "e-tier" }, "Tier"), tier), h("div", {}, h("label", { for: "e-q" }, "Search"), search),
       h("label", { class: "check", for: "e-text" }, inText, "also search inside file text")),
-    h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "ID", key: "ev_id" }, { label: "Title", key: "title" }, { label: "Type", key: "type" }, { label: "Tier", key: "tier" }, { label: "Collected", key: "collected" }, { label: "Files", key: "files" }, { label: "Triage" }], f, load), body)), pg);
+    h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "ID", key: "ev_id" }, { label: "Title", key: "title" }, { label: "Type", key: "type" }, { label: "Tier", key: "tier" }, { label: "Collected", key: "collected" }, { label: "AI reviewed", key: "ai_reviewed" }, { label: "Files", key: "files" }, { label: "Triage" }], f, load), body)), pg);
   let tiersDone = false;
 
   async function load() {
@@ -46,7 +46,7 @@ export async function render(root, api, arg = "") {
     if (!tiersDone) { tier.append(...Object.keys(d.tiers).map((t) => h("option", { value: t, selected: t === f.tier }, `${t} (${d.tiers[t]})`))); tiersDone = true; }
     summary.textContent = `${d.total.toLocaleString()} match.`;
     body.replaceChildren(...(d.rows.length ? d.rows.map((r) => h("tr", {}, h("td", {}, h("a", { href: "#evidence/" + r.ev_id }, r.ev_id)), h("td", { class: "cell-title" }, r.title),
-      h("td", {}, r.type), h("td", {}, r.tier), h("td", {}, r.collected), h("td", { class: "num" }, r.file_count), triageCell(r))) : [h("tr", {}, h("td", { colspan: 7, class: "empty" }, "No evidence matches."))]));
+      h("td", {}, r.type), h("td", {}, r.tier), h("td", {}, r.collected), h("td", {}, r.ai_reviewed || "never"), h("td", { class: "num" }, r.file_count), triageCell(r))) : [h("tr", {}, h("td", { colspan: 8, class: "empty" }, "No evidence matches."))]));
     pager(pg, f, d.total, PAGE, load);
   }
   function triageCell(r) {
@@ -86,7 +86,7 @@ async function detail(root, api, id) {
   const src = /^https?:\/\//.test(e.source_location) ? h("a", { href: e.source_location, target: "_blank", rel: "noopener noreferrer" }, e.source_location) : e.source_location;
   root.replaceChildren(h("a", { class: "back", href: "#evidence" }, "← Evidence"), h("h2", {}, e.title.startsWith(e.ev_id) ? e.title : `${e.ev_id}: ${e.title}`),
     rulesBanner(api, "evidence", e.ev_id),
-    h("dl", { class: "kv" }, h("dt", {}, "Tier"), h("dd", {}, e.tier || "unrated"), h("dt", {}, "Type"), h("dd", {}, e.type), h("dt", {}, "Collected"), h("dd", {}, e.collected),
+    h("dl", { class: "kv" }, h("dt", {}, "Tier"), h("dd", {}, e.tier || "unrated"), h("dt", {}, "Type"), h("dd", {}, e.type), h("dt", {}, "Collected"), h("dd", {}, e.collected), h("dt", {}, "AI reviewed"), h("dd", {}, e.ai_reviewed || "never"),
       h("dt", {}, "Source"), h("dd", {}, src), h("dt", {}, "Status"), h("dd", {}, e.status), h("dt", {}, "Original SHA-256"), h("dd", {}, e.original_sha256 || "not recorded"),
       h("dt", {}, "Folder"), h("dd", {}, e.folder)),
     triageBlock(api, id, d.triage),

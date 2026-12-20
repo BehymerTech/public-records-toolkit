@@ -26,6 +26,7 @@ A rule is about one record: a person or organization (it covers their facts), an
 - The rules are part of the case, not the toolkit: nothing about your case is written into the program.
 - A withheld word is matched as a whole word, case ignored. A name spelled another way needs its own rule.
 - Withholding a word cannot edit a PDF: that is why an original holding it stays behind. Share an extract you made by hand if it must go.
+- The AI pass is given every active rule with each task, and never sees a withheld word: it reads `[withheld]` instead. Whatever the AI writes, it cannot record anything new about a person recorded as deceased, or store a withheld word.
 
 ## Related
 - [Share findings with someone](workflow-share.md)

@@ -244,6 +244,11 @@ def _migrate(con):
         con.execute("UPDATE links SET basis=note WHERE basis='' AND note!=''")
         con.execute("ALTER TABLE links DROP COLUMN confidence")
     _allow_rumored(con)
+    vcols = {r[1] for r in con.execute("PRAGMA table_info(evidence)")}
+    if vcols and "ai_reviewed" not in vcols:          # when the AI pass last reviewed each item; filled in from the review tasks already done
+        con.execute("ALTER TABLE evidence ADD COLUMN ai_reviewed TEXT")
+        if con.execute("SELECT 1 FROM sqlite_master WHERE name='actions'").fetchone():
+            con.execute("""UPDATE evidence SET ai_reviewed=(SELECT substr(MAX(a.ai_at),1,10) FROM actions a WHERE a.ref='DOC-'||evidence.ev_id AND a.ai_state='done' AND a.ai_at IS NOT NULL)""")
     if {r[1] for r in con.execute("PRAGMA table_info(facts)")} and con.execute("SELECT 1 FROM sqlite_master WHERE name='entities'").fetchone():
         mirror_eins(con)                           # organizations' EINs show as their official ID (older databases stored them only as ein)
     fresh_fts = con.execute("SELECT 1 FROM sqlite_master WHERE name='evidence_fts'").fetchone() is None

@@ -112,7 +112,8 @@ CREATE TABLE IF NOT EXISTS evidence (
   original_sha256  TEXT NOT NULL DEFAULT '',                -- from source.json when recorded
   content_md       TEXT NOT NULL DEFAULT '',                -- the item's content.md (markdown summary / transcription)
   folder           TEXT NOT NULL,                           -- path relative to the case folder
-  updated          TEXT
+  updated          TEXT,
+  ai_reviewed      TEXT                                     -- the date the AI pass last finished a review of the whole item (its DOC- task); NULL = never
 );
 CREATE TABLE IF NOT EXISTS evidence_files (
   id          TEXT PRIMARY KEY,                             -- uuid4
