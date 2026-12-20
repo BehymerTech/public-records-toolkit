@@ -58,7 +58,40 @@ _LEAK = re.compile(r"reacted to your|likes? your (comment|post)|commented on you
 
 def platform_of(url):
     u = (url or "").lower()
-    return "facebook" if "facebook.com" in u else "instagram" if "instagram.com" in u else "linkedin" if "linkedin.com" in u else ""
+    return ("facebook" if "facebook.com" in u else "instagram" if "instagram.com" in u else "linkedin" if "linkedin.com" in u
+            else "x" if re.search(r"(^|[/.])(x|twitter)\.com", u) else "")
+
+# X lays the signed-in account out around the page: the navigation column ends with the account's own name and @handle (and its count of
+# follower requests), and the side column holds suggestions made for the account ("Who to follow", "You might like", "Trending now"). All of
+# it is the account's, not the profile's, and goes. The profile, its posts and their dates stay.
+_X_NAV_END = re.compile(r"^Post$")
+_X_SIDE = re.compile(r"^(Who to follow|You might like|Trending now|What.s happening|Live on X|Relevant people|Subscribe to Premium)$", re.I)
+_X_SIDE_END = re.compile(r"^Show more$", re.I)
+
+def _x(lines, keep):
+    n = len(lines)
+    # the navigation column: from the top through "Post", then the account's display name and @handle
+    end = next((i for i in range(min(n, 60)) if _X_NAV_END.match(lines[i].strip())), None)
+    if end is not None:
+        last = end
+        if end + 2 < n and lines[end + 2].strip().startswith("@"):
+            last = end + 2
+        for k in range(0, last + 1):
+            keep[k] = False
+    i = 0
+    while i < n:
+        if keep[i] and _X_SIDE.match(lines[i].strip()):
+            j = i + 1
+            while j < n and not _X_SIDE_END.match(lines[j].strip()) and not lines[j].startswith("© ") and j - i < 80:
+                j += 1
+            for k in range(i, min(j, n - 1) + 1):
+                keep[k] = False
+            i = j + 1
+        else:
+            i += 1
+    for k in range(n):                                     # the footer and the trends after "Show more"
+        if lines[k].strip() in ("Terms", "Privacy", "Cookies", "Accessibility", "Ads Info", "More", "·", "US TIDA") or lines[k].startswith("© ") and "X Corp" in lines[k]:
+            keep[k] = False
 
 # LinkedIn lays a page out in named sections. These belong to the signed-in account, not the profile: the messaging panel, sponsored items
 # (which greet the account by first name and name its connections: "Pat & 4 other connections also follow ..."), the people LinkedIn suggests
@@ -112,6 +145,10 @@ def _linkedin(lines, keep):
 
 def scrub_text(text, platform):
     """(text without the signed-in account's panels, number of lines removed). Unknown platforms are returned unchanged."""
+    if platform == "x" and text:
+        lines = text.split("\n"); keep = [True] * len(lines)
+        _x(lines, keep)
+        return "\n".join(l for l, k in zip(lines, keep) if k), keep.count(False)
     if platform == "linkedin" and text:
         lines = text.split("\n"); keep = [True] * len(lines)
         _linkedin(lines, keep)

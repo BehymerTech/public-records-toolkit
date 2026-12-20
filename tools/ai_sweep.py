@@ -13,7 +13,7 @@ The AI command is $PRT_AI_COMMAND (default: `claude -p` allowed to read the case
 {"results": [{"id": "<task id>", "result_md": "<markdown write-up>"}]} and nothing else. It is NOT given any way to write: the sweep itself stores each
 result as a suggestion with review_state `needed`. Nothing here changes an action's status or sends anything. A result may carry "proposals" (facts and links, each backed by an exact quote from an evidence item); datastore/enrich.py checks them and records only the high-confidence ones that verify.
 Run it from cron/systemd every 30 minutes; a lock file stops two sweeps from overlapping."""
-import fcntl, json, os, shlex, subprocess, sys
+import datetime, fcntl, json, os, shlex, subprocess, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -115,6 +115,12 @@ def run(case, limit=5, command=None, timeout=1800):
         got = parse_results(p.stdout, {t["id"] for t in tasks}) if p.returncode == 0 else {}
         props = parse_proposals(p.stdout, set(got)) if got else {}
         err = p.stderr.strip()[:300] or f"exit {p.returncode}"
+        if len(got) < len(tasks):                                         # keep what the AI said, so a failure can be understood
+            keep = Path(case) / "runs" / "ai-sweep-failed"
+            keep.mkdir(parents=True, exist_ok=True)
+            f = keep / (datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + ".txt")
+            f.write_text(f"exit {p.returncode}\n--- stderr ---\n{p.stderr}\n--- stdout ---\n{p.stdout}")
+            err += f"; output kept in runs/ai-sweep-failed/{f.name}"
     except (subprocess.TimeoutExpired, OSError) as e:
         got, props, err = {}, {}, str(e)[:300]
     for t in tasks:

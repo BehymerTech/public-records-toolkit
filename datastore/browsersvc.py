@@ -230,7 +230,14 @@ def platform_name(url):
 def profile_for(case, url):
     """The saved login to use for this address (named for its site, e.g. facebook), or ''."""
     n = platform_name(url)
-    return n if n and any(p["name"] == n for p in profiles(case)) else ""
+    if not n:
+        return ""
+    names = [p["name"] for p in profiles(case)]
+    if n in names:
+        return n
+    words = lambda x: set(re.split(r"[^a-z0-9]+", x.lower()))           # a login named for the site in other words: x-twitter, facebook_work
+    alt = {"x": {"x", "twitter"}}.get(n, {n})
+    return next((x for x in sorted(names) if words(x) & alt), "")
 
 def ready(case, url):
     d = docker_state(case)

@@ -33,6 +33,15 @@ class Browser(unittest.TestCase):
         self.real = browsersvc.run_cmd; self.addCleanup(setattr, browsersvc, "run_cmd", self.real)
         self.real_which = browsersvc.shutil.which; browsersvc.shutil.which = lambda n: "/usr/bin/docker"; self.addCleanup(setattr, browsersvc.shutil, "which", self.real_which)
 
+    def test_a_login_named_for_the_site_in_other_words_is_used(self):
+        d = browsersvc.profile_dir(self.case); d.mkdir(parents=True, exist_ok=True)
+        (d / "x-twitter.tar.gz").write_bytes(b"x"); (d / "facebook_work.tar.gz").write_bytes(b"x")
+        self.assertEqual(browsersvc.profile_for(self.case, "https://x.com/someone"), "x-twitter")
+        self.assertEqual(browsersvc.profile_for(self.case, "https://www.facebook.com/someone"), "facebook_work")
+        self.assertEqual(browsersvc.profile_for(self.case, "https://www.instagram.com/someone"), "")
+        (d / "facebook.tar.gz").write_bytes(b"x")
+        self.assertEqual(browsersvc.profile_for(self.case, "https://www.facebook.com/someone"), "facebook")      # the exact name first
+
     def test_settings_validate_and_the_sign_in_is_published_where_local_only_says(self):
         self.assertTrue(browsersvc.settings(self.case)["local_only"])
         with self.assertRaises(ValueError): browsersvc.set_settings(self.case, port=99999)
@@ -85,6 +94,19 @@ if __name__ == "__main__":
 
 class AccountChrome(unittest.TestCase):
     """The signed-in account's own panels (notifications, friend requests) never reach the filed capture's text."""
+    def test_x_navigation_and_suggestions_are_the_accounts_and_go(self):
+        page = "\n".join(["To view keyboard shortcuts, press question mark", "Home", "Explore", "Notifications", "15", "Follower requests", "Profile", "More", "Post",
+                          "Pell Vantry", "@pellv", "Orla Quennell", "113 posts", "Orla Quennell", "@orlaq", "Riverton, OH", "Joined January 2017", "19", "Following",
+                          "Orla Quennell", "@orlaq", "·", "Jan 16, 2021", "Northwind Tutoring is open", "Who to follow", "Someone Else", "@someone", "Follow", "Show more",
+                          "Trending now", "Sports · Trending", "Show more", "Terms", "·", "Privacy", "© 2026 X Corp."])
+        self.assertEqual(accountchrome.platform_of("https://x.com/orlaq"), "x"); self.assertEqual(accountchrome.platform_of("https://twitter.com/orlaq"), "x")
+        self.assertEqual(accountchrome.platform_of("https://www.netflix.com/"), "")
+        out, n = accountchrome.scrub_text(page, "x")
+        self.assertNotIn("Pell Vantry", out); self.assertNotIn("@pellv", out); self.assertNotIn("Follower requests", out)
+        self.assertNotIn("Someone Else", out); self.assertNotIn("Sports · Trending", out); self.assertNotIn("X Corp", out)
+        for kept in ("Orla Quennell", "@orlaq", "Jan 16, 2021", "Northwind Tutoring is open", "Joined January 2017"):
+            self.assertIn(kept, out)
+
     PAGE = "\n".join(["Number of unread notifications", "1", "Notifications", "All", "Unread", "New", "See all", "Unread", "Pat Friend",
                       "reacted to your comment: \"Making sense\".", "2m", "\u00b7", "1 Reaction", "Unread", "Sam Pal", ",", "Lee Kin", "and", "2 other people",
                       "reacted to your post: \"Call me...\"", "38m", "Ann Other", "also replied to", "Bo Third", "'s comment on", "Cy Fourth", "'s post.", "2h",
