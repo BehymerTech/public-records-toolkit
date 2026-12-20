@@ -12,7 +12,10 @@ Everything applied is attributed to the AI pass, written to the task's history, 
 import hashlib, json, re
 from . import entity_match, store, triage
 
-ALLOWED_FIELDS = ("role", "title", "affiliation", "business_interest", "family_member", "email", "phone", "website", "address_on_filing", "employer", "education", "mention")
+ALLOWED_FIELDS = ("role", "title", "affiliation", "business_interest", "family_member", "email", "phone", "website", "address_on_filing", "employer", "education", "mention",
+                  # dated things a record did or that were done for it, stated in a document (the value is words from the quote; "start" carries the date)
+                  "event", "statement", "contract", "vendor_id", "incorporated", "sos_filing", "trademark", "funding", "records_request", "press_coverage",
+                  "ethics_position", "ethics_income_source")
 MIN_QUOTE = 15
 CONFIDENCE = ("high", "medium", "low")
 
