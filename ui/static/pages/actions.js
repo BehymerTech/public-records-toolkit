@@ -322,7 +322,7 @@ export async function render(root, api, arg = "") {
     const fromSubs = ch.filter((c) => c.from_ref).length;
     const waiting = ch.filter((c) => c.status === "proposed");
     const readAll = waiting.length > 1 ? [speakButton(() => waiting.map((c, i) => `Change ${i + 1} of ${waiting.length}. ${spokenChange(c)}`).join("\n\n"), `${a.ref}: changes waiting`, "Read every waiting change aloud"), " "] : "";
-    const head = [readAll, h("strong", {}, "Changes by the AI pass"), " ", h("span", { class: "small" }, `${ch.filter((c) => c.status === "proposed").length} waiting${fromSubs ? ` (${fromSubs} from sub-tasks)` : ""} · ${ch.filter((c) => c.status === "applied").length} recorded · ${ch.filter((c) => c.status === "dismissed").length} dismissed`)];
+    const head = [...readAll, h("strong", {}, "Changes by the AI pass"), " ", h("span", { class: "small" }, `${ch.filter((c) => c.status === "proposed").length} waiting${fromSubs ? ` (${fromSubs} from sub-tasks)` : ""} · ${ch.filter((c) => c.status === "applied").length} recorded · ${ch.filter((c) => c.status === "dismissed").length} dismissed`)];
     holder.append(...head, say_, h("ul", {}, ch.map((c, i) => { c._same = i > 0 && ch[i - 1].evidence === c.evidence && ch[i - 1].quote === c.quote && !!c.quote; return item(c); })));
     return holder;
   }

@@ -407,7 +407,9 @@ class Smoke(unittest.TestCase):
         check = r"""document.querySelectorAll('.inlinecomments').forEach((e) => e.scrollIntoView());               // comments under each task load when scrolled into view
                     for (let i = 0; i < 25 && !document.querySelector('.comments li .speakbtn'); i++) { document.querySelectorAll('.inlinecomments').forEach((e) => e.scrollIntoView()); await new Promise((r) => setTimeout(r, 200)); }
                     const lis = [...document.querySelectorAll('.aichanges li')];
-                    return { comments: document.querySelectorAll('.comments li .speakbtn').length, changes: lis.length, changeSpeakers: lis.filter((li) => li.querySelector(':scope > .speakbtn')).length,
+                    return { stray: [...document.querySelectorAll('.aichanges')].some((x) => /\[object /.test(x.textContent)),
+                             readAll: [...document.querySelectorAll('.aichanges > .speakbtn')].map((b) => b.dataset.label),
+                             comments: document.querySelectorAll('.comments li .speakbtn').length, changes: lis.length, changeSpeakers: lis.filter((li) => li.querySelector(':scope > .speakbtn')).length,
                              labels: [...document.querySelectorAll('.speakbtn')].map((b) => b.dataset.label) };"""
         r = self.visit([[f"#triage/{other}", ["h2"], add], ["#triage", ["table"], check]])
         self.assertEqual(r["#triage"]["errors"], [])
@@ -415,6 +417,7 @@ class Smoke(unittest.TestCase):
         self.assertGreaterEqual(o["comments"], 1)
         self.assertGreaterEqual(o["changes"], 1); self.assertEqual(o["changeSpeakers"], o["changes"])
         self.assertIn("Read this comment aloud", o["labels"]); self.assertIn("Read this change aloud", o["labels"])
+        self.assertFalse(o["stray"], "an element was printed as text"); self.assertIn("Read every waiting change aloud", o["readAll"])
 
     def test_a_broken_page_is_caught(self):                                   # the test itself works: a thrown error is reported
         r = self.visit([["#dashboard", ["#no-such-thing"], "setTimeout(() => { throw new Error('boom'); }, 0); return 1;"]])["#dashboard"]
