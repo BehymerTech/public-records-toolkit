@@ -74,6 +74,11 @@ function changeText(c) {
   if (c.kind !== "finding" || !c.issue) return c.summary;
   return `Finding (${c.category || "note"})${c.about ? " on " + c.about : ""}: ${c.issue}`;
 }
+// A change as it is read aloud: what it would record, how sure the AI pass is, and the words in the evidence it rests on.
+function spokenChange(c) {
+  return [changeText(c) + ".", c.kind === "finding" && c.detail ? c.detail : "", c.confidence ? `Confidence: ${c.confidence}.` : "",
+    c.quote ? `${c.evidence || "The evidence"} says: “${c.quote}”` : "", c.reason && c.status === "proposed" ? `Note: ${c.reason}.` : ""].filter(Boolean).join("\n\n");
+}
 // The exact passage the change rests on, in quotation marks, with "…" where it starts or stops partway through a sentence of the evidence.
 function quoted(c) {
   const [before, after] = c.quote_cut || [false, false];
@@ -305,7 +310,8 @@ export async function render(root, api, arg = "") {
       const makeAndApply = () => run(li, "applying…", () => api.put("/api/enrichments/" + c.id, { action: "apply",
         use: Object.fromEntries(picks.filter((x) => x.sel.value.startsWith("use:")).map((x) => [x.m.slot, x.sel.value.slice(4)])),
         create: Object.fromEntries(picks.filter((x) => x.sel.value.startsWith("new:")).map((x) => [x.m.slot, x.sel.value.slice(4)])) }), c.id);
-      li.append(h("span", { class: "badge " + (c.status === "applied" ? "complete" : c.status === "proposed" ? "new" : "") }, LABEL[c.status] || c.status), " ",
+      li.append(speakButton(() => spokenChange(c), `${a.ref}: change by the AI pass`, "Read this change aloud"), " ",
+        h("span", { class: "badge " + (c.status === "applied" ? "complete" : c.status === "proposed" ? "new" : "") }, LABEL[c.status] || c.status), " ",
         c.from_ref ? [h("a", { class: "badge", href: "#triage/" + c.from_id, title: "Waiting on this sub-task; deciding it here decides it there" }, "from " + c.from_ref), " "] : "", h("span", { class: c.status === "dismissed" ? "struck" : "" }, changeText(c)), c.kind === "finding" && c.detail ? h("div", { class: "small chgdetail" }, c.detail) : "",
         h("div", { class: "small" }, "Confidence ", confidenceTag(c.confidence), " · ", c.evidence ? h("a", { href: "#evidence/" + c.evidence }, c.evidence) : "", c._same ? " · same passage as the change above" : ` · ${quoted(c)}`, c.reason && c.status === "proposed" ? " · " + c.reason : ""),
         h("div", { class: "small chgoutcome" }, outcome(c)), h("span", { class: "small chgstate", role: "status" }), h("span", { class: "small msg err chgerr" }), " ",
@@ -314,7 +320,9 @@ export async function render(root, api, arg = "") {
       return li;
     };
     const fromSubs = ch.filter((c) => c.from_ref).length;
-    const head = [h("strong", {}, "Changes by the AI pass"), " ", h("span", { class: "small" }, `${ch.filter((c) => c.status === "proposed").length} waiting${fromSubs ? ` (${fromSubs} from sub-tasks)` : ""} · ${ch.filter((c) => c.status === "applied").length} recorded · ${ch.filter((c) => c.status === "dismissed").length} dismissed`)];
+    const waiting = ch.filter((c) => c.status === "proposed");
+    const readAll = waiting.length > 1 ? [speakButton(() => waiting.map((c, i) => `Change ${i + 1} of ${waiting.length}. ${spokenChange(c)}`).join("\n\n"), `${a.ref}: changes waiting`, "Read every waiting change aloud"), " "] : "";
+    const head = [readAll, h("strong", {}, "Changes by the AI pass"), " ", h("span", { class: "small" }, `${ch.filter((c) => c.status === "proposed").length} waiting${fromSubs ? ` (${fromSubs} from sub-tasks)` : ""} · ${ch.filter((c) => c.status === "applied").length} recorded · ${ch.filter((c) => c.status === "dismissed").length} dismissed`)];
     holder.append(...head, say_, h("ul", {}, ch.map((c, i) => { c._same = i > 0 && ch[i - 1].evidence === c.evidence && ch[i - 1].quote === c.quote && !!c.quote; return item(c); })));
     return holder;
   }

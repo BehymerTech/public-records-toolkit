@@ -106,7 +106,9 @@ export function commentsPanel(api, type, id, tail) {
       });
       del.addEventListener("click", async () => { if (!c.image || confirm("Delete this comment and its image?")) { await api.del("/api/comments/" + c.id); await load(); } });
       const ai = c.kind === "ai";
-      return h("li", { class: ai ? "aicomment" : c.image ? "imagecomment" : "" }, h("div", { class: "small" }, ai ? [icon("robot"), " AI pass · "] : c.image ? [icon("camera"), " Image · "] : "", `${c.created}${c.updated ? " (edited " + c.updated + ")" : ""}${!ai && c.author ? " · " + c.author : ""} `, ai ? "" : [edit, " ", del]), body, c.image ? imageBlock(c) : "");
+      const said = [c.body || "", c.image_alt ? "Text in the image: " + c.image_alt : ""].filter(Boolean).join("\n\n");     // what the speaker reads: the comment, then any text read from its image
+      const speak = said.trim() ? [speakButton(() => said, `${ai ? "AI comment" : "Comment"}${c.author && !ai ? " by " + c.author : ""}, ${c.created}`, "Read this comment aloud"), " "] : "";
+      return h("li", { class: ai ? "aicomment" : c.image ? "imagecomment" : "" }, h("div", { class: "small" }, speak, ai ? [icon("robot"), " AI pass · "] : c.image ? [icon("camera"), " Image · "] : "", `${c.created}${c.updated ? " (edited " + c.updated + ")" : ""}${!ai && c.author ? " · " + c.author : ""} `, ai ? "" : [edit, " ", del]), body, c.image ? imageBlock(c) : "");
     }));
   }
   async function sendImage(file) {
@@ -322,6 +324,7 @@ async function parse(r) {
 
 import { render as renderMd } from "/markdown.js";
 import { richPaste, growable } from "/htmlmd.js";
+import { speakButton } from "/speak.js";                                  // circular with speak.js, safe: both only call each other at run time
 export { richPaste, growable };
 // Free text that people or the AI write as Markdown: built from DOM nodes (never innerHTML), links open in a new tab, nothing else can inject markup.
 export function md(text, cls = "") { const d = h("div", { class: ("md " + cls).trim() }); d.append(renderMd(String(text ?? ""), { resolve: (href) => /^https?:/i.test(href) ? { href, external: true } : null })); return d; }

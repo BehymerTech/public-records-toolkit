@@ -401,6 +401,21 @@ class Smoke(unittest.TestCase):
         self.assertIsNotNone(o["note"], "no AI review note on the triage page")  # the note on an AI review: its own drag bar, full width
         self.assertTrue(o["noteGrip"]); self.assertGreaterEqual(o["note"][0], o["note"][1] - 2)
 
+    def test_comments_and_ai_changes_on_triage_can_be_read_aloud(self):
+        other = self.q("SELECT id FROM actions WHERE ref='DOC-LONG-0'")[0][0]     # not the reviewed task: a comment there would send it back to the AI pass
+        add = f"""await fetch('/api/comments', {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }}, body: JSON.stringify({{ target_type: 'action', target_id: '{other}', body: 'A note to hear', author: 'tester' }}) }}); return 1;"""
+        check = r"""document.querySelectorAll('.inlinecomments').forEach((e) => e.scrollIntoView());               // comments under each task load when scrolled into view
+                    for (let i = 0; i < 25 && !document.querySelector('.comments li .speakbtn'); i++) { document.querySelectorAll('.inlinecomments').forEach((e) => e.scrollIntoView()); await new Promise((r) => setTimeout(r, 200)); }
+                    const lis = [...document.querySelectorAll('.aichanges li')];
+                    return { comments: document.querySelectorAll('.comments li .speakbtn').length, changes: lis.length, changeSpeakers: lis.filter((li) => li.querySelector(':scope > .speakbtn')).length,
+                             labels: [...document.querySelectorAll('.speakbtn')].map((b) => b.dataset.label) };"""
+        r = self.visit([[f"#triage/{other}", ["h2"], add], ["#triage", ["table"], check]])
+        self.assertEqual(r["#triage"]["errors"], [])
+        o = r["#triage"]["after"]
+        self.assertGreaterEqual(o["comments"], 1)
+        self.assertGreaterEqual(o["changes"], 1); self.assertEqual(o["changeSpeakers"], o["changes"])
+        self.assertIn("Read this comment aloud", o["labels"]); self.assertIn("Read this change aloud", o["labels"])
+
     def test_a_broken_page_is_caught(self):                                   # the test itself works: a thrown error is reported
         r = self.visit([["#dashboard", ["#no-such-thing"], "setTimeout(() => { throw new Error('boom'); }, 0); return 1;"]])["#dashboard"]
         self.assertEqual(r["missing"], ["#no-such-thing"]); self.assertTrue(any("boom" in e for e in r["errors"]))
