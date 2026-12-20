@@ -98,6 +98,14 @@ class Capture(unittest.TestCase):
         self.assertEqual(r2["status"], "failed"); self.assertIn("yt-dlp is not installed", r2["summary"])
         self.assertNotIn("ev_id", {k: v for k, v in r2.items() if v})
 
+    def test_a_bot_check_page_is_rejected_not_filed(self):
+        text = "www.example.org\nPerforming security verification\nThis website uses a security service to protect against malicious bots. This page is displayed while the website verifies you are not a bot."
+        self.assertTrue(capture.wall_reason(text, "", 200, check_length=False))
+        Handler.pages["/guard"] = "<html><title>Just a moment...</title><body><p>" + text + "</p></body></html>"
+        r = self.cap("/guard")
+        self.assertEqual(r["status"], "rejected", r)
+        self.assertFalse(r.get("ev_id"))
+
     def test_a_capture_shows_as_in_progress_while_it_runs_and_not_after(self):
         seen = []
         real = capture.fetch                                               # look at the in-progress list while the page is being fetched

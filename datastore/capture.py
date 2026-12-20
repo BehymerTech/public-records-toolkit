@@ -26,8 +26,8 @@ from . import store
 UA = "Mozilla/5.0 (compatible; public-records-toolkit page capture; +https://github.com/BehymerTech/public-records-toolkit)"
 MAX_BYTES = 8 * 1024 * 1024
 REJECTED = "could not be captured programmatically"
-SIGNS = ("log in", "sign in", "forgot password", "forgot your password", "forgotten password", "email or phone", "create new account", "create an account", "sign up", "password", "enable javascript", "checking your browser")
-WALL = re.compile(r"(log ?in|sign ?in|sign up|create an account|join )[^.\n]{0,40}(to|for) (continue|see|view|access)|you must (log|sign) in|enable javascript|checking your browser", re.I)
+SIGNS = ("log in", "sign in", "forgot password", "forgot your password", "forgotten password", "email or phone", "create new account", "create an account", "sign up", "password", "enable javascript", "checking your browser", "security verification", "not a bot")
+WALL = re.compile(r"(log ?in|sign ?in|sign up|create an account|join )[^.\n]{0,40}(to|for) (continue|see|view|access)|you must (log|sign) in|enable javascript|checking your browser|performing security verification|verif(?:y|ies|ying) (?:that )?you are (?:not a bot|(?:a )?human)|just a moment\.\.\.", re.I)
 EXT = {"text/html": ".html", "application/xhtml+xml": ".html", "application/pdf": ".pdf", "image/png": ".png", "image/jpeg": ".jpg", "text/plain": ".txt", "application/json": ".json"}
 
 def check_url(url, allow_private=None):
