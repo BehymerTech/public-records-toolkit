@@ -1,3 +1,4 @@
 PyYAML>=6
+cryptography>=42      # only for HTTPS made by the toolkit and push notifications; everything else runs without it
 # Optional system programs (PDF and scan reading, LibreOffice for older office files, ffmpeg, yt-dlp, Chrome): see requirements-system.txt.
 # Speech to text (faster-whisper) is installed in its own folder by the "Set up speech to text" job on Workflows > Connectors.

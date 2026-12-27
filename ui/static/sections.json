@@ -7,5 +7,5 @@
   {"id": "release", "title": "Release", "icon": "share", "tabs": [["#share", "Share"], ["#share/packet", "Packet"], ["#caserules", "Case rules"]]},
   {"id": "search", "title": "Search", "icon": "search", "menu": false, "tabs": [["#search", "Search text"], ["#search/~files", "Browse files"]]},
   {"id": "help", "title": "Help", "icon": "help", "menu": "utility", "tabs": [["#help", "Help"]]},
-  {"id": "settings", "title": "Settings", "icon": "settings", "menu": "utility", "tabs": [["#settings", "Server and tokens"], ["#settings/users", "Users"], ["#settings/themes", "Themes"], ["#settings/logs", "Logs"]]}
+  {"id": "settings", "title": "Settings", "icon": "settings", "menu": "utility", "tabs": [["#settings", "Server and tokens"], ["#settings/notifications", "Notifications"], ["#settings/address", "Site address"], ["#settings/users", "Users"], ["#settings/themes", "Themes"], ["#settings/logs", "Logs"]]}
 ]

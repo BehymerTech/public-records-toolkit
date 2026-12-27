@@ -139,9 +139,18 @@ class Smoke(unittest.TestCase):
     def test_settings_has_one_logs_tab_with_raw_files_behind_a_switch(self):
         tabs = "return [...document.querySelectorAll('nav.tabs a')].map((a) => a.textContent);"
         r = self.visit([["#settings/logs", ["#raw-logs", "table"], tabs], ["#settings/logs/raw", ["pre.logbox"]], ["#settings/activity", ["#raw-logs"], "return location.hash;"]])
-        self.assertEqual(r["#settings/logs"]["after"], ["Server and tokens", "Users", "Themes", "Logs"])
+        self.assertEqual(r["#settings/logs"]["after"], ["Server and tokens", "Notifications", "Site address", "Users", "Themes", "Logs"])
         self.assertEqual([x["errors"] + x["missing"] for x in r.values()], [[], [], []])
         self.assertEqual(r["#settings/activity"]["after"], "#settings/logs")             # old links land on the Logs tab
+
+    def test_notifications_and_site_address(self):
+        from datastore import notify
+        con = notify.connect(self.case)
+        con.execute("INSERT OR IGNORE INTO meta VALUES ('started','1')")
+        con.execute("INSERT INTO notices(at,kind,title,link) VALUES (?,'ai','T-1 is back from the AI pass','#triage')", (int(time.time()),)); con.commit(); con.close()
+        r = self.visit([["#notifications", [".notices li.unread", ".bell .count:not([hidden])"], "[...document.querySelectorAll('button')].find((b) => b.textContent === 'Mark all as read').click(); await new Promise((r) => setTimeout(r, 600)); return [document.querySelectorAll('.notices li.unread').length, document.querySelector('.bell .count').hidden];"],
+                        ["#settings/notifications", ["#nk-ai", "#n-group", "#q-on"]], ["#settings/address", ["#sa-names", "#sa-https"]]])
+        self.assertEqual([x["errors"] + x["missing"] for x in r.values()], [[], [], []]); self.assertEqual(r["#notifications"]["after"], [0, True])
 
     def test_superseded_connectors_sit_under_alternatives_and_say_what_they_are_for(self):
         js = """const main = [...document.querySelectorAll('ul.list')].filter((u) => !u.closest('.alternatives')).map((u) => u.textContent).join(' ');

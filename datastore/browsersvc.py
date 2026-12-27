@@ -401,6 +401,17 @@ def wacz_text(path, limit=200000):
                         out.append(d["text"])
     return "\n".join(out)[:limit]
 
+def signed_out(text):
+    """True when a page's text carries the sign-in form a site shows to visitors who are not signed in: the saved login has expired, and the capture
+    holds only what the public sees. Both the offer of a new account and the lost-password link must be there; a signed-in page has neither."""
+    low = str(text or "").lower()
+    return "create new account" in low and bool(re.search(r"forgot(ten)? (your )?(password|account)", low))
+
+def note_signed_out(case, name):
+    """Record on the saved login that it no longer works, as a failed test would."""
+    _meta(case, safe_name(name), tested=now(), works=False)
+    log(case, f"login {name}: a capture came back signed out; sign in again")
+
 def test_login(case, name, url):
     """Capture `url` quickly with the saved login and say whether what came back is the real page or a login wall. Records the answer on the saved login."""
     from . import capture

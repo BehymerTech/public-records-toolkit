@@ -304,6 +304,9 @@ def run(case_dir, url, entity_id="", title="", connectors_root=None, render="aut
             progress.stage("filing the recording and its text")
             open_task = socialcap.open_task(con, url) or ""
             f = socialcap.ingest_wacz(case, url, wacz, entity_id=entity_id, task_ref=open_task, connectors_root=root)
+            if browsersvc.signed_out(browsersvc.wacz_text(wacz)):
+                browsersvc.note_signed_out(case, browsersvc.profile_for(case, url))
+                f["warning"] = "; ".join(x for x in (f.get("warning", ""), "captured signed out: the saved login has expired, so this holds only what the public sees. Sign in again on Collect > Browser capture, then capture the page again") if x)
             return {"status": "filed", "ev_id": f["ev_id"], "task": open_task, "warning": f.get("warning", ""),
                     "summary": f"{url}: captured with the browser service's saved login: {f['summary']}. Its review is DOC-{f['ev_id']}"}, ""
         except (ValueError, OSError) as e:

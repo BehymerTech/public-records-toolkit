@@ -6,8 +6,10 @@ import { EFFECTS, removeEffect, setRemoveEffect, leave, WIDTHS, cardWidth, setCa
 const fmtUp = (s) => s < 90 ? `${s} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : s < 172800 ? `${(s / 3600).toFixed(1)} hours` : `${Math.round(s / 86400)} days`;
 
 export async function render(root, api, arg = "") {
-  const tab = ["users", "themes"].includes(arg) ? arg : ["activity", "logs", "logs/raw", "logs/failing"].includes(arg) ? "logs" : "", body = h("div");
-  root.append(h("h2", {}, "Settings"), tabs("#settings", [["", "Server and tokens"], ["users", "Users"], ["themes", "Themes"], ["logs", "Logs"]], tab, "Settings sections"), body);
+  const tab = ["users", "themes", "notifications", "address"].includes(arg) ? arg : ["activity", "logs", "logs/raw", "logs/failing"].includes(arg) ? "logs" : "", body = h("div");
+  root.append(h("h2", {}, "Settings"), tabs("#settings", [["", "Server and tokens"], ["notifications", "Notifications"], ["address", "Site address"], ["users", "Users"], ["themes", "Themes"], ["logs", "Logs"]], tab, "Settings sections"), body);
+  if (tab === "notifications") return (await import("/pages/notifications.js")).settingsTab(body, api);
+  if (tab === "address") return (await import("/pages/siteaddress.js")).siteTab(body, api);
   if (tab === "users") return usersTab(body, api);
   if (tab === "themes") return themesTab(body);
   if (tab === "logs") return logsTab(body, api, arg === "logs/raw", arg === "logs/failing");
@@ -75,7 +77,7 @@ async function renderMain(root, api) {
     appearanceCard(),
     h("div", { class: "card gap" }, h("h2", {}, "Other settings"),
       h("ul", { class: "runs" }, h("li", {}, "Theme: the picker in the page header; about 1,300 more under ", h("a", { href: "#settings/themes" }, "Themes"), "."), h("li", {}, h("a", { href: "#workflows/connectors" }, "Connector schedules"), ": set on each saved connector."),
-        h("li", {}, "Server options (port, allowed host names, scheduler on or off) are set when it starts: see Run at boot in the ", h("a", { href: "#help" }, "README"), "."))));
+        h("li", {}, "The site's name and HTTPS: ", h("a", { href: "#settings/address" }, "Site address"), ". Other server options (port, scheduler on or off) are set when it starts: see Run at boot in the ", h("a", { href: "#help" }, "README"), "."))));
 }
 
 // Appearance, for this browser only (like the theme): how a Triage card leaves the list when it is marked complete, with a preview.

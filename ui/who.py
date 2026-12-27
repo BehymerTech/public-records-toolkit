@@ -18,3 +18,10 @@ def set_token(t):
 
 def token():
     return getattr(_t, "token", "")
+
+def set_secure(on):
+    _t.secure = bool(on)
+
+def secure():
+    """True when the request came in over HTTPS."""
+    return getattr(_t, "secure", False)

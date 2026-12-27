@@ -3,13 +3,18 @@ from datastore import users
 from .. import who
 
 COOKIE = "prt_session"
+SECURE_COOKIE = "__Host-prt_session"        # over HTTPS: its own name, because a browser never lets the plain site replace a cookie marked Secure
 
-def _cookie(h):
+def _cookie(h, secure=False):
     for part in (h or "").split(";"):
         k, _, v = part.strip().partition("=")
-        if k == COOKIE:
+        if k == (SECURE_COOKIE if secure else COOKIE):
             return v
     return ""
+
+def _set_cookie(tok, age):
+    name, extra = (SECURE_COOKIE, "; Secure") if who.secure() else (COOKIE, "")
+    return {"Set-Cookie": f"{name}={tok}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{extra}"}
 
 def register(routes, ctx):
     def me(ctx, m, body, q=None):
@@ -36,7 +41,7 @@ def register(routes, ctx):
             con.close()
         tok = users.login(ctx.case_dir, u, b.get("password"))
         from ..responses import Raw
-        return 200, Raw(b'{"ok": true}', "application/json", {"Set-Cookie": f"{COOKIE}={tok}; Path=/; HttpOnly; SameSite=Strict; Max-Age={users.SESSION_DAYS * 86400}"})
+        return 200, Raw(b'{"ok": true}', "application/json", _set_cookie(tok, users.SESSION_DAYS * 86400))
 
     def login(ctx, m, body, q=None):
         b = body or {}
@@ -47,12 +52,12 @@ def register(routes, ctx):
         if not tok:
             return 401, {"error": "wrong username or password"}
         from ..responses import Raw
-        return 200, Raw(b'{"ok": true}', "application/json", {"Set-Cookie": f"{COOKIE}={tok}; Path=/; HttpOnly; SameSite=Strict; Max-Age={users.SESSION_DAYS * 86400}"})
+        return 200, Raw(b'{"ok": true}', "application/json", _set_cookie(tok, users.SESSION_DAYS * 86400))
 
     def logout(ctx, m, body, q=None):
         from ..responses import Raw
         users.logout(ctx.case_dir, who.token())
-        return 200, Raw(b'{"ok": true}', "application/json", {"Set-Cookie": f"{COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"})
+        return 200, Raw(b'{"ok": true}', "application/json", _set_cookie("", 0))
 
     def admin_only():
         u = who.user()

@@ -31,8 +31,9 @@ def reexec():
     released and re-bound by the new process. systemd sees nothing happen, so this needs no root and no unit change."""
     os.execv(sys.executable, [sys.executable] + sys.orig_argv[1:])
 
-OPEN_PATHS = {"/api/auth/me", "/api/auth/login", "/api/auth/setup", "/api/auth/logout"}
-READ_ONLY_POSTS = {"/api/tts/prepare"}          # POSTs that change nothing in the case (the text is too long for a GET): viewers may use them
+OPEN_PATHS = {"/api/auth/me", "/api/auth/login", "/api/auth/setup", "/api/auth/logout", "/api/site/ca.crt"}
+# POSTs that change nothing in the case (a long text to read aloud; a person's own notification marks, choices and devices): viewers may use them
+READ_ONLY_POSTS = {"/api/tts/prepare", "/api/notifications/read", "/api/notifications/settings", "/api/notifications/devices", "/api/notifications/devices/remove", "/api/notifications/test"}
 
 class Context:
     def __init__(self, case_dir, connectors_dir=None, allowed_hosts=()):
@@ -42,7 +43,11 @@ class Context:
         self.case_dir = Path(case_dir)
         self.connectors_dir = Path(connectors_dir or ROOT / "connectors")
         names = {"localhost", socket.gethostname().lower(), socket.getfqdn().lower()}
-        self.allowed_hosts = names | {h.lower() for h in allowed_hosts if h}
+        self.base_hosts = names | {h.lower() for h in allowed_hosts if h}
+        from .https import names_for
+        self.allowed_hosts = self.base_hosts | names_for(self.case_dir)
+        self.redirect_names = set()             # names whose plain-HTTP page visits are sent to HTTPS (Settings > Site address)
+        self.https = None                       # the HTTPS listener (ui/https.py), set by make_server
 
 def host_name(header):
     """Hostname part of a Host header ('[::1]:8770' -> '::1', 'a.b:80' -> 'a.b')."""
@@ -154,7 +159,8 @@ def make_handler(ctx, routes):
                 from datastore import users as _users
                 from . import who
                 from .api.auth import _cookie
-                tok = _cookie(self.headers.get("Cookie"))
+                who.set_secure(getattr(self.server, "secure", False))
+                tok = _cookie(self.headers.get("Cookie"), who.secure())
                 who.set_token(tok); who.set(_users.from_token(ctx.case_dir, tok))
                 if path not in OPEN_PATHS and _users.count(ctx.case_dir) > 0:
                     u = who.user()
@@ -205,11 +211,14 @@ def make_handler(ctx, routes):
                 return self._send(code, obj)
             if method != "GET":
                 return self._send(405, {"error": "method not allowed"})
+            if path in ("/", "") and not getattr(self.server, "secure", False) and ctx.https and ctx.https.srv and host_name(self.headers.get("Host")) in ctx.redirect_names:
+                port = "" if ctx.https.port == 443 else f":{ctx.https.port}"
+                return self._send(302, b"", "text/plain", {"Location": f"https://{host_name(self.headers.get('Host'))}{port}/"})
             rel = "index.html" if path in ("/", "") else path.lstrip("/")
             f = (STATIC / rel).resolve()
             if STATIC not in f.parents or not f.is_file():
                 return self._send(404, {"error": "not found"})
-            self._send(200, f.read_bytes(), (mimetypes.guess_type(f.name)[0] or "application/octet-stream") + ("; charset=utf-8" if f.suffix in (".html", ".js", ".css", ".json") else ""))
+            self._send(200, f.read_bytes(), ("application/manifest+json" if f.suffix == ".webmanifest" else mimetypes.guess_type(f.name)[0] or "application/octet-stream") + ("; charset=utf-8" if f.suffix in (".html", ".js", ".css", ".json") else ""))
         def do_GET(self): self._handle("GET")
         def do_PUT(self): self._handle("PUT")
         def do_POST(self): self._handle("POST")
@@ -237,6 +246,9 @@ def make_server(case_dir, host="::", port=8770, connectors_dir=None, allowed_hos
     else:
         srv = (DualStackServer if ":" in host else V4Server)((host, port), handler)
     srv.ctx = ctx
+    from .https import Https
+    ctx.https = Https(ctx, handler, host)
+    ctx.http_port = srv.server_address[1]
     return srv
 
 def pidfile(case, port):
@@ -274,6 +286,11 @@ def main():
     except OSError:
         pass
     signal.signal(signal.SIGHUP, _on_hup(srv.ctx, lambda m: print(m, flush=True)))
+    why = srv.ctx.https.apply()
+    if why or srv.ctx.https.srv:
+        print(why or f"https on port {srv.ctx.https.port}: {', '.join(sorted(srv.ctx.allowed_hosts - srv.ctx.base_hosts))}", flush=True)
+    from . import notifier
+    notifier.start(srv.ctx, log=lambda m: print(m, flush=True))
     srv.ctx.scheduler = not a.no_scheduler
     if not a.no_scheduler:
         from . import scheduler

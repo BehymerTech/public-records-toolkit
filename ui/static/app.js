@@ -329,6 +329,7 @@ export { richPaste, growable };
 // Free text that people or the AI write as Markdown: built from DOM nodes (never innerHTML), links open in a new tab, nothing else can inject markup.
 export function md(text, cls = "") { const d = h("div", { class: ("md " + cls).trim() }); d.append(renderMd(String(text ?? ""), { resolve: (href) => /^https?:/i.test(href) ? { href, external: true } : null })); return d; }
 import { mountThemePicker } from "/theme.js";
+import { startNotifications, stopThisDevice } from "/notify.js";
 
 // ---- sections: the menu (sections.json). Each section is a set of tabs, and each tab is an existing page address, so no address changed.
 let SECTIONS = [];
@@ -444,7 +445,7 @@ async function main() {
   if (window.PRT_USER) {
     const slot = document.getElementById("theme-slot");
     const out = h("button", { class: "link", type: "button", title: "Sign out" }, "Sign out");
-    out.addEventListener("click", async () => { await fetch("/api/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); location.reload(); });
+    out.addEventListener("click", async () => { await stopThisDevice(api); await fetch("/api/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); location.reload(); });
     slot.before(h("span", { class: "whoami small", title: window.PRT_USER.role }, window.PRT_USER.display || window.PRT_USER.username, " · ", out));
   }
   watchTables(document.getElementById("page"));
@@ -452,6 +453,7 @@ async function main() {
   const pages = await (await fetch("/pages.json")).json();
   SECTIONS = await (await fetch("/sections.json")).json();
   headerSearch();
+  startNotifications(api);
   const nav = document.getElementById("nav");
   const root = document.getElementById("page");
   async function show() {
