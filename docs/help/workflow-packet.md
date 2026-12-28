@@ -10,7 +10,7 @@
 5. **Save packet.** It is kept in the case under `packets/` and listed below: download the zip, open the PDF, or take the Markdown.
 
 ## What is in the zip
-- `REPORT.md`, `REPORT.html` and `REPORT.pdf`: the findings, numbered, each with its subject, category, status, detail, the claims resting on it and its sources as E1, E2 ...; then the evidence appendix (title, type, tier, source, collection date, the SHA-256 of each original and its chain of custody); then anything cleared by a sign-off.
+- `REPORT.md`, `REPORT.html` and `REPORT.pdf`: the findings, numbered, each with its subject, category, status, detail, the findings it rests on and its sources as E1, E2 ...; then the evidence appendix (title, type, tier, source, collection date, the SHA-256 of each original and its chain of custody); then anything cleared by a sign-off.
 - `CUSTODY.csv`: every custody event of every cited item. `MANIFEST.csv`: every file in the zip with its SHA-256.
 - `originals/`: the cited files, named `E1-<file name>`, when asked for. An original whose text holds a withheld word stays out, and the report says so.
 
@@ -21,4 +21,4 @@
 
 ## Related
 - [Share findings with someone](workflow-share.md)
-- [From evidence to findings to claims](workflow-findings.md)
+- [From a tip to a supported finding](workflow-findings.md)

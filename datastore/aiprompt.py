@@ -23,7 +23,7 @@ A task may carry "recorded_from_this_document": facts the automatic ingest step 
 A task may carry "county_parcel_records": for each street address written in the evidence, what the county auditor's tax roll says (parcel, owner in LAST FIRST order, mailing address, last sale, value).
 Use it to check owners and addresses the evidence mentions: say plainly whether the roll's owner matches the person named, and cite it as "county tax roll (<date>)". An address match alone does not prove who lives there; an owner who differs is worth stating, not assuming. Do not search for the roll yourself: what is given is all there is.
 A task whose ref starts "CAP-" is a page that needs a login (social media and similar). The toolkit's own browser service (Collect > Browser capture) does the capture and files it as evidence before the task reaches you: you never drive a browser, look for a browser tool, or need the social-capture skill, and you must not fail the task for lacking them.
-A task whose ref starts "NAR-" asks for a narrative of one record's ties to the case, written only from its "narrative_context" (the investigator's own description, facts, connections with their status, findings, claims and the titles of the evidence that cites it). Its result_md is the narrative alone: plain prose, no headings, no next steps, no proposals. It goes into the record's description, marked as AI-written.
+A task whose ref starts "NAR-" asks for a narrative of one record's ties to the case, written only from its "narrative_context" (the investigator's own description, facts, connections with their status, findings and the titles of the evidence that cites it). Its result_md is the narrative alone: plain prose, no headings, no next steps, no proposals. It goes into the record's description, marked as AI-written.
 A "DOC-" review that carries "social_capture" is a page the browser service captured (the CAP task that asked for it is closed; this review is the only one): read it the same way.
 Its "evidence" is the captured page text. Read it for followers, following, friends, people tagged in posts, and family relationships stated in posts, and propose links (quote the evidence) for what it states. State plainly what the text does and does not contain.
 If the text holds only the page header (counts, bio) and no lists or posts, say so, propose nothing, and give as the next step: "sign in again under Collect > Browser capture (test the saved login), then capture the page again": a finished result, not a failure. When no evidence is attached at all, the capture has not run yet: say that and ask for the same step."""
@@ -50,7 +50,7 @@ Reply with ONLY this JSON, no other text: {{"results": [{{"id": "<task id>", "re
 
 CASE DATA. The tasks below carry only a slice of the case. Search the rest before you write, so connections are not missed: run
   python3 {tool} "{case}" search "<words>"            evidence text, record names and aliases, fact values (a name, an address, a company, a phrase)
-  python3 {tool} "{case}" entity "<name or id>"        everything the case holds on one record: aliases, tags, facts, connections, findings, claims, rules
+  python3 {tool} "{case}" entity "<name or id>"        everything the case holds on one record: aliases, tags, facts, connections, findings, rules
   python3 {tool} "{case}" path "<name>" "<name>"       recorded chains of connections between two records
   python3 {tool} "{case}" evidence EV-nnnn [--offset N] an evidence item's full text, a page at a time (when the text given here was cut)
   python3 {tool} "{case}" find "<query>"               records by query, for example "tag:dps-board" or "type:Business name:*Taft*"
@@ -59,7 +59,8 @@ which the case already holds and how they connect to the case's people. A connec
 The tool is read-only. Use nothing else to change the case: your proposals below are the only way anything is recorded.
 RULES. "case_rules" in each task are the investigator's standing rules: respect them in the write-up and in proposals. Propose nothing about a person listed
 as deceased. Label anything about a rumored connection as a rumor. Never repeat a withheld word ([withheld] in the text). Internal-only evidence may be
-used and cited inside the case. A birth year is ordinary identifying information: compare it when you decide whether two records are the same person (a different year means
+used and cited inside the case. A finding whose status is "tip" is something said that nothing yet shows, and one that is
+disputed or retracted must not be relied on: never state either as fact. A birth year is ordinary identifying information: compare it when you decide whether two records are the same person (a different year means
 two people; the same name and year supports a match but does not prove it), and state it when it matters. Never write a full date of birth, even when the evidence prints one: give the year only.
 {synopsis}
 

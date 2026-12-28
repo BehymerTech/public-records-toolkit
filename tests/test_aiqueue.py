@@ -117,17 +117,16 @@ class Generate(unittest.TestCase):
         self.assertIn("proposed findings", t[0]["next_step"])
         self.assertEqual(aiqueue.generate(self.con, doc_days=60)["documents"], 1)          # a wider window picks up the older one
 
-    def test_a_claim_whose_support_moved_gets_a_recheck_task(self):
+    def test_a_finding_whose_support_moved_gets_a_recheck_task(self):
         c = self.con
-        c.execute("INSERT INTO claims(id,ref,claim,status,source_evidence,updated) VALUES ('c1','C-1','The lease was approved','supported','EV-0001; EV-0099','2026-01-01')")
-        c.execute("INSERT INTO claims(id,ref,claim,status,source_evidence,updated) VALUES ('c2','C-2','Fine claim','supported','EV-0001','2026-12-01')")
-        c.execute("INSERT INTO claims(id,ref,claim,status,source_evidence,updated) VALUES ('c3','C-3','Retracted','retracted','EV-0099','2026-01-01')")
-        c.execute("INSERT INTO findings(id,category,status,issue,record_ref,updated,loaded_from) VALUES ('f1','note','open','x','r1','2026-06-01','t')")
-        c.execute("INSERT INTO claim_findings(claim_id,finding_id) VALUES ('c1','f1')")
-        self.assertEqual(aiqueue.generate(c, doc_days=0)["claims"], 1)
+        for i, ref, text, st, ev, upd in (("c1", "C-1", "The lease was approved", "supported", "EV-0001; EV-0099", "2026-01-01"), ("c2", "C-2", "Fine", "supported", "EV-0001", "2026-12-01"),
+                                          ("c3", "C-3", "Wrong", "retracted", "EV-0099", "2026-01-01"), ("f1", "F-1", "x", "open", "", "2026-06-01")):
+            c.execute("INSERT INTO findings(id,ref,issue,status,source_evidence,updated,record_ref) VALUES (?,?,?,?,?,?,?)", (i, ref, text, st, ev, upd, i))
+        c.execute("INSERT INTO finding_support(finding_id,rests_on) VALUES ('c1','f1')")
+        self.assertEqual(aiqueue.generate(c, doc_days=0)["findings"], 1)
         t = c.execute("SELECT title, next_step FROM actions WHERE ref='CLM-C-1'").fetchone()
-        self.assertIn("EV-0099 is not in the case", t[1]); self.assertIn("changed after the claim", t[1])
-        self.assertEqual(c.execute("SELECT COUNT(*) FROM actions WHERE ref IN ('CLM-C-2','CLM-C-3')").fetchone()[0], 0)
+        self.assertIn("EV-0099 is not in the case", t[1]); self.assertIn("changed after this one", t[1])
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM actions WHERE ref IN ('CLM-C-2','CLM-C-3','CLM-F-1')").fetchone()[0], 0)
 
 class ConfirmIdentity(unittest.TestCase):
     def setUp(self):

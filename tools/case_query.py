@@ -2,7 +2,7 @@
 """Read-only questions about a case, for the AI pass (and for anyone at a terminal). Standard library only. Prints JSON.
 
     case_query.py <case> search "<words>" [--limit N]       evidence text (full-text index), record names and aliases, and fact values that match
-    case_query.py <case> entity "<name or id>"              everything the case holds on one record: aliases, tags, facts, connections, findings, claims,
+    case_query.py <case> entity "<name or id>"              everything the case holds on one record: aliases, tags, facts, connections, findings,
                                                             case rules, open tasks and the evidence that cites it (several matches: the candidates)
     case_query.py <case> find "<query>" [--limit N]         records by the entity query language (type:Person tag:dps-board role:teacher ...; see datastore/query.py)
     case_query.py <case> evidence EV-nnnn [--offset N] [--limit N]   an item's title, source, summary, AI review date and its text, a page at a time

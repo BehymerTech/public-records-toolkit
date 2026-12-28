@@ -162,7 +162,7 @@ function removeBlock(api, id) {
       await api.post(`/api/evidence/${id}/remove`, { reason: reason.value, with_review_task: task.checked, force: !!n }); location.hash = "#evidence";
     } catch (e) { go.disabled = false; say(e.message || String(e), "err"); }
   });
-  return h("div", {}, h("h2", { class: "gap" }, "Remove"), h("p", { class: "small" }, "If a finding, claim, connection, fact or board note relies on it, you are told which and can force the removal. Tasks that mention it stay as they are."), h("p", {}, reason, " ", go), h("label", { for: "rm-task", class: "check" }, task, " Also delete this item's review task in Triage, with any comments on it"), msg);
+  return h("div", {}, h("h2", { class: "gap" }, "Remove"), h("p", { class: "small" }, "If a finding, connection, fact or board note relies on it, you are told which and can force the removal. Tasks that mention it stay as they are."), h("p", {}, reason, " ", go), h("label", { for: "rm-task", class: "check" }, task, " Also delete this item's review task in Triage, with any comments on it"), msg);
 }
 
 // Send to triage: the AI pass reads the item and writes a summary, the facts, findings and connections it supports (each quoted), what conflicts with the case, and next

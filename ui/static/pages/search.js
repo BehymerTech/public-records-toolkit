@@ -96,5 +96,5 @@ export async function render(root, api, arg = "") {
 // Where a comment lives: the page of the record it is on.
 function commentHref(c) {
   const id = encodeURIComponent(c.target_id);
-  return { entity: "#entities/" + id, evidence: "#evidence/" + id, action: "#triage/" + id, finding: "#findings/" + id, claim: "#findings/claims", document: "#documents/" + id, table: "#documents/tables/" + id, link: "#connections", board_note: "#boards/notes" }[c.target_type] || "#search";
+  return { entity: "#entities/" + id, evidence: "#evidence/" + id, action: "#triage/" + id, finding: "#findings/" + id, document: "#documents/" + id, table: "#documents/tables/" + id, link: "#connections", board_note: "#boards/notes" }[c.target_type] || "#search";
 }

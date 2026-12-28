@@ -112,12 +112,13 @@ class Smoke(unittest.TestCase):
         self.assertEqual(r["errors"], []); self.assertEqual(r["after"]["href"], f"#triage/{self.task}")
         self.assertIn("evidence item", r["after"]["title"]); self.assertIn("BIZ-", r["after"]["legend"])
 
-    def test_a_link_to_one_finding_or_claim_shows_just_that_one(self):
+    def test_a_link_to_one_finding_shows_just_that_one_and_old_claim_links_still_work(self):
         con = store.connect(self.case / "datastore" / "case.db")
         fid, = con.execute("SELECT id FROM findings ORDER BY rowid LIMIT 1").fetchone()
         n = con.execute("SELECT COUNT(*) FROM findings").fetchone()[0]; con.close()
         rows = "return document.querySelectorAll('tbody tr').length;"
-        r = self.visit([[f"#findings/{fid}", [".notice a"], rows], ["#findings", ["table"], rows]])
+        r = self.visit([[f"#findings/{fid}", [".notice a"], rows], ["#findings", ["table"], rows], ["#findings/claims/L-001", [".notice a"], rows]])
+        self.assertEqual(r["#findings/claims/L-001"]["after"], 1)
         self.assertEqual(r[f"#findings/{fid}"]["after"], 1); self.assertGreater(n, 1)
         self.assertEqual(r[f"#findings/{fid}"]["errors"], [])
 
@@ -211,18 +212,18 @@ class Smoke(unittest.TestCase):
         r = self.visit([["#workflows/aipass", ["#ai-edit", "#ai-test"], js]])["#workflows/aipass"]
         self.assertEqual(r["errors"], []); self.assertEqual(r["after"], {"start": "You are the AI pass", "shown": True, "back": True, "tab": True})
 
-    def test_a_claim_is_added_with_an_entity_then_edited(self):
+    def test_a_finding_is_added_with_an_entity_then_edited(self):
         js = """const wait = (ms) => new Promise((r) => setTimeout(r, ms)), btn = (root, t) => [...root.querySelectorAll('button')].find((b) => b.textContent === t);
-                const p = document.querySelector('details.addpanel'); p.open = true; p.querySelector('.claimform textarea').value = 'A smoke claim.'; btn(p, 'Add claim').click(); await wait(700);
-                const row = () => [...document.querySelectorAll('tbody tr')].find((r) => /smoke claim/.test(r.textContent) || r.querySelector('.claimform'));
+                const p = document.querySelector('details.addpanel'); p.open = true; p.querySelector('.findingform textarea').value = 'A smoke finding.'; btn(p, 'Add finding').click(); await wait(700);
+                const row = () => [...document.querySelectorAll('tbody tr')].find((r) => /smoke finding/.test(r.textContent) || r.querySelector('.findingform'));
                 btn(row(), 'Add').click(); await wait(100); const q = row().querySelector('.entpick input'); q.value = 'Jordan'; q.dispatchEvent(new Event('input')); await wait(900);
                 const hit = row().querySelector('.pickhits button'); const name = hit.firstChild.textContent; hit.click(); await wait(600);
                 const about = row().textContent.includes(name);
-                btn(row(), 'Edit').click(); await wait(100); const t = row().querySelector('.claimform textarea'), kept = t.value; t.value = 'A smoke claim, corrected.'; btn(row(), 'Save').click(); await wait(900);
-                return {kept, about, after: row().querySelector('.cell-title').textContent.startsWith('A smoke claim, corrected.'), still: row().textContent.includes(name), icons: document.querySelectorAll('.addbtn > svg').length};"""
-        r = self.visit([["#findings/claims", ["details.addpanel > summary.addbtn svg"], js]])["#findings/claims"]
+                btn(row(), 'Edit').click(); await wait(100); const t = row().querySelector('.findingform textarea'), kept = t.value; t.value = 'A smoke finding, corrected.'; btn(row(), 'Save').click(); await wait(900);
+                return {kept, about, after: row().querySelector('.cell-title').textContent.startsWith('A smoke finding, corrected.'), still: row().textContent.includes(name), icons: document.querySelectorAll('.addbtn > svg').length};"""
+        r = self.visit([["#findings", ["details.addpanel > summary.addbtn svg"], js]])["#findings"]
         self.assertEqual(r["errors"], []); a = r["after"]
-        self.assertEqual((a["kept"], a["about"], a["after"], a["still"]), ("A smoke claim.", True, True, True)); self.assertGreater(a["icons"], 1)
+        self.assertEqual((a["kept"], a["about"], a["after"], a["still"]), ("A smoke finding.", True, True, True)); self.assertGreater(a["icons"], 1)
 
     def test_every_add_button_uses_the_shared_piece(self):
         import re

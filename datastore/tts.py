@@ -246,7 +246,7 @@ def prepare_text(text):
     t = t.replace("|", ", ")
     t = re.sub(r"(\*\*|__|\*|_|`|~~)(?=\S)(.+?)(?<=\S)\1", r"\2", t)                 # emphasis and code marks
     t = re.sub(r"[*_`#]{2,}", " ", t)
-    t = REF.sub(lambda m: {"DOC": "the review of ", "NAR": "the narrative of ", "CAP": "the capture task for ", "CLM": "claim on ", "BIZ": "the business task for ",
+    t = REF.sub(lambda m: {"DOC": "the review of ", "NAR": "the narrative of ", "CAP": "the capture task for ", "CLM": "re-check of finding ", "BIZ": "the business task for ",
                            "ID": "the identity task for "}.get(m.group(1) or "", "") + f"evidence {int(m.group(2))}", t)
     t = re.sub(r"\b(\d{4})-(\d{2})-(\d{2})\b", _iso, t)
     t = addresses(t)                                                               # before the titles below: "Pauly Dr" is a street, "Dr. Lawrence" a doctor

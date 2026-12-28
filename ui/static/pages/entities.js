@@ -1,6 +1,7 @@
 // Entities page (route #entities): search people, businesses and addresses; open one for its facts grouped by field, with sources.
-import { h, qs, evLinks, pager, sortHead, commentsPanel, tabs, rulesBanner } from "/app.js";
+import { h, qs, evLinks, pager, sortHead, commentsPanel, tabs, rulesBanner, confidenceTag } from "/app.js";
 import { ask } from "/ask.js";
+import { statusBadge } from "/pages/findings.js";
 import { addBtn, addPanel, entityPicker } from "/add.js";
 import { captureForm } from "/capture.js";
 import { speakButton } from "/speak.js";
@@ -260,7 +261,7 @@ async function detail(root, api, id, all = false, tab = "") {
   const again = () => detail(root, api, id, all, tab);
   const main = (d.photos || [])[0];
   const hasLookups = ["Person", "Business", "Social", "Address"].includes(e.type);
-  const nConn = (d.incoming || []).length + (d.connections || []).length + (d.findings || []).length + (d.claims || []).length + (d.actions || []).length;
+  const nConn = (d.incoming || []).length + (d.connections || []).length + (d.findings || []).length + (d.actions || []).length;
   if (tab === "lookups" && !hasLookups) tab = "";
   root.replaceChildren(h("a", { class: "back", href: "#entities" }, "← Entities"), h("h2", {}, main ? h("img", { class: "avatar", src: "/api/photos/" + main.id, alt: "Photo of " + e.name, loading: "lazy" }) : h("span", { class: "avatar ph", title: e.type }, typeIcon(e.type, 30, e.name)), e.name, " ", h("span", { class: "badge pending" }, e.type)),
     rulesBanner(api, "entity", id),
@@ -271,7 +272,7 @@ async function detail(root, api, id, all = false, tab = "") {
   if (tab === "connections") {
     const list = (title, rows, link) => rows.length ? h("div", { class: "fieldblock" }, h("h2", {}, title), h("ul", { class: "runs" }, rows.map(link))) : "";
     root.append(
-      findingsBlock(d.findings || [], d.claims || []),
+      findingsBlock(d.findings || []),
       connectionsBlock(d.connections || [], id),
       list("Referenced by", d.incoming, (r) => h("li", {}, `${r.field}: `, h("a", { href: "#entities/" + r.id }, r.name), ` (${r.type})`)),
       e.type === "Social" ? ownersBlock(api, id, d.owners || [], again) : "",
@@ -702,7 +703,7 @@ function connectionsBlock(rows, id) {
     h("a", { href: "#connections/@" + id }, "Open on the connection map"));
 }
 
-// Findings and claims recorded about this entity.
+// Findings recorded about this entity: see findingsBlock.
 // Others at the same address: records in the case with an address fact at the same street address, and the other registrants a voter or court
 // record lists there (co_resident facts). Addresses stay in the case: case rules decide whether one may leave it (datastore/households.py).
 function sameAddressBlock(groups) {
@@ -716,13 +717,11 @@ function sameAddressBlock(groups) {
     h("p", { class: "small" }, "A shared address is a lead, not a relationship: confirm it before relying on it. Addresses stay in the case unless a case rule's approval lets one go."));
 }
 
-function findingsBlock(findings, claims) {
-  if (!findings.length && !claims.length) return "";
-  const box = h("div", { class: "fieldblock" }, h("h2", {}, `Findings and claims (${findings.length + claims.length})`));
-  if (findings.length) box.append(h("ul", { class: "runs" }, findings.map((f) => h("li", {}, h("span", { class: "badge pending" }, f.category || "finding"), " ", f.status ? h("span", { class: "badge new" }, f.status) : "", " ", f.id ? h("a", { href: "#findings/" + f.id }, h("strong", {}, f.issue)) : h("strong", {}, f.issue), f.role ? ` (${f.role})` : "",
-    f.detail ? h("div", { class: "small" }, f.detail) : "", f.notified ? h("div", { class: "small" }, "Told: " + f.notified) : "", h("div", { class: "small" }, evLinks(f.source_evidence))))));
-  if (claims.length) box.append(h("ul", { class: "runs" }, claims.map((c) => h("li", {}, h("a", { href: "#findings/claims/" + encodeURIComponent(c.ref) }, c.ref), ` ${c.claim} `, h("span", { class: "badge " + (c.status === "supported" ? "complete" : "new") }, `${c.status}, ${c.confidence}`), h("div", { class: "small" }, evLinks(c.source_evidence))))));
-  return box;
+function findingsBlock(findings) {
+  if (!findings.length) return "";
+  return h("div", { class: "fieldblock" }, h("h2", {}, `Findings (${findings.length})`), h("ul", { class: "runs" }, findings.map((f) => h("li", {}, statusBadge(f.status), " ", f.category ? h("span", { class: "badge" }, f.category) : "", " ",
+    h("a", { href: "#findings/" + f.id }, h("strong", {}, f.issue)), f.role ? ` (${f.role})` : "", f.confidence !== "unrated" ? [" ", confidenceTag(f.confidence)] : "",
+    f.detail ? h("div", { class: "small" }, f.detail) : "", f.notified ? h("div", { class: "small" }, "Told: " + f.notified) : "", h("div", { class: "small" }, f.ref, f.source_evidence ? " · " : "", evLinks(f.source_evidence))))));
 }
 
 // Every evidence item any of this entity's facts cites, with titles, so the sources are one click away.

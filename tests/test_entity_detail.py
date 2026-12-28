@@ -17,7 +17,7 @@ class Detail(unittest.TestCase):
         store.add_fact(con, cls.p, "salary", "50000", evidence="EV-0002", loaded_from="t", record_ref="r1")
         con.execute("INSERT INTO links(id,a_entity_id,b_entity_id,kind,status,basis,created) VALUES ('l1',?,?,'employer','confirmed','listed on the filing','2025-01-01')", (cls.p, cls.b))
         con.execute("INSERT INTO findings(id,entity_id,category,status,role,issue,detail,record_ref,loaded_from) VALUES ('f1',?,'note','open','member','Missing form','Not on file','f:1','t')", (cls.p,))
-        con.execute("INSERT INTO claims(id,ref,claim,status,confidence,subject_entity_id,loaded_from) VALUES ('c1','C-0001','Ann Able chaired the board','draft','low',?,'t')", (cls.p,))
+        con.execute("INSERT INTO findings(id,ref,issue,status,confidence,entity_id,record_ref,loaded_from) VALUES ('c1','C-0001','Ann Able chaired the board','tip','low',?,'c1','t')", (cls.p,))
         bid, _ = boards.create(con, "Example School Board", "Example City Schools")
         store.upsert_board_note(con, "src", "v1", "vote", "2025-01-14", "Item", "Motion", mover="Ann Able", seconder="Bob Baker", ballots_json=json.dumps({"Ann Able": "Yes", "Bob Baker": "No"}), board_id=bid)
         store.upsert_board_note(con, "src", "v2", "vote", "2025-02-11", "Item 2", "Motion 2", mover="Bob Baker", ballots_json=json.dumps({"Ann Able": "Yes", "Bob Baker": "Yes"}), board_id=bid)
@@ -40,8 +40,8 @@ class Detail(unittest.TestCase):
         s, d = self.get(f"/api/entities/{self.p}")
         self.assertEqual(s, 200)
         self.assertEqual([(c["kind"], c["other_name"], c["status"], c["direction"]) for c in d["connections"]], [("employer", "Acme LLC", "confirmed", "out")])
-        self.assertEqual([f["issue"] for f in d["findings"]], ["Missing form"])
-        self.assertEqual([c["ref"] for c in d["claims"]], ["C-0001"])
+        self.assertIn("Missing form", [f["issue"] for f in d["findings"]])
+        self.assertIn(("C-0001", "tip"), [(c["ref"], c["status"]) for c in d["findings"]])
         b = d["board_activity"][0]
         self.assertEqual((b["board"], b["roll_calls"], b["moved"], b["seconded"], b["first"], b["last"]), ("Example School Board", 2, 1, 0, "2025-01-14", "2025-02-11"))
         # the other side of the connection sees it as incoming

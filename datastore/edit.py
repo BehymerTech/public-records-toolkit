@@ -162,12 +162,11 @@ REFS = (("facts from other entities that point at it", "SELECT COUNT(*) FROM fac
         ("actions", "SELECT COUNT(*) FROM actions WHERE subject_entity_id=?1 OR to_entity_id=?1"),
         ("board notes", "SELECT COUNT(*) FROM board_notes WHERE entity_id=?1"),
         ("findings", "SELECT COUNT(*) FROM findings WHERE entity_id=?1"),
-        ("claims", "SELECT COUNT(*) FROM claims WHERE subject_entity_id=?1"),
         ("photos", "SELECT COUNT(*) FROM entity_photos WHERE entity_id=?1"),
         ("board bands", "SELECT COUNT(*) FROM board_bands WHERE board_id=?1"),
         ("notes on this board", "SELECT COUNT(*) FROM board_notes WHERE board_id=?1 AND entity_id IS NOT ?1"))
 # What a forced delete does with each: these are about the record and go with it; everything else stands on its own, so it stays and only stops naming the record.
-FORCE_REMOVES = ("connections", "findings", "claims", "photos", "board bands")
+FORCE_REMOVES = ("connections", "findings", "photos", "board bands")
 REF_TABLES = {"photos": "entity_photos", "board bands": "board_bands"}     # tables an older case may not have yet
 
 def references(con, eid):
@@ -190,12 +189,12 @@ def _rows(con, table, where, args):
     return [dict(zip(cols, r)) for r in cur.fetchall()]
 
 def _force(con, eid, name, actor=""):
-    """Clear everything that points at an entity. Connections, findings, claims, photos and board bands are removed, with their comments; actions, board notes and
+    """Clear everything that points at an entity. Connections, findings, photos and board bands are removed, with their comments; actions, board notes and
     other records' facts are kept and stop naming it. Returns (removed, kept): the removed rows in full and what was detached, for the log."""
     from . import caserules, triage
     removed, kept = {}, {}
     for label, table, where, ttype in (("connections", "links", "a_entity_id=?1 OR b_entity_id=?1", "link"), ("findings", "findings", "entity_id=?1", "finding"),
-                                       ("claims", "claims", "subject_entity_id=?1", "claim"), ("photos", "entity_photos", "entity_id=?1", ""), ("board bands", "board_bands", "board_id=?1", "")):
+                                       ("photos", "entity_photos", "entity_id=?1", ""), ("board bands", "board_bands", "board_id=?1", "")):
         rows = _rows(con, table, where, (eid,)) if _has(con, table) else []
         if not rows:
             continue

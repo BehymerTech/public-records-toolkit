@@ -6,7 +6,7 @@ import { icon } from "/icons.js";
 export function addBtn(label, kind = "secondary", attrs = {}) {
   return h("button", { type: "button", class: kind + " addbtn", ...attrs }, icon("plus", 18), h("span", {}, label));
 }
-// addPanel("Add a claim", form) opens the form for adding; the plus turns into a cross while it is open.
+// addPanel("Add a finding", form) opens the form for adding; the plus turns into a cross while it is open.
 export function addPanel(label, ...kids) {
   return h("details", { class: "addpanel" }, h("summary", { class: "addbtn" }, icon("plus", 18), h("span", {}, label)), h("div", { class: "addbody" }, kids));
 }

@@ -21,4 +21,4 @@ A shared address is a lead, not a relationship. Home addresses stay in the case:
 - Two people with the same name and different birth years are two people.
 
 ## Related
-- [From evidence to findings to claims](workflow-findings.md)
+- [From a tip to a supported finding](workflow-findings.md)

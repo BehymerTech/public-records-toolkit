@@ -1,7 +1,7 @@
 """Packets: chosen findings turned into a report for someone outside the case (counsel, a reporter, an agency), with what each finding rests on
 and the chain of custody of every evidence item it cites. Standard library only (Chrome or Chromium, when present, prints the PDF).
 
-    REPORT.md / REPORT.html / REPORT.pdf   the findings in the order chosen, each with its subject, status, detail, the claims resting on it and its
+    REPORT.md / REPORT.html / REPORT.pdf   the findings in the order chosen, each with its subject, status, detail, the findings it rests on and its
                                            sources as numbered evidence references (E1, E2 ...); then an evidence appendix: title, tier, where it came
                                            from, when collected, the SHA-256 of each original and its chain of custody
     CUSTODY.csv                            every custody event of every cited item
@@ -25,7 +25,7 @@ def _rows(con, sql, args=()):
     return [dict(zip(cols, r)) for r in cur.fetchall()]
 
 def collect(con, finding_ids, signoffs=None, include_originals=False):
-    """The findings, their claims and evidence, and what the case rules say. Raises ValueError with a plain message."""
+    """The findings, what they rest on, their evidence, and what the case rules say. Raises ValueError with a plain message."""
     ids = [str(x) for x in (finding_ids or [])][:MAX_FINDINGS + 1]
     if not ids:
         raise ValueError("choose at least one finding")
@@ -33,15 +33,15 @@ def collect(con, finding_ids, signoffs=None, include_originals=False):
         raise ValueError(f"a packet holds at most {MAX_FINDINGS} findings")
     findings = []
     for fid in dict.fromkeys(ids):
-        f = _rows(con, """SELECT f.id, f.entity_id, f.category, f.status, f.role, f.issue, f.detail, f.source_evidence, f.tier, f.updated, e.name AS entity_name, e.type AS entity_type
+        f = _rows(con, """SELECT f.id, f.entity_id, f.category, f.status, f.role, f.issue, f.detail, f.source_evidence, f.tier, f.updated, f.ref, f.confidence, f.basis, f.result, e.name AS entity_name, e.type AS entity_type
                           FROM findings f LEFT JOIN entities e ON e.id=f.entity_id WHERE f.id=?""", (fid,))
         if not f:
             raise ValueError("no such finding: " + fid)
         f = f[0]
-        f["claims"] = _rows(con, """SELECT c.ref, c.claim, c.status, c.confidence, c.basis, c.source_evidence FROM claims c JOIN claim_findings cf ON cf.claim_id=c.id
-                                    WHERE cf.finding_id=? ORDER BY c.ref""", (fid,))
+        f["rests_on"] = _rows(con, """SELECT o.ref, o.issue, o.status, o.confidence, o.basis, o.source_evidence FROM findings o JOIN finding_support s ON s.rests_on=o.id
+                                      WHERE s.finding_id=? ORDER BY o.ref""", (fid,))
         findings.append(f)
-    evs = list(dict.fromkeys(x for f in findings for src in [f["source_evidence"]] + [c["source_evidence"] for c in f["claims"]] for x in EV_RE.findall(src or "")))
+    evs = list(dict.fromkeys(x for f in findings for src in [f["source_evidence"]] + [c["source_evidence"] for c in f["rests_on"]] for x in EV_RE.findall(src or "")))
     if len(evs) > MAX_EVIDENCE:
         raise ValueError(f"these findings cite {len(evs)} evidence items; choose fewer (at most {MAX_EVIDENCE})")
     evidence, total = [], 0
@@ -90,9 +90,9 @@ def markdown(sel, title, audience="", intro="", today=None):
         if f["detail"]:
             out += [f["detail"], ""]
         out += [f"Sources: {_refs(f['source_evidence'], num)}", ""]
-        for c in f["claims"]:
-            out += [f"- Claim {c['ref']} ({c['status']}, confidence {c['confidence']}): {c['claim']}" + (f" Basis: {c['basis']}" if c["basis"] else "") + f" Sources: {_refs(c['source_evidence'], num)}"]
-        if f["claims"]:
+        for c in f["rests_on"]:
+            out += [f"- Rests on {c['ref']} ({c['status']}, confidence {c['confidence']}): {c['issue']}" + (f" Basis: {c['basis']}" if c["basis"] else "") + f" Sources: {_refs(c['source_evidence'], num)}"]
+        if f["rests_on"]:
             out.append("")
     out += ["## Evidence", ""]
     for e in sel["evidence"]:

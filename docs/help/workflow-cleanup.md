@@ -7,7 +7,7 @@
 2. In a fact table use **edit** to correct the value, note or date, or **delete** to remove it. Use **Add a fact by hand** for something a source missed.
 3. If two entities are the same, do not rename one to match: select both on the Entities list and use **Join**.
 4. To delete an entity, use **Delete…**. If anything still points at it, the dialog lists what, and **Delete** stays off until you tick **Force delete**:
-   - Deleted with it: its connections (automatic ones too), findings, claims, photos and board bands, and the comments on them.
+   - Deleted with it: its connections (automatic ones too), findings, photos and board bands, and the comments on them.
    - Kept, but no longer naming it: tasks and records requests, board notes, and facts on other entities.
    - Rules on the entity, its connections or its findings are turned off.
 5. Open **Edit history** to see every change with its before and after values.

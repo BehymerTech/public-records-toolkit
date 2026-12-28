@@ -132,7 +132,7 @@ def merge(con, keep_id, lose_ids, how="ui"):
             lost = dict(zip(("id", "type", "name", "raw_name", "name_key", "description", "source_evidence", "updated"),
                             con.execute("SELECT id,type,name,raw_name,name_key,description,source_evidence,updated FROM entities WHERE id=?", (lid,)).fetchone()))
             snap = {"entity": lost, "facts": [], "related": [], "actions_subject": [], "actions_to": [], "board_notes": [], "dropped": [],
-                    "findings": [], "claims": [], "links_a": [], "links_b": [], "comments": [], "aliases": []}
+                    "findings": [], "links_a": [], "links_b": [], "comments": [], "aliases": []}
             cols = [r[1] for r in con.execute("PRAGMA table_info(facts)")]
             for row in con.execute("SELECT * FROM facts WHERE entity_id=?", (lid,)).fetchall():
                 try:
@@ -150,7 +150,7 @@ def merge(con, keep_id, lose_ids, how="ui"):
             con.execute("UPDATE actions SET subject_entity_id=? WHERE subject_entity_id=?", (keep_id, lid))
             con.execute("UPDATE actions SET to_entity_id=? WHERE to_entity_id=?", (keep_id, lid))
             con.execute("UPDATE board_notes SET entity_id=? WHERE entity_id=?", (keep_id, lid))
-            for key, sql in (("findings", "SELECT id FROM findings WHERE entity_id=?"), ("claims", "SELECT id FROM claims WHERE subject_entity_id=?"),
+            for key, sql in (("findings", "SELECT id FROM findings WHERE entity_id=?"),
                              ("links_a", "SELECT id FROM links WHERE a_entity_id=?"), ("links_b", "SELECT id FROM links WHERE b_entity_id=?"),
                              ("comments", "SELECT id FROM comments WHERE target_type='entity' AND target_id=?"),
                              ("aliases", "SELECT id FROM entity_aliases WHERE entity_id=?")):
@@ -170,7 +170,6 @@ def merge(con, keep_id, lose_ids, how="ui"):
             snap["links_a"] = [i for i in snap["links_a"] if i not in {d["id"] for d in snap["dropped_links"]}]
             snap["links_b"] = [i for i in snap["links_b"] if i not in {d["id"] for d in snap["dropped_links"]}]
             con.execute("UPDATE findings SET entity_id=? WHERE entity_id=?", (keep_id, lid))
-            con.execute("UPDATE claims SET subject_entity_id=? WHERE subject_entity_id=?", (keep_id, lid))
             con.execute("UPDATE links SET a_entity_id=? WHERE a_entity_id=?", (keep_id, lid))
             con.execute("UPDATE links SET b_entity_id=? WHERE b_entity_id=?", (keep_id, lid))
             con.execute("UPDATE comments SET target_id=? WHERE target_type='entity' AND target_id=?", (keep_id, lid))
@@ -232,7 +231,7 @@ def undo(con, merge_id):
     for d in snap["dropped"]:
         cols = list(d)
         con.execute(f"INSERT OR IGNORE INTO facts({','.join(cols)}) VALUES ({','.join('?' * len(cols))})", [d[c] for c in cols])
-    for key, sql in (("findings", "UPDATE findings SET entity_id=? WHERE id=?"), ("claims", "UPDATE claims SET subject_entity_id=? WHERE id=?"),
+    for key, sql in (("findings", "UPDATE findings SET entity_id=? WHERE id=?"), ("claims", "UPDATE findings SET entity_id=? WHERE id=?"),
                      ("links_a", "UPDATE links SET a_entity_id=? WHERE id=?"), ("links_b", "UPDATE links SET b_entity_id=? WHERE id=?"),
                      ("comments", "UPDATE comments SET target_id=? WHERE id=?"), ("aliases", "UPDATE entity_aliases SET entity_id=? WHERE id=?")):
         for rid in snap.get(key, []):

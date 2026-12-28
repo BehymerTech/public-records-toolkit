@@ -19,7 +19,7 @@ Nothing under a title is bigger than it, and a topic does not repeat the page's 
 ## Buttons
 | Kind | Markup | Use |
 |---|---|---|
-| Main | `button.primary` | The one thing the form or card is for, when there is nothing to weigh against it: *Run now*, *Add claim*, *Search*. One per row. |
+| Main | `button.primary` | The one thing the form or card is for, when there is nothing to weigh against it: *Run now*, *Add finding*, *Search*. One per row. |
 | Other | `button.secondary` | Everything else: Preview, Edit, Test, a Delete in a list (it asks first). |
 | Goes ahead | `button.go` (green) | The yes in a decision: Save beside Cancel, Accept, Apply, Keep, Join. |
 | Backs out | `button.stop` (amber) | The way out that changes nothing: Cancel, Keep editing. |
@@ -37,8 +37,8 @@ Anything that adds a record, a row, a person or a file carries the circled plus 
 
 | Piece | Use |
 |---|---|
-| `addPanel("Add a claim", form)` | The fold-out that holds a form for adding. It looks like a button; the plus turns into a cross while it is open. It sits above the list it adds to. |
-| `addBtn("Add claim", "primary")` | The button that does the adding. `primary` in its own form, `secondary` (the default) beside fields, `link` inside a table row or text. |
+| `addPanel("Add a finding or tip", form)` | The fold-out that holds a form for adding. It looks like a button; the plus turns into a cross while it is open. It sits above the list it adds to. |
+| `addBtn("Add finding", "primary")` | The button that does the adding. `primary` in its own form, `secondary` (the default) beside fields, `link` inside a table row or text. |
 | `entityPicker(api, { label, types, initial, create, onChange })` | Choosing a person, business, address or account. `create: true` also offers **Add a new entity**, for when the case does not hold it yet. |
 
 - The words are always "Add" and what: *Add a rule* on the fold-out, *Add rule* on the button. Not *New*, *Create*, *Record* or a bare *+*.
@@ -85,3 +85,7 @@ The colours are a traffic light, like the confidence labels, and always mean the
 - Below 820 pixels wide, buttons are at least 44 pixels high and rows wrap. Fields use 16 pixel text, or an iPhone zooms in on them.
 - Check a new page at 390 pixels wide as well as on a desktop.
 - An installed app on a phone or tablet has no find of its own: `ui/static/find.js` searches the text in `#page`. Show text as text, not as a picture or in a frame, so it can be found.
+
+## Findings
+- Show a finding's status with `statusBadge(status)` from `pages/findings.js`, never a badge of your own: the seven statuses, their meaning and their colours are defined there once. A tip has a dashed outline, so what is only said never looks like what is shown.
+- A page that lists records opens with one or two sentences saying what they are.

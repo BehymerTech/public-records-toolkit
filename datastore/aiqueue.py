@@ -146,30 +146,31 @@ def queue_reviews(con, ev_ids=None, note="", actor=""):
 
 def generate(con, doc_days=3):
     """Add tasks the AI pass should work, without duplicating any: one document review per evidence item collected in the last `doc_days` days (older material is not swept
-    unless a person queues it), and one re-check per claim whose support has moved. Returns {"documents": n, "claims": n}."""
-    out = {"documents": 0, "claims": 0}
+    unless a person queues it), and one re-check per finding whose support has moved. Returns {"documents": n, "findings": n}."""
+    out = {"documents": 0, "findings": 0}
     since = (datetime.date.today() - datetime.timedelta(days=doc_days)).isoformat()
     own_task = ('%"connector": "workflow-business-exemption"%',)        # a tax-exempt lookup: its BIZ task already holds what it found
     for ev, title in con.execute("SELECT ev_id, title FROM evidence v WHERE collected>=? AND NOT EXISTS (SELECT 1 FROM evidence_events x WHERE x.ev_id=v.ev_id AND x.detail LIKE ?) ORDER BY ev_id",
                                  (since,) + own_task).fetchall():
         out["documents"] += add_task(con, f"Review {ev} for findings, facts and connections: {title[:120]}", DOC_NEXT, source_evidence=ev, ref=f"DOC-{ev}") is not None
-    for cid, ref, claim, status, ev, upd in con.execute("SELECT id, ref, claim, status, source_evidence, COALESCE(updated,'') FROM claims WHERE status IN ('draft','supported')").fetchall():
-        problems = claim_problems(con, cid, ev, upd)
+    for fid, ref, issue, ev, upd in con.execute("""SELECT id, ref, issue, source_evidence, COALESCE(updated,'') FROM findings f WHERE status IN ('tip','supported')
+                                                   OR (status='open' AND EXISTS (SELECT 1 FROM finding_support s WHERE s.finding_id=f.id))""").fetchall():
+        problems = finding_problems(con, fid, ev, upd)
         if problems:
-            out["claims"] += add_task(con, f"Re-check claim {ref}: {claim[:120]}", "Problems found: " + "; ".join(problems) + ". Say whether the claim still holds, and what would change it.", source_evidence=ev, ref=f"CLM-{ref}") is not None
+            out["findings"] += add_task(con, f"Re-check finding {ref}: {issue[:120]}", "Problems found: " + "; ".join(problems) + ". Say whether the finding still holds, and what would change it.", source_evidence=ev, ref=f"CLM-{ref}") is not None
     return out
 
-def claim_problems(con, claim_id, source_evidence, claim_updated):
-    """Why a claim may no longer rest on what it was built from: a cited evidence item that does not exist, or a finding it rests on that changed or was cleared after the claim."""
+def finding_problems(con, finding_id, source_evidence, updated):
+    """Why a finding may no longer hold: a cited evidence item that does not exist, or a finding it rests on that changed or was cleared after it was written."""
     out = []
     for ev in re.findall(r"EV-\d{4}", source_evidence or ""):
         if con.execute("SELECT 1 FROM evidence WHERE ev_id=?", (ev,)).fetchone() is None:
             out.append(f"{ev} is not in the case")
-    for status, cat, upd in con.execute("SELECT f.status, f.category, COALESCE(f.updated,'') FROM claim_findings cf JOIN findings f ON f.id=cf.finding_id WHERE cf.claim_id=?", (claim_id,)).fetchall():
-        if status == "cleared" or cat in ("cleared", "not-needed"):
-            out.append("a finding it rests on is now cleared")
-        elif upd and claim_updated and upd > claim_updated:
-            out.append("a finding it rests on changed after the claim was written")
+    for status, upd in con.execute("SELECT o.status, COALESCE(o.updated,'') FROM finding_support s JOIN findings o ON o.id=s.rests_on WHERE s.finding_id=?", (finding_id,)).fetchall():
+        if status in ("cleared", "retracted"):
+            out.append(f"a finding it rests on is now {status}")
+        elif upd and updated and upd > updated:
+            out.append("a finding it rests on changed after this one was written")
     return sorted(set(out))
 
 def _county_records(con, ev_ids):
@@ -234,7 +235,7 @@ def context(con, row):
         a["subject"] = {"name": name[0], "type": name[1]} if name else None
         from . import casequery
         rec = casequery.entity(con, a["subject_entity_id"], fact_cap=150)       # everything the case holds on the record, not just a few facts
-        a["subject_record"] = {k: rec.get(k) for k in ("aliases", "tags", "description", "case_rules", "deceased", "facts_shown", "connections", "findings", "claims", "open_tasks")}
+        a["subject_record"] = {k: rec.get(k) for k in ("aliases", "tags", "description", "case_rules", "deceased", "facts_shown", "connections", "findings", "open_tasks")}
         a["subject_record"]["connections"] = (rec.get("connections") or [])[:120]
         a["subject_facts"] = [{k: f.get(k) for k in ("field", "value", "date", "date_end", "evidence", "related")} for f in (rec.get("facts") or [])]
     del a["subject_entity_id"]

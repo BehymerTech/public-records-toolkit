@@ -45,7 +45,7 @@
     "id": "findings",
     "title": "Findings",
     "module": "/pages/findings.js",
-    "description": "Findings about people and organizations, and the claims the work rests on."
+    "description": "What is known, or said, about people and organizations, and what it rests on."
   },
   {
     "id": "documents",

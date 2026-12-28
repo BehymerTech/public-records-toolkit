@@ -114,8 +114,7 @@ def register(routes, ctx):
                           CASE WHEN l.a_entity_id=? THEN 'out' ELSE 'in' END AS direction
                    FROM links l JOIN entities o ON o.id=CASE WHEN l.a_entity_id=? THEN l.b_entity_id ELSE l.a_entity_id END
                    WHERE (l.a_entity_id=? OR l.b_entity_id=?) AND l.kind!='account of' ORDER BY o.name LIMIT 200""", (e["id"],) * 4)]
-            findings = [dict(r) for r in con.execute("SELECT id, category, status, role, issue, detail, notified, source_evidence, tier FROM findings WHERE entity_id=? ORDER BY category, issue LIMIT 100", (e["id"],))]
-            claims = [dict(r) for r in con.execute("SELECT id, ref, claim, status, confidence, source_evidence FROM claims WHERE subject_entity_id=? ORDER BY ref LIMIT 100", (e["id"],))]
+            findings = [dict(r) for r in con.execute("SELECT id, ref, category, status, confidence, role, issue, detail, notified, source_evidence, tier FROM findings WHERE entity_id=? ORDER BY category, issue LIMIT 100", (e["id"],))]
             cited = sorted({x for src in [e["source_evidence"]] + [r[0] for r in con.execute("SELECT DISTINCT source_evidence FROM facts WHERE entity_id=?", (e["id"],))]
                             for x in EV_RE.findall(src or "")})[:300]
             evidence = [dict(r) for r in con.execute(f"SELECT ev_id, title, type, tier, collected FROM evidence WHERE ev_id IN ({','.join('?' * len(cited))}) ORDER BY ev_id", cited)] if cited else []
@@ -126,7 +125,7 @@ def register(routes, ctx):
                     r = con.execute("""SELECT SUM(ballots_json LIKE ? ESCAPE '\\'), SUM(mover=?), SUM(seconder=?), MIN(meeting_date), MAX(meeting_date) FROM board_notes WHERE board_id=? AND kind='vote'""",
                                     ('%"' + _db.like(e["name"])[1:-1] + '":%', e["name"], e["name"], bid)).fetchone()
                     board.append({"board_id": bid, "board": bname, "roll_calls": r[0] or 0, "moved": r[1] or 0, "seconded": r[2] or 0, "first": r[3], "last": r[4]})
-            return 200, {"entity": dict(e), "aliases": aliases, "facts": groups, "connections": connections, "findings": findings, "claims": claims, "evidence_cited": evidence, "board_activity": board, "incoming": incoming, "actions": actions, "board_notes": notes,
+            return 200, {"entity": dict(e), "aliases": aliases, "facts": groups, "connections": connections, "findings": findings, "evidence_cited": evidence, "board_activity": board, "incoming": incoming, "actions": actions, "board_notes": notes,
                          "owners": owners, "accounts": accounts, "tags": tags.of_entities(con, [e["id"]])[e["id"]],
                          "photos": photos.of_entities(con, [e["id"]])[e["id"]], "narrative_task": narrative.task(con, e["id"]),
                          "same_address": households.same_address(con, e["id"]) if e["type"] in ("Person", "Business") else []}

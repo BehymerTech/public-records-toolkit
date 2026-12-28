@@ -80,7 +80,7 @@ class Edit(unittest.TestCase):
         lid, fid, cid, aid, nar = new(), new(), new(), new(), new()
         c.execute("INSERT INTO links(id,a_entity_id,b_entity_id,kind,note) VALUES (?,?,?,'employed by','auto:employment')", (lid, self.p, b))
         c.execute("INSERT INTO findings(id,entity_id,issue,record_ref) VALUES (?,?,'x','r1')", (fid, b))
-        c.execute("INSERT INTO claims(id,ref,claim,subject_entity_id) VALUES (?,'C-1','y',?)", (cid, b))
+        c.execute("INSERT INTO findings(id,ref,issue,entity_id,record_ref) VALUES (?,'C-1','y',?,'r2')", (cid, b))
         c.execute("INSERT INTO comments(id,target_type,target_id,body,created) VALUES (?,'finding',?,'said','2026-01-01')", (new(), fid))
         c.execute("INSERT INTO actions(id,ref,kind,title,status,to_entity_id) VALUES (?,'7','records_request','Ask','pending',?)", (aid, b))
         c.execute("INSERT INTO actions(id,ref,kind,title,status,subject_entity_id) VALUES (?,?,'follow_up','Narrative','new',?)", (nar, "NAR-" + b[:8], b))
@@ -88,15 +88,15 @@ class Edit(unittest.TestCase):
         with self.assertRaises(ValueError):
             edit.delete_entity(c, b)
         out = edit.delete_entity(c, b, force=True, actor="pat"); c.commit()
-        self.assertEqual(out["removed"], {"connections": 1, "findings": 1, "comments": 1, "claims": 1})
+        self.assertEqual(out["removed"], {"connections": 1, "findings": 2, "comments": 1})
         self.assertEqual(out["detached"], {"actions": 2, "facts from other entities": 1})
-        for t, i in (("entities", b), ("links", lid), ("findings", fid), ("claims", cid)):
+        for t, i in (("entities", b), ("links", lid), ("findings", fid), ("findings", cid)):
             self.assertIsNone(c.execute(f"SELECT 1 FROM {t} WHERE id=?", (i,)).fetchone(), t)
         self.assertEqual(c.execute("SELECT status, to_entity_id FROM actions WHERE id=?", (aid,)).fetchone(), ("pending", None))       # the request itself is kept
         self.assertEqual(c.execute("SELECT status FROM actions WHERE id=?", (nar,)).fetchone()[0], "complete")
         self.assertEqual(c.execute("SELECT value, related_entity_id FROM facts WHERE entity_id=? AND field='works_for'", (self.p,)).fetchone(), ("Acme", None))
         d = edit.history(c, b)[0]["detail"]
-        self.assertEqual((d["forced_by"], d["removed"]["findings"][0]["issue"], d["removed"]["connections"][0]["id"]), ("pat", "x", lid))
+        self.assertEqual((d["forced_by"], sorted(x["issue"] for x in d["removed"]["findings"]), d["removed"]["connections"][0]["id"]), ("pat", ["x", "y"], lid))
         self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(), [])
 
     def test_account_platform_and_handle_edits_keep_name_and_key_in_step(self):

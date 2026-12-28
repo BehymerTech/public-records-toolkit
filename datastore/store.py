@@ -214,10 +214,9 @@ def _migrate(con):
         con.execute("""CREATE TRIGGER IF NOT EXISTS actions_created AFTER INSERT ON actions WHEN NEW.created IS NULL
                        BEGIN UPDATE actions SET created=date('now','localtime') WHERE id=NEW.id; END""")
     _allow_findings_in_enrichments(con)
+    from . import findings
+    findings.migrate(con)                          # claims became findings (Dec. 2026)
     _allow_reference_only_rules(con)
-    fcols = {r[1] for r in con.execute("PRAGMA table_info(findings)")}
-    if fcols and "status_manual" not in fcols:
-        con.execute("ALTER TABLE findings ADD COLUMN status_manual INTEGER NOT NULL DEFAULT 0")     # 1 = a person set the status; a reload of the source file keeps it
     fcols_ = {r[1] for r in con.execute("PRAGMA table_info(facts)")}
     if fcols_ and "date_end" not in fcols_:
         con.execute("ALTER TABLE facts ADD COLUMN date_end TEXT")                       # the end of a span: a title held from date to date_end ('present' if current)

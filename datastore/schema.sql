@@ -188,7 +188,7 @@ CREATE TABLE IF NOT EXISTS findings (
   id              TEXT PRIMARY KEY,                         -- uuid4
   entity_id       TEXT REFERENCES entities(id),
   category        TEXT NOT NULL DEFAULT '',                 -- e.g. pending, discipline, note
-  status          TEXT NOT NULL DEFAULT '',                 -- e.g. pending, recent, resolved
+  status          TEXT NOT NULL DEFAULT '',                 -- tip | open | supported | disputed | retracted | closed | cleared (datastore/findings.py)
   role            TEXT NOT NULL DEFAULT '',
   issue           TEXT NOT NULL DEFAULT '',
   detail          TEXT NOT NULL DEFAULT '',
@@ -198,49 +198,36 @@ CREATE TABLE IF NOT EXISTS findings (
   record_ref      TEXT NOT NULL,
   updated         TEXT,
   loaded_from     TEXT NOT NULL DEFAULT '',
+  ref             TEXT NOT NULL DEFAULT '',                 -- F-0001; C-0001 for one that began as a claim; a trigger fills an empty one
+  confidence      TEXT NOT NULL DEFAULT 'unrated',          -- unrated | low | medium | high
+  basis           TEXT NOT NULL DEFAULT '',                 -- how it is known: the document, the command that was run
+  result          TEXT NOT NULL DEFAULT '',                 -- what that showed
+  status_note     TEXT NOT NULL DEFAULT '',                 -- the status word as the source wrote it, when it is not one of ours
+  status_manual   INTEGER NOT NULL DEFAULT 0,               -- 1 = a person set the status; a reload of the source file keeps it
+  edited          INTEGER NOT NULL DEFAULT 0,               -- 1 = a person changed its text; a reload leaves it alone
+  created         TEXT,
   UNIQUE (loaded_from, record_ref)
 );
 CREATE INDEX IF NOT EXISTS idx_findings_entity ON findings(entity_id);
 
--- Claims: statements the work relies on, with how each is known. A claim cannot be 'supported' without a basis and evidence.
-CREATE TABLE IF NOT EXISTS claims (
-  id                TEXT PRIMARY KEY,                       -- uuid4
-  ref               TEXT NOT NULL,                          -- C-0001 for claims made here; the ledger's claim_id for imported ones
-  claim             TEXT NOT NULL,
-  status            TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','supported','disputed','retracted')),
-  confidence        TEXT NOT NULL DEFAULT 'unrated' CHECK (confidence IN ('unrated','low','medium','high')),
-  tier              TEXT NOT NULL DEFAULT '',
-  subject_entity_id TEXT REFERENCES entities(id),
-  source_evidence   TEXT NOT NULL DEFAULT '',
-  basis             TEXT NOT NULL DEFAULT '',               -- how it is known: the document, the command that was run
-  result            TEXT NOT NULL DEFAULT '',               -- what that produced
-  derived_from      TEXT NOT NULL DEFAULT '',               -- refs of claims this one rests on, '; '-separated
-  created           TEXT,
-  updated           TEXT,
-  loaded_from       TEXT NOT NULL DEFAULT '',
-  UNIQUE (loaded_from, ref)
-);
-CREATE INDEX IF NOT EXISTS idx_claims_status ON claims(status);
-
--- Finding lifecycle: every status change made from the Findings page (one row per finding per change). A status set by hand is kept when the source file is reloaded.
-CREATE TABLE IF NOT EXISTS finding_history (
-  id          TEXT PRIMARY KEY,
-  finding_id  TEXT NOT NULL,
+-- What each finding says was changed by hand: one row per save. changes is JSON {field: [before, after]}; the entity is written by name.
+CREATE TABLE IF NOT EXISTS finding_edits (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  finding_id  TEXT NOT NULL,                              -- not a foreign key: the history outlives a deleted finding
   changed_at  TEXT NOT NULL,
-  old_status  TEXT NOT NULL DEFAULT '',
-  new_status  TEXT NOT NULL DEFAULT '',
-  how         TEXT NOT NULL DEFAULT ''                  -- ui | bulk
+  actor       TEXT NOT NULL DEFAULT '',
+  changes     TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_finding_history ON finding_history(finding_id, changed_at);
+CREATE INDEX IF NOT EXISTS idx_finding_edits ON finding_edits(finding_id, changed_at);
 
--- Which findings a claim rests on (many to many). Both sides keep their ids across reloads, so the link survives.
-CREATE TABLE IF NOT EXISTS claim_findings (
-  claim_id   TEXT NOT NULL REFERENCES claims(id) ON DELETE CASCADE,
+-- Which findings a finding rests on (many to many).
+CREATE TABLE IF NOT EXISTS finding_support (
   finding_id TEXT NOT NULL REFERENCES findings(id) ON DELETE CASCADE,
+  rests_on   TEXT NOT NULL REFERENCES findings(id) ON DELETE CASCADE,
   created    TEXT,
-  PRIMARY KEY (claim_id, finding_id)
+  PRIMARY KEY (finding_id, rests_on)
 );
-CREATE INDEX IF NOT EXISTS idx_claim_findings_finding ON claim_findings(finding_id);
+CREATE INDEX IF NOT EXISTS idx_finding_support_on ON finding_support(rests_on);
 
 -- Data tables: CSV files loaded as-is into their own tables (t_<name>) so they can be browsed and searched. Every column is text.
 CREATE TABLE IF NOT EXISTS data_tables (
@@ -643,13 +630,3 @@ CREATE TABLE IF NOT EXISTS case_synopsis (
   author  TEXT NOT NULL DEFAULT '',
   at      TEXT NOT NULL
 );
-
--- Every change a person made to a claim: what the fields said before and after.
-CREATE TABLE IF NOT EXISTS claim_history (
-  id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  claim_id    TEXT NOT NULL REFERENCES claims(id) ON DELETE CASCADE,
-  changed_at  TEXT NOT NULL,
-  actor       TEXT NOT NULL DEFAULT '',
-  changes     TEXT NOT NULL                                   -- JSON: {field: [before, after]}; the entity is written by name
-);
-CREATE INDEX IF NOT EXISTS idx_claim_history ON claim_history(claim_id, id);

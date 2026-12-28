@@ -432,9 +432,9 @@ def undo(con, enrich_id, actor=""):
     if r is None or r[3] != "applied":
         return False
     if r[1] == "finding":
-        if con.execute("SELECT 1 FROM claim_findings WHERE finding_id=?", (r[4],)).fetchone():
-            return False                                                  # a claim now rests on it: not removed from under the claim
-        con.execute("DELETE FROM finding_history WHERE finding_id=?", (r[4],))
+        if con.execute("SELECT 1 FROM finding_support WHERE rests_on=?", (r[4],)).fetchone():
+            return False                                                  # another finding now rests on it: not removed from under it
+        con.execute("DELETE FROM finding_edits WHERE finding_id=?", (r[4],))
         con.execute("DELETE FROM findings WHERE id=?", (r[4],))
     elif r[1] == "fact":
         con.execute("DELETE FROM facts WHERE id=?", (r[4],))

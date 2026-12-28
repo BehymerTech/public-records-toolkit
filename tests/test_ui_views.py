@@ -463,7 +463,7 @@ class FindingsClaims(Base):
             s, d = self.get("/api/findings?q=zz-test&hide_cleared=1")
             self.assertEqual((d["total"], d["cleared_count"]), (0, 3))
             self.assertEqual(self.get("/api/findings?q=zz-test&hide_cleared=1&category=cleared")[1]["total"], 1)   # asking for the category shows it
-            self.assertEqual(self.get("/api/findings?hide_cleared=1")[1]["total"], 2)                    # the two ordinary findings stay
+            self.assertGreaterEqual(self.get("/api/findings?hide_cleared=1")[1]["total"], 4)              # the ordinary findings stay
         finally:
             con = store.connect(self.db); con.execute("DELETE FROM findings WHERE loaded_from='t'"); con.commit(); con.close()
 
@@ -475,70 +475,59 @@ class FindingsClaims(Base):
         con.commit(); con.close()
         try:
             s, d = self.get("/api/findings?q=zz-life")
-            self.assertIn("resolved", d["statuses"]); self.assertEqual(d["statuses"][0], "open")
-            self.assertEqual(self.put(f"/api/findings/{ids[0]}/status", {"status": ""})[0], 400)
-            self.assertEqual(self.put(f"/api/findings/{uuid.uuid4()}/status", {"status": "closed"})[0], 404)
-            s, r = self.put(f"/api/findings/{ids[0]}/status", {"status": "watch"})
-            self.assertEqual((s, r["changed"]), (200, 1))
+            self.assertEqual(d["statuses"][:3], ["tip", "open", "supported"]); self.assertTrue(all(r["ref"].startswith("F-") for r in d["rows"])); self.assertEqual(len({r["ref"] for r in d["rows"]}), 3)
+            self.assertEqual(self.put(f"/api/findings/{ids[0]}", {"status": "watch"})[0], 400)                       # only the seven
+            self.assertEqual(self.put(f"/api/findings/{uuid.uuid4()}", {"status": "closed"})[0], 404)
+            self.assertEqual(self.put(f"/api/findings/{ids[0]}", {"status": "closed"}), (200, {"id": ids[0], "status": "closed", "changed": ["status"], "about": ""}))
+            s, r = self.post("/api/findings/status", {"ids": ids, "status": "supported"})
+            self.assertEqual((s, r["changed"], len(r["refused"])), (200, 0, 3))                                      # no basis or evidence
             s, r = self.post("/api/findings/status", {"ids": ids, "status": "cleared"})
             self.assertEqual((s, r["changed"], r["missing"]), (200, 3, []))
             self.assertEqual(self.post("/api/findings/status", {"ids": "x", "status": "open"})[0], 400)
             self.assertEqual(self.post("/api/findings/status", {"ids": ids, "status": ""})[0], 400)
             h = self.get(f"/api/findings/{ids[0]}/history")[1]["rows"]
-            self.assertEqual([(x["old_status"], x["new_status"], x["how"]) for x in h], [("watch", "cleared", "bulk"), ("open", "watch", "ui")])
+            self.assertEqual([x["changes"]["status"] for x in h], [["closed", "cleared"], ["open", "closed"]])
             self.assertEqual(self.get("/api/findings?q=zz-life&hide_cleared=1")[1]["total"], 0)      # cleared by the group change: now hidden
         finally:
-            con = store.connect(self.db); con.execute("DELETE FROM findings WHERE loaded_from='t-life'"); con.execute("DELETE FROM finding_history"); con.commit(); con.close()
+            con = store.connect(self.db); con.execute("DELETE FROM findings WHERE loaded_from='t-life'"); con.commit(); con.close()
 
     def test_findings_listing_filters_and_person_link(self):
-        s, d = self.get("/api/findings")
-        self.assertEqual((s, d["total"]), (200, 2))
-        self.assertEqual(d["facets"]["category"], {"pending": 1, "note": 1})
         self.assertEqual(self.get("/api/findings?category=note")[1]["rows"][0]["name"], "Casey Roe")
-        self.assertEqual(self.get("/api/findings?q=pump")[1]["total"], 1)
+        self.assertEqual(self.get("/api/findings?q=conflict")[1]["total"], 1)
         row = self.get("/api/findings?q=conflict")[1]["rows"][0]
+        self.assertEqual((row["status"], row["status_note"]), ("open", "pending"))                                   # the file's own word is kept beside ours
         self.assertEqual(self.get(f"/api/entities/{row['entity_id']}")[1]["entity"]["name"], "Jordan Doe")
+        self.assertEqual(self.get(f"/api/findings?ref={row['ref']}")[1]["rows"][0]["id"], row["id"])
 
-    def test_claims_link_to_findings_both_ways(self):
-        fs = self.get("/api/findings")[1]["rows"]
-        a, b = fs[0]["id"], fs[1]["id"]
-        s, made = self.post("/api/claims", {"claim": "Rests on a finding", "finding_ids": [a]})
-        self.assertEqual(s, 200, made)
-        row = next(r for r in self.get("/api/claims")[1]["rows"] if r["id"] == made["id"])
-        self.assertEqual([f["id"] for f in row["findings"]], [a])
-        self.assertIn(made["ref"], next(r for r in self.get("/api/findings")[1]["rows"] if r["id"] == a)["claims"])
-        self.assertEqual(self.put(f"/api/claims/{made['id']}/findings", {"finding_ids": [b, b]})[0], 200)       # replaces; duplicates collapse
-        row = next(r for r in self.get("/api/claims")[1]["rows"] if r["id"] == made["id"])
-        self.assertEqual([f["id"] for f in row["findings"]], [b])
-        self.assertEqual(next(r for r in self.get("/api/findings")[1]["rows"] if r["id"] == a)["claims"], [])
-        self.assertEqual(self.put(f"/api/claims/{made['id']}/findings", {"finding_ids": ["nope"]})[0], 400)    # unknown id is an error
-        self.assertEqual(self.post("/api/claims", {"claim": "x", "finding_ids": ["nope"]})[0], 400)
-        self.assertEqual(self.put("/api/claims/00000000-0000-0000-0000-000000000000/findings", {"finding_ids": []})[0], 404)
-        self.assertEqual(self.put(f"/api/claims/{made['id']}/findings", {"finding_ids": []})[0], 200)
+    def test_findings_rest_on_each_other_both_ways(self):
+        a, b = [self.get(f"/api/findings?q={x}")[1]["rows"][0]["id"] for x in ("conflict", "wrong+ID")]
+        row = lambda i: self.get(f"/api/findings?id={i}")[1]["rows"][0]
+        s, made = self.post("/api/findings", {"issue": "Rests on a finding", "rests_on": [a]})
+        self.assertEqual(s, 200, made); self.assertEqual([f["id"] for f in row(made["id"])["rests_on"]], [a]); self.assertEqual([x["ref"] for x in row(a)["supports"]], [made["ref"]])
+        self.assertEqual(self.put(f"/api/findings/{made['id']}", {"rests_on": [b, b]})[0], 200)                      # replaces; duplicates collapse
+        self.assertEqual(([f["id"] for f in row(made["id"])["rests_on"]], row(a)["supports"]), ([b], []))
+        for bad in (["nope"], [made["id"]]):
+            self.assertEqual(self.put(f"/api/findings/{made['id']}", {"rests_on": bad})[0], 400, bad)
+        self.assertEqual(self.put(f"/api/findings/{b}", {"rests_on": [made["id"]]})[0], 400)                         # not in a circle
+        self.assertEqual(self.post("/api/findings", {"issue": "x", "rests_on": ["nope"]})[0], 400)
+        self.assertEqual(self.put(f"/api/findings/{made['id']}", {"rests_on": []})[0], 200)
 
-    def test_ledger_import_and_claim_rules(self):
-        s, d = self.get("/api/claims")
-        self.assertEqual({r["ref"]: r["status"] for r in d["rows"] if r["ref"].startswith("L-")}, {"L-001": "supported", "L-002": "draft"})
-        draft = next(r for r in d["rows"] if r["ref"] == "L-002")
-        self.assertEqual(self.put(f"/api/claims/{draft['id']}", {"status": "supported"})[0], 400)          # no basis, no evidence recorded
-        self.assertEqual(self.put(f"/api/claims/{draft['id']}", {"status": "supported", "basis": "read the filing", "source_evidence": "EV-0003"})[0], 200)
-        self.assertEqual(self.put(f"/api/claims/{draft['id']}", {"confidence": "high"})[0], 200)
-        row = next(r for r in self.get("/api/claims?status=supported")[1]["rows"] if r["ref"] == "L-002")
-        self.assertEqual(row["confidence"], "high")
+    def test_ledger_import_and_what_supported_needs(self):
+        d = self.get("/api/findings")[1]
+        self.assertEqual({r["ref"]: r["status"] for r in d["rows"] if r["ref"].startswith("L-")}, {"L-001": "supported", "L-002": "tip"})
+        tip = next(r for r in d["rows"] if r["ref"] == "L-002"); url = f"/api/findings/{tip['id']}"
+        self.assertEqual(self.put(url, {"status": "supported"})[0], 400)          # no basis recorded
+        self.assertEqual(self.put(url, {"status": "supported", "basis": "read the filing", "source_evidence": "EV-0003"})[0], 200)
+        self.assertEqual(self.put(url, {"confidence": "high"})[0], 200)
+        self.assertEqual(next(r for r in self.get("/api/findings?status=supported")[1]["rows"] if r["ref"] == "L-002")["confidence"], "high")
 
-    def test_add_claim_validation(self):
-        self.assertEqual(self.post("/api/claims", {"claim": ""})[0], 400)
-        self.assertEqual(self.post("/api/claims", {"claim": "x", "status": "supported"})[0], 400)
-        self.assertEqual(self.post("/api/claims", {"claim": "x", "source_evidence": "see the thing"})[0], 400)
-        s, d = self.post("/api/claims", {"claim": "The vote was recorded as 3 to 2", "status": "supported", "basis": "minutes, roll call", "source_evidence": "EV-0002", "confidence": "high"})
-        self.assertEqual(s, 200)
-        s2, d2 = self.post("/api/claims", {"claim": "Another"})
-        self.assertNotEqual(d["ref"], d2["ref"])
-        self.assertEqual(self.put(f"/api/claims/{uuid.uuid4()}", {"status": "draft"})[0], 404)
-
-    def test_claim_text_up_to_ten_thousand_characters(self):
-        self.assertEqual(self.post("/api/claims", {"claim": "x" * 10000})[0], 200)
-        self.assertEqual(self.post("/api/claims", {"claim": "x" * 10001})[0], 400)
+    def test_add_finding_validation(self):
+        for bad in ({"issue": ""}, {"issue": "x", "status": "supported"}, {"issue": "x", "source_evidence": "see the thing"}, {"issue": "x" * 10001}, {"issue": "x", "confidence": "sure"}):
+            self.assertEqual(self.post("/api/findings", bad)[0], 400)
+        s, d = self.post("/api/findings", {"issue": "The vote was recorded as 3 to 2", "status": "supported", "basis": "minutes, roll call", "source_evidence": "EV-0002", "confidence": "high"})
+        s2, d2 = self.post("/api/findings", {"issue": "x" * 10000})
+        self.assertEqual((s, s2), (200, 200)); self.assertNotEqual(d["ref"], d2["ref"])
+        self.assertEqual(self.get(f"/api/findings?id={d2['id']}")[1]["rows"][0]["status"], "tip")                    # what nobody has shown yet starts as a tip
 
 class Timeline(Base):
     def setUp(self):
@@ -759,10 +748,10 @@ class CommentsApi(Base):
         self.assertEqual(self.call("DELETE", f"/api/comments/{d['id']}")[0], 200)
         self.assertEqual(self.get(f"/api/comments?type=entity&id={person}")[1], [])
 
-    def test_comments_on_board_notes_claims_and_tables(self):
+    def test_comments_on_board_notes_findings_and_tables(self):
         note = self.get("/api/board-notes")[1]["rows"][0]["id"]
-        claim = self.get("/api/claims")[1]["rows"][0]["id"]
-        for t, i in (("board_note", note), ("claim", claim)):
+        claim = self.get("/api/findings")[1]["rows"][0]["id"]
+        for t, i in (("board_note", note), ("finding", claim)):
             self.assertEqual(self.call("POST", "/api/comments", {"target_type": t, "target_id": i, "body": "note on " + t})[0], 200)
             self.assertEqual(self.get(f"/api/comments?type={t}&id={i}")[1][0]["body"], "note on " + t)
         self.assertEqual(self.call("POST", "/api/comments", {"target_type": "table", "target_id": "no_such_table", "body": "x"})[0], 404)

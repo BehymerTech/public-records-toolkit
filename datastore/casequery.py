@@ -92,8 +92,7 @@ def entity(con, ref, fact_cap=300):
         CASE WHEN l.a_entity_id=? THEN 'out' ELSE 'in' END AS direction, l.source_evidence AS evidence
         FROM links l JOIN entities o ON o.id=CASE WHEN l.a_entity_id=? THEN l.b_entity_id ELSE l.a_entity_id END
         WHERE l.a_entity_id=? OR l.b_entity_id=? ORDER BY l.status, o.name LIMIT 300""", (eid,) * 4)]
-    findings = [dict(r) for r in _q(con, "SELECT category, status, substr(issue,1,400) AS issue, source_evidence AS evidence FROM findings WHERE entity_id=? LIMIT 60", (eid,))]
-    claims = [dict(r) for r in _q(con, "SELECT ref, substr(claim,1,300) AS claim, status, source_evidence AS evidence FROM claims WHERE subject_entity_id=? LIMIT 60", (eid,))]
+    findings = [dict(r) for r in _q(con, "SELECT ref, category, status, confidence, substr(issue,1,400) AS issue, source_evidence AS evidence FROM findings WHERE entity_id=? LIMIT 60", (eid,))]
     tasks = [dict(r) for r in _q(con, "SELECT ref, substr(title,1,200) AS title, status FROM actions WHERE subject_entity_id=? AND status NOT IN ('complete') LIMIT 40", (eid,))]
     cited = sorted(set(EV.findall(" ".join([e["source_evidence"] or ""] + [f["evidence"] or "" for f in facts] + [l["evidence"] or "" for l in links]))))
     ev = [dict(r) for r in _q(con, f"SELECT ev_id, substr(title,1,150) AS title, collected FROM evidence WHERE ev_id IN ({','.join('?' * len(cited))}) ORDER BY ev_id LIMIT 120", cited)] if cited else []
@@ -107,7 +106,7 @@ def entity(con, ref, fact_cap=300):
             "aliases": [r[0] for r in _q(con, "SELECT alias FROM entity_aliases WHERE entity_id=? LIMIT 40", (eid,))],
             "tags": [r[0] for r in _q(con, "SELECT tag_id FROM entity_tags WHERE entity_id=? AND source!='suppressed'", (eid,))],
             "case_rules": rules, "deceased": any(f["field"] == "date_of_death" for f in facts),
-            "facts": facts, "facts_shown": f"{len(facts)} of {total}", "connections": links, "findings": findings, "claims": claims, "open_tasks": tasks, "evidence_citing": ev}
+            "facts": facts, "facts_shown": f"{len(facts)} of {total}", "connections": links, "findings": findings, "open_tasks": tasks, "evidence_citing": ev}
 
 def find(con, text, limit=60):
     from . import query

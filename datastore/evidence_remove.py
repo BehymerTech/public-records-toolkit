@@ -1,6 +1,6 @@
 """Take a worthless evidence item out of the case without destroying it. Standard library only.
 
-remove(con, case_dir, ev_id, reason) refuses when anything a person relied on cites the item (a finding, a claim, a link, a board note, or a fact that is not just the
+remove(con, case_dir, ev_id, reason) refuses when anything a person relied on cites the item (a finding, a link, a board note, or a fact that is not just the
 capture's own record). With force those records are kept and only stop citing it, and proposals still waiting on it are dismissed. A task that mentions the item never
 blocks: it is history, and stays as it is. Otherwise it deletes the item's rows (evidence, its files and text, its custody events, the capture's captured_page
 fact) and MOVES its folder to investigation/evidence/removed/<folder> with a REMOVED.json saying who, when and why, so it can be put back by hand. A web_captures row
@@ -18,7 +18,7 @@ def blockers(con, ev_id):
     """What cites this item and would be left pointing at nothing: [(what, count)]."""
     like = f"%{ev_id}%"
     out = []
-    for label, sql in (("findings", "SELECT COUNT(*) FROM findings WHERE source_evidence LIKE ?"), ("claims", "SELECT COUNT(*) FROM claims WHERE source_evidence LIKE ?"),
+    for label, sql in (("findings", "SELECT COUNT(*) FROM findings WHERE source_evidence LIKE ?"), 
                        ("links", "SELECT COUNT(*) FROM links WHERE source_evidence LIKE ?"),
                        ("board notes", "SELECT COUNT(*) FROM board_notes WHERE source_evidence LIKE ?"),
                        ("facts", "SELECT COUNT(*) FROM facts WHERE source_evidence LIKE ? AND NOT (source_evidence=? AND ((field='captured_page' AND loaded_from='web-capture') OR (field='mention' AND loaded_from='connector:tool-file-evidence')))"),
@@ -32,7 +32,7 @@ def uncite(con, ev_id):
     """Take the item out of every source list that names it; the records stay. Returns {what: [ids]} for REMOVED.json."""
     out = {}
     rx = re.compile(r"\s*[;,]?\s*\b" + re.escape(ev_id) + r"\b")
-    for label, table in (("findings", "findings"), ("claims", "claims"), ("links", "links"), ("board notes", "board_notes"), ("facts", "facts")):
+    for label, table in (("findings", "findings"), ("links", "links"), ("board notes", "board_notes"), ("facts", "facts")):
         for i, src in con.execute(f"SELECT id, source_evidence FROM {table} WHERE source_evidence LIKE ?", (f"%{ev_id}%",)).fetchall():
             con.execute(f"UPDATE {table} SET source_evidence=? WHERE id=?", (rx.sub("", src).strip(" ;,"), i))
             out.setdefault(label, []).append(i)

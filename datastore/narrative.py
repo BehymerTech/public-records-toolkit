@@ -1,7 +1,7 @@
 """Narratives: an AI-written account of how one record (a person, business, address or account) ties into the case, kept in its description.
 
 The Generate narrative button on a record queues one task, NAR-<first 8 of the id>, for the AI pass. The task carries what the case holds on the record (facts,
-connections with their status, findings, claims, the evidence that cites it). When the AI pass submits, the narrative is put into the record's description as a
+connections with their status, findings, the evidence that cites it). When the AI pass submits, the narrative is put into the record's description as a
 marked block:
 
     [AI narrative 2026-12-15]
@@ -21,7 +21,7 @@ MAX_NARRATIVE = 2400
 NEXT = ("Write a short narrative (two to four paragraphs, plain prose, at most about 1,800 characters) of how this record ties into the case: who or what it is, "
         "its role, the people and organizations it connects to and how, the dates that matter, and what is still open. Use only the material given in "
         "\"narrative_context\". Cite evidence as (EV-NNNN) after the statement it supports. Say how sure each tie is: a connection with status rumored is a rumor "
-        "and must be called one; unverified or name-only matches are unconfirmed and must be called that; self-reported ties are the person's own statement. "
+        "and must be called one; unverified or name-only matches are unconfirmed and must be called that; self-reported ties are the person's own statement; a finding with status tip is something said that nothing yet shows, and must be called a tip. "
         "Do not include home addresses, full dates of birth (a birth year alone is fine when it helps identify the person), or the names of students, minors or alleged victims. Do not invent anything. "
         "The result_md is the narrative itself, with no headings and no next-step section; propose nothing.")
 
@@ -88,17 +88,15 @@ def context(con, entity_id, fact_cap=150):
         """SELECT l.kind, l.status, substr(l.basis,1,300), o.name, o.type, CASE WHEN l.a_entity_id=? THEN 'out' ELSE 'in' END, l.source_evidence
            FROM links l JOIN entities o ON o.id=CASE WHEN l.a_entity_id=? THEN l.b_entity_id ELSE l.a_entity_id END
            WHERE l.a_entity_id=? OR l.b_entity_id=? ORDER BY l.status, o.name LIMIT 120""", (entity_id,) * 4)]
-    findings = [dict(zip(("category", "status", "issue", "evidence"), r)) for r in con.execute(
-        "SELECT category, status, substr(issue,1,300), source_evidence FROM findings WHERE entity_id=? LIMIT 40", (entity_id,))]
-    claims = [dict(zip(("ref", "claim", "status", "evidence"), r)) for r in con.execute(
-        "SELECT ref, substr(claim,1,300), status, source_evidence FROM claims WHERE subject_entity_id=? LIMIT 40", (entity_id,))]
+    findings = [dict(zip(("ref", "category", "status", "issue", "evidence"), r)) for r in con.execute(
+        "SELECT ref, category, status, substr(issue,1,300), source_evidence FROM findings WHERE entity_id=? LIMIT 40", (entity_id,))]
     cited = sorted(set(re.findall(r"EV-\d{4}", " ".join([e[3] or ""] + [f.get("evidence", "") for f in facts] + [l.get("evidence", "") for l in links]))))[:80]
     evidence = [dict(zip(("ev_id", "title", "collected"), r)) for r in con.execute(
         f"SELECT ev_id, title, collected FROM evidence WHERE ev_id IN ({','.join('?' * len(cited))}) ORDER BY ev_id", cited)] if cited else []
     aliases = [r[0] for r in con.execute("SELECT alias FROM entity_aliases WHERE entity_id=? LIMIT 20", (entity_id,))]
     tags = [r[0] for r in con.execute("SELECT tag_id FROM entity_tags WHERE entity_id=? AND source!='suppressed' LIMIT 30", (entity_id,))]
     return {"name": e[0], "type": e[1], "description_by_investigator": human, "aliases": aliases, "tags": tags, "fact_counts": counts, "facts": facts,
-            "connections": links, "findings": findings, "claims": claims, "evidence_titles": evidence}
+            "connections": links, "findings": findings, "evidence_titles": evidence}
 
 def _clean(text):
     t = re.sub(r"\[AI narrative \d{4}-\d{2}-\d{2}\]", "", str(text or "")).strip()
