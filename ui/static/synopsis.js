@@ -1,5 +1,6 @@
 // The case synopsis on the Dashboard: Markdown, shown rendered, edited in place, with its earlier versions. It also goes to the AI pass as direction.
 import { h, md, growable, richPaste } from "/app.js";
+import { ask } from "/ask.js";
 import { speakButton } from "/speak.js";
 
 export function synopsisPanel(api) {
@@ -28,10 +29,10 @@ export function synopsisPanel(api) {
   }
   function write(text) {
     const t = richPaste(h("textarea", { id: "syn-text", rows: 18, "aria-label": "Case synopsis, in Markdown", maxlength: 20000 }, text));
-    const save = h("button", { class: "primary", type: "button" }, "Save"), cancel = h("button", { class: "secondary", type: "button" }, "Cancel"), msg = h("p", { class: "msg", role: "status" }), pre = h("div");
+    const save = h("button", { class: "go", type: "button" }, "Save"), cancel = h("button", { class: "stop", type: "button" }, "Cancel"), msg = h("p", { class: "msg", role: "status" }), pre = h("div");
     const look = h("button", { class: "secondary", type: "button" }, "Preview");
     look.addEventListener("click", () => pre.replaceChildren(h("h3", {}, "Preview"), md(t.value, "synbody")));
-    cancel.addEventListener("click", () => { if (t.value === text || confirm("Discard what you wrote?")) show(); });
+    cancel.addEventListener("click", async () => { if (t.value === text || await ask("Discard what you wrote?", { ok: "Discard", tone: "no", cancel: "Keep writing" })) show(); });
     save.addEventListener("click", async () => {
       save.disabled = true;
       try { cur = await api.put("/api/synopsis", { body: t.value, version: cur.version }); show("Saved. The next AI pass uses it."); }

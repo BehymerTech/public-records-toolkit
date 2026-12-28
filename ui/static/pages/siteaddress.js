@@ -21,7 +21,7 @@ export async function siteTab(root, api) {
       catch (e) { say(e.message); save.disabled = false; }
     });
     const own = d.certificate?.authority, first = d.names.find((n) => n.url && n.lookup === "this machine") || d.names[0], caUrl = first ? `http://${first.name}${d.http_port === 80 ? "" : ":" + d.http_port}/api/site/ca.crt` : "";
-    body.replaceChildren(h("div", { class: "card" }, h("h2", {}, "Site address"),
+    body.replaceChildren(h("div", { class: "card" }, h("h2", {}, "Names and HTTPS"),
         h("p", { class: "small" }, "The names people type to reach this site on your network. HTTPS is what lets the site be installed as an app and send push notifications, and it keeps passwords private on the network. The plain address keeps working beside it."),
         d.missing ? h("p", { class: "notice" }, "HTTPS is not available: " + d.missing) : "", d.error ? h("p", { class: "msg err" }, d.error) : "", admin ? "" : h("p", { class: "small" }, "Only administrators change this."),
         h("label", { for: "sa-names" }, "Names, one per line"), names, h("p", { class: "small" }, `${d.suggested} is found by phones and computers on the same network without any setup.`),

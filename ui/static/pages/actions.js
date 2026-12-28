@@ -4,6 +4,7 @@ import { icon } from "/icons.js";
 import { addBtn } from "/add.js";
 import { speakButton } from "/speak.js";
 import { h, qs, evLinks, sortHead, commentsPanel, md, confidenceTag, richPaste, growable } from "/app.js";
+import { ask } from "/ask.js";
 
 const STATUSES = ["new", "pending", "with_agency", "on_hold", "complete"];
 const DEFAULT_STATUS = "new,pending,with_agency,on_hold";                                       // everything but complete
@@ -11,18 +12,18 @@ const SLABEL = (s) => ({ on_hold: "on hold", with_agency: "with agency" })[s] ||
 // On hold asks why; With agency asks which agency. Both answers go in the task's history.
 const WHY = { on_hold: "Why is it on hold? (optional; goes in the history)", with_agency: "Which agency has it? (optional; goes in the history, e.g. Ohio Attorney General)" };
 // Returns the text for the history ("" when none), or null when the person cancels (the status is then left as it was).
-const askWhy = (api, s) => (s === "with_agency" ? askAgency(api) : Promise.resolve(WHY[s] ? (prompt(WHY[s]) ?? null) : ""));
+const askWhy = (api, s) => (s === "with_agency" ? askAgency(api) : WHY[s] ? ask("Put it on hold?", { ok: "Put on hold", input: { label: WHY[s] } }) : Promise.resolve(""));
 
 // A small dialog with one box that suggests as you type (fetched from the server). Resolves to {text, id} (id when a suggestion was picked), or null on cancel.
 function pickDialog(api, { label, help, okText, placeholder, url, option }) {
   return new Promise((resolve) => {
     const lid = "pick-list-" + Math.random().toString(36).slice(2);
     const list = h("datalist", { id: lid });
-    const input = h("input", { type: "text", list: lid, autocomplete: "off", placeholder, style: "width:100%" });
-    const ok = h("button", { type: "submit", class: "primary" }, okText), cancel = h("button", { type: "button" }, "Cancel");
-    const form = h("form", { method: "dialog" }, h("label", { for: lid + "-in" }, label), input, list, help ? h("p", { class: "small" }, help) : "", h("div", { class: "mdbar" }, ok, cancel));
+    const input = h("input", { type: "text", list: lid, autocomplete: "off", placeholder });
+    const ok = h("button", { type: "submit", class: "go" }, okText), cancel = h("button", { type: "button", class: "stop" }, "Cancel");
+    const form = h("form", { method: "dialog" }, h("label", { for: lid + "-in" }, label), input, list, help ? h("p", { class: "small" }, help) : "", h("div", { class: "btnrow" }, ok, cancel));
     input.id = lid + "-in";
-    const dlg = h("dialog", { class: "agencydlg" }, form);
+    const dlg = h("dialog", { class: "ask" }, form);
     const ids = new Map();                                          // suggestion text -> id
     let timer, seq = 0;
     const fill = async () => {
@@ -146,7 +147,7 @@ export async function render(root, api, arg = "") {
     saved.replaceChildren(h("option", { value: "" }, "Saved views…"), ...savedList.map((s) => h("option", { value: s.id }, s.name))); delBtn.hidden = true;
   }
   saved.addEventListener("change", () => { const s = savedList.find((x) => x.id === saved.value); delBtn.hidden = !s; if (!s) return; Object.assign(f, { status: "", kind: "", q: "", ai: "", owner: "", assignee: "", urgency: "", attention: "", sort: "", dir: "" }, s.params); syncControls(); load(); });
-  saveBtn.addEventListener("click", async () => { const name = prompt("Name this view"); if (!name) return; await api.post("/api/triage/filters", { name, params: f }); await loadSaved(); });
+  saveBtn.addEventListener("click", async () => { const name = await ask("Save this view", { ok: "Save", input: { label: "Name", required: true } }); if (!name) return; await api.post("/api/triage/filters", { name, params: f }); await loadSaved(); });
   delBtn.addEventListener("click", async () => { if (saved.value) { await api.del("/api/triage/filters/" + saved.value); await loadSaved(); } });
   // Bulk actions on the ticked rows.
   const bulkMsg = h("span", { class: "small", role: "status" });
@@ -338,7 +339,7 @@ export async function render(root, api, arg = "") {
         h("div", { class: "small" }, h("strong", {}, "Confidence "), confidenceTag(c.confidence), c.reason && c.status === "proposed" ? " · " + c.reason : ""),
         h("div", { class: "small chgoutcome" }, outcome(c)), h("span", { class: "small chgstate", role: "status" }), h("span", { class: "small msg err chgerr" }), " ",
         c.status === "applied" ? btn("Undo", decide("undo", "undoing…")) : c.status === "proposed" && c.evidence && c.quote ? h("span", {},
-          picks.length ? h("div", { class: "small chgcreate" }, "No record is named exactly this: ", picks.map((x) => h("div", {}, `“${x.m.name}” → `, x.sel)), btn("Apply with this choice", makeAndApply, "primary")) : btn("Apply", decide("apply", "applying…"), "primary"), " ", btn("Dismiss", decide("dismiss", "dismissing…"))) : "");
+          picks.length ? h("div", { class: "small chgcreate" }, "No record is named exactly this: ", picks.map((x) => h("div", {}, `“${x.m.name}” → `, x.sel)), btn("Apply with this choice", makeAndApply, "go")) : btn("Apply", decide("apply", "applying…"), "go"), " ", btn("Dismiss", decide("dismiss", "dismissing…"), "no")) : "");
       return li;
     };
     const fromSubs = ch.filter((c) => c.from_ref).length;
@@ -362,7 +363,7 @@ export async function render(root, api, arg = "") {
     const nWait = (a.changes || []).filter((c) => c.status === "proposed" && c.evidence && c.quote && /^stated|^automatic|^findings are/.test(c.reason)).length;
     let every = null;                                                  // only when verified changes are waiting; shown at the bottom, after the list
     if (nWait > 0) {
-      every = h("button", { class: "primary", type: "button", title: "Approve every verified change below and accept the AI's write-up" }, nWait ? `Accept all (${nWait} change${nWait > 1 ? "s" : ""}${a.review_state === "needed" ? " and the write-up" : ""})` : "Accept all");
+      every = h("button", { class: "go", type: "button", title: "Approve every verified change below and accept the AI's write-up" }, nWait ? `Accept all (${nWait} change${nWait > 1 ? "s" : ""}${a.review_state === "needed" ? " and the write-up" : ""})` : "Accept all");
       every.addEventListener("click", async () => { every.disabled = true; every.textContent = "accepting…"; try { await api.post("/api/actions/bulk", { ids: [a.id], op: "accept-all" }); load(); } catch (e) { box.append(h("span", { class: "msg err" }, " could not accept: " + e.message)); every.disabled = false; } });
     }
     if ((a.changes || []).length) box.append(changesBlock(a));
@@ -371,9 +372,9 @@ export async function render(root, api, arg = "") {
       const note = richPaste(h("textarea", { rows: 2, "aria-label": "Your comment (optional)", placeholder: "Comment (optional, Markdown works)" }));
       const thenSel = h("select", { "aria-label": "Then" }, [["", "Then: I decide the next step"], ["close", "Then: close the task (complete)"], ["ai", "Then: send it back to the AI pass"]].map(([v, t]) => h("option", { value: v }, t)));
       const dec = (accepted) => async () => { try { await api.put(`/api/actions/${a.id}/review`, { accepted, comment: note.value, then: accepted ? thenSel.value : "" }); load(); } catch (e) { box.textContent = "could not save: " + e.message; } };
-      const yes = h("button", { class: "primary", type: "button" }, "Accept"), no = h("button", { class: "secondary", type: "button", title: "Reject the write-up; the task becomes yours and changes the AI recorded by itself are undone" }, "Reject");
+      const yes = h("button", { class: "go", type: "button" }, "Accept"), no = h("button", { class: "no", type: "button", title: "Reject the write-up; the task becomes yours and changes the AI recorded by itself are undone" }, "Reject");
       yes.addEventListener("click", dec(true)); no.addEventListener("click", dec(false));
-      const decision = h("div", { class: "review-decision" }, growable(note, "prt-reviewnote-h"), h("div", {}, thenSel, " ", yes, " ", no));
+      const decision = h("div", { class: "review-decision" }, growable(note, "prt-reviewnote-h"), h("div", { class: "btnrow" }, thenSel, yes, no));
       if (a.review_state !== "accepted") {                                           // an accepted write-up is already in the comments above; do not show it twice
         box.append(h("details", { open: a.review_state === "needed" }, h("summary", {}, "What the AI wrote (a suggestion; check it against the evidence)"), h("p", { class: "small" }, speakButton(() => a.ai_result, `${a.ref}: AI write-up`, "Read the write-up aloud"), " Read aloud"), md(a.ai_result, "aiout"),
           a.review_state === "needed" ? decision : ""));
@@ -548,7 +549,7 @@ async function detail(root, api, id) {
       del.addEventListener("click", async () => { await api.del(`/api/actions/${id}/events/${e.id}`); root.replaceChildren(); await detail(root, api, id); });
       return h("li", {}, `${e.event_date} · ${d.event_kinds[e.kind] || e.kind}`, e.summary ? ": " + e.summary : "", e.actor ? h("span", { class: "small" }, " · " + (e.actor === "ai" ? "AI pass" : e.actor)) : "", " ", evLinks(e.source_evidence), " ", del);
     })) : h("p", { class: "small" }, "Nothing recorded yet."),
-    h("div", { class: "filters" }, h("div", {}, h("label", { for: "ev-kind" }, "What happened"), kinds), h("div", {}, h("label", { for: "ev-date" }, "Date"), date),
+    h("div", { class: "filters nofold" }, h("div", {}, h("label", { for: "ev-kind" }, "What happened"), kinds), h("div", {}, h("label", { for: "ev-date" }, "Date"), date),
       h("div", {}, h("label", { for: "ev-text" }, "Summary"), text), h("div", {}, h("label", { for: "ev-ev" }, "Evidence"), evid), add),
     h("p", { class: "small" }, "Comments here are read by the AI pass: add direction or corrections and, if it has already written this up, it revises the write-up on the next sweep."),
     commentsPanel(api, "action", id));

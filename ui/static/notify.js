@@ -46,7 +46,7 @@ export async function stopThisDevice(api) {
 export function startNotifications(api) {
   const slot = document.getElementById("bell");
   if (!slot) return;
-  const count = h("span", { class: "count", hidden: true }), a = h("a", { class: "bell", href: "#notifications", title: "Notifications", "aria-label": "Notifications" }, icon("bell", 20), count);
+  const count = h("span", { class: "count", hidden: true }), a = h("a", { class: "hicon bell", href: "#notifications", title: "Notifications", "aria-label": "Notifications" }, icon("bell", 20), count);
   slot.replaceChildren(a);
   refresh = async () => {
     const r = await fetch("/api/notifications?count=1").catch(() => null);

@@ -1,5 +1,6 @@
 // Evidence page: search items (optionally inside file text), open one for its summary, files and citations.
 import { h, qs, evLinks, pager, sortHead, commentsPanel, md, rulesBanner } from "/app.js";
+import { ask } from "/ask.js";
 import { preview as filePreview, canPreview, isMedia, player } from "/preview.js";
 import { speakButton } from "/speak.js";
 
@@ -150,9 +151,9 @@ function matchBlock(api, id, e) {
 function removeBlock(api, id) {
   const reason = h("input", { type: "text", size: 40, placeholder: "why (a login page, empty, duplicate...)", "aria-label": "Reason for removing" });
   const task = h("input", { type: "checkbox", id: "rm-task" });
-  const go = h("button", { class: "secondary", type: "button" }, "Remove this evidence"), msg = h("p", { class: "small", role: "status" });
+  const go = h("button", { class: "no", type: "button" }, "Remove this evidence…"), msg = h("p", { class: "small", role: "status" });
   go.addEventListener("click", async () => {
-    if (!confirm(`Remove ${id} from the case? Its files are moved to investigation/evidence/removed and can be put back by hand.`)) return;
+    if (!await ask(`Remove ${id} from the case?`, { text: "Its files are moved to investigation/evidence/removed and can be put back by hand.", ok: "Remove", tone: "no" })) return;
     try { await api.post(`/api/evidence/${id}/remove`, { reason: reason.value, with_review_task: task.checked }); location.hash = "#evidence"; }
     catch (e) { msg.textContent = e.message || String(e); }
   });

@@ -48,5 +48,5 @@ function item(api, entity, c, onDone) {
       setTimeout(onDone, 600);
     } catch (e) { msg.textContent = e.message || String(e); go.disabled = false; }
   });
-  return h("li", { class: "cand-open" }, ...head, h("div", { class: "filters cand-pick" }, choice, newName, find, pick, go, msg));
+  return h("li", { class: "cand-open" }, ...head, h("div", { class: "filters nofold cand-pick" }, choice, newName, find, pick, go, msg));
 }

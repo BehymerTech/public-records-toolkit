@@ -1,5 +1,6 @@
 // Collect > Browser capture: set up and run the browser service (Docker + Browsertrix Crawler) that captures pages needing a login. No terminal needed.
 import { h } from "/app.js";
+import { ask } from "/ask.js";
 import { icon } from "/icons.js";
 
 export async function render(root, api) {
@@ -41,7 +42,7 @@ export async function render(root, api) {
     card.append(s.profiles.length ? h("table", {}, h("thead", {}, h("tr", {}, ["Site", "Saved", "Last test", ""].map((t) => h("th", {}, t)))), h("tbody", {}, s.profiles.map((p) => {
       const test = h("button", { class: "secondary", type: "button" }, "Test"), del = h("button", { class: "secondary", type: "button" }, "Delete"), renew = h("button", { class: "secondary", type: "button" }, "Sign in again");
       test.addEventListener("click", () => act(() => api.post("/api/browser/test", { name: p.name, url: p.url || "https://www." + p.name + ".com/" }), (r) => r.works ? p.name + ": the saved login works." : p.name + ": the login does not work (" + r.reason + "). Sign in again."));
-      del.addEventListener("click", () => { if (confirm("Delete the saved login for " + p.name + "? You will need to sign in again.")) act(() => api.del("/api/browser/profiles/" + p.name), "Deleted."); });
+      del.addEventListener("click", async () => { if (await ask(`Delete the saved login for ${p.name}?`, { text: "You will need to sign in again.", ok: "Delete", tone: "no" })) act(() => api.del("/api/browser/profiles/" + p.name), "Deleted."); });
       renew.addEventListener("click", () => startLogin(p.name, p.url));
       return h("tr", {}, h("td", {}, p.name), h("td", {}, p.saved), h("td", {}, p.tested ? (p.works ? "works " : "FAILED ") + p.tested : "not tested"), h("td", {}, test, " ", renew, " ", del));
     }))) : h("p", { class: "small" }, "No saved logins yet."));

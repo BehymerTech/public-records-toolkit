@@ -66,6 +66,14 @@ class ThemeTests(unittest.TestCase):
         for want in ("gogh-dracula", "gogh-nord", "gogh-gruvbox-dark", "gogh-github-light"):
             self.assertIn(want, ids)
 
+    def test_decision_buttons_are_readable_in_every_theme(self):
+        """go, stop and no: the theme's text on 16% (26% when pointed at) of its green, amber or red over the surface. The Gogh themes use no tint."""
+        self.assertIn('[data-theme^="gogh-"] :is(button.go, button.stop, button.no) { --tint:0%;', (STATIC / "style.css").read_text())
+        def rgb(c): return [int(c[i:i + 2], 16) for i in (1, 3, 5)]
+        def mix(tone, base, share): return "#" + "".join(f"{round(t * share + b * (1 - share)):02x}" for t, b in zip(rgb(tone), rgb(base)))
+        low = [f"{n}: {k} {share}" for n, v in self.themes.items() for k in ("ok", "warn", "err") for share in (0.16, 0.26) if contrast(v["fg"], mix(v[k], v["surface"], share)) < 4.5]
+        self.assertEqual(low, [])
+
     def test_style_sheet_uses_tokens_not_literal_colors(self):
         css = (STATIC / "style.css").read_text()
         self.assertEqual(re.findall(r"#[0-9a-fA-F]{3,8}\b", css), [])

@@ -104,7 +104,7 @@ export function commentsPanel(api, type, id, tail) {
         save.addEventListener("click", async () => { try { await api.put("/api/comments/" + c.id, { body: t.value }); await load(); } catch (e) { msg.className = "msg err"; msg.textContent = e.message; } });
         body.replaceChildren(growable(t), save);
       });
-      del.addEventListener("click", async () => { if (!c.image || confirm("Delete this comment and its image?")) { await api.del("/api/comments/" + c.id); await load(); } });
+      del.addEventListener("click", async () => { if (!c.image || await ask("Delete this comment and its image?", { ok: "Delete", tone: "no" })) { await api.del("/api/comments/" + c.id); await load(); } });
       const ai = c.kind === "ai";
       const said = [c.body || "", c.image_alt ? "Text in the image: " + c.image_alt : ""].filter(Boolean).join("\n\n");     // what the speaker reads: the comment, then any text read from its image
       const speak = said.trim() ? [speakButton(() => said, `${ai ? "AI comment" : "Comment"}${c.author && !ai ? " by " + c.author : ""}, ${c.created}`, "Read this comment aloud"), " "] : "";
@@ -284,7 +284,7 @@ function navTray() {
 
 // On a phone a page's filter bar folds behind one button, so the list starts on the first screen. The button says how many filters are set.
 function foldFilters(root) {
-  for (const f of root.querySelectorAll(".filters")) {
+  for (const f of root.querySelectorAll(".filters:not(.nofold)")) {
     if (f.previousElementSibling?.classList.contains("filtertoggle")) continue;
     const b = document.createElement("button");
     b.type = "button"; b.className = "secondary filtertoggle"; b.setAttribute("aria-expanded", "false");
@@ -352,6 +352,8 @@ function sectionBar(place) {
   const crumbs = deeper ? h("p", { class: "crumbs small" }, h("a", { href: sec.tabs[0][0] }, sec.title), " › ", h("a", { href }, label), " ›") : "";
   bar.replaceChildren(sec.tabs.length > 1 ? h("nav", { class: "tabs sectiontabs", "aria-label": sec.title + " sections" },
     sec.tabs.map(([t, l]) => h("a", { href: t, "aria-current": t === href ? "page" : false }, l))) : "", crumbs);
+  const row = bar.querySelector(".sectiontabs"), on = row?.querySelector('[aria-current="page"]');
+  if (on) row.scrollLeft = on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;                  // on a phone the tab you are on is always in view
 }
 // The search box in the header: Enter searches the case's text; while typing it offers records to jump to (entities, evidence, Triage tasks).
 function headerSearch() {
@@ -413,8 +415,20 @@ function headerSearch() {
   slot.replaceChildren(form);
 }
 import { icon } from "/icons.js";
+import { ask } from "/ask.js";
 import { startFind } from "/find.js";
 import { addBtn, addPanel } from "/add.js";                                 // circular with add.js, safe for the same reason
+
+// The account button (a person) in the header: who is signed in, the theme, sign out. In the phone's menu its contents are simply listed.
+function accountMenu() {
+  const box = document.getElementById("account"), b = document.getElementById("acctbtn");
+  if (!b) return;
+  b.replaceChildren(icon("person", 20));
+  const set = (on) => { box.classList.toggle("open", on); b.setAttribute("aria-expanded", String(on)); };
+  b.addEventListener("click", () => set(!box.classList.contains("open")));
+  document.addEventListener("click", (e) => { if (!box.contains(e.target)) set(false); });
+  box.addEventListener("keydown", (e) => { if (e.key === "Escape" && box.classList.contains("open")) { set(false); b.focus(); } });
+}
 
 async function gate() {
   // Who is signed in? With no accounts the app is open (and offers to set one up); with accounts, nothing loads until someone signs in.
@@ -442,13 +456,13 @@ async function gate() {
 }
 
 async function main() {
-  mountThemePicker(document.getElementById("theme-slot"), h);
+  mountThemePicker(document.getElementById("theme-slot"), h); accountMenu();
   if (!(await gate())) return;
   if (window.PRT_USER) {
     const slot = document.getElementById("theme-slot");
-    const out = h("button", { class: "link", type: "button", title: "Sign out" }, "Sign out");
+    const out = h("button", { class: "secondary", type: "button" }, "Sign out");
     out.addEventListener("click", async () => { await stopThisDevice(api); await fetch("/api/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); location.reload(); });
-    slot.before(h("span", { class: "whoami small", title: window.PRT_USER.role }, window.PRT_USER.display || window.PRT_USER.username, " · ", out));
+    slot.before(h("div", { class: "whoami" }, h("strong", {}, window.PRT_USER.display || window.PRT_USER.username), h("span", { class: "small" }, window.PRT_USER.role))); slot.after(out);
   }
   watchTables(document.getElementById("page"));
   navTray();
@@ -471,9 +485,10 @@ async function main() {
     const page = pages.find((p) => p.id === id0) || pages[0];
     // the menu: the sections (sections.json), each a labeled link to its first tab; Help and Settings as icons at the end
     const place = placeOf(location.hash || "#" + page.id);
-    const link = (sec) => h("a", { href: sec.tabs[0][0], "aria-current": place?.sec === sec ? "page" : false, title: sec.title, class: sec.menu === "utility" ? "utility" : "" },
-      icon(sec.icon, 16), h("span", { class: "navlabel" }, sec.title));
-    nav.replaceChildren(...SECTIONS.filter((x) => x.menu !== false && x.menu !== "utility").map(link), h("span", { class: "navspacer" }), ...SECTIONS.filter((x) => x.menu === "utility").map(link));
+    const link = (sec) => h("a", { href: sec.tabs[0][0], "aria-current": place?.sec === sec ? "page" : false, title: sec.title, class: sec.menu === "utility" ? "hicon" : "" },
+      icon(sec.icon, sec.menu === "utility" ? 20 : 18), h("span", { class: "navlabel" }, sec.title));
+    nav.replaceChildren(...SECTIONS.filter((x) => x.menu !== false && x.menu !== "utility").map(link));
+    document.getElementById("navutil").replaceChildren(...SECTIONS.filter((x) => x.menu === "utility").map(link));
     sectionBar(place);
     document.getElementById("navcurrent").replaceChildren(icon(place?.sec.icon || page.icon || page.id, 16), " " + (place ? place.sec.title : page.title));
     closeTray();
@@ -482,6 +497,9 @@ async function main() {
       const mod = await import(page.module);
       root.replaceChildren(); root.className = "";
       await mod.render(root, api, arg ? decodeURIComponent(arg) : "");
+      // a page that is one tab of a section is titled by its tab (Tables, not Documents)
+      const title = place && !place.deeper && place.sec.id !== "triage" && place.sec.tabs.length > 1 && root.querySelector(":scope > h2");
+      if (title && !title.children.length) title.textContent = place.label;
     } catch (e) {
       root.replaceChildren(h("p", { class: "msg err" }, "Could not load this page: " + e.message));
     }

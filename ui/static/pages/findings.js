@@ -1,5 +1,6 @@
 // Findings and claims: what has been found about whom, and the statements the work rests on.
 import { h, qs, evLinks, pager, sortHead, commentsToggle, md } from "/app.js";
+import { ask } from "/ask.js";
 import { addBtn, addPanel, entityPicker } from "/add.js";
 
 const PAGE = 50;
@@ -49,7 +50,7 @@ async function findings(root, api, one = "") {
   const bulkMsg = h("span", { class: "small", role: "status" }), bulkSel = h("select", { id: "b-status", "aria-label": "New status for the selected findings" });
   const bulkGo = h("button", { class: "primary", type: "button" }, "Apply");
   const bulkClear = h("button", { class: "secondary", type: "button" }, "Clear selection");
-  const bulk = h("div", { class: "filters", hidden: true }, h("strong", {}, ""), h("div", {}, h("label", { for: "b-status" }, "Set status to"), bulkSel), bulkGo, bulkClear, bulkMsg);
+  const bulk = h("div", { class: "filters nofold", hidden: true }, h("strong", {}, ""), h("div", {}, h("label", { for: "b-status" }, "Set status to"), bulkSel), bulkGo, bulkClear, bulkMsg);
   const paintBulk = () => {
     bulk.hidden = picked.size === 0; bulk.firstChild.textContent = `${picked.size} selected`;
     selAll.checked = shown.length > 0 && shown.every((r) => picked.has(r.id)); selAll.indeterminate = !selAll.checked && shown.some((r) => picked.has(r.id));
@@ -174,10 +175,10 @@ async function claims(root, api, one = "") {
   // Every part of a claim in one form, across the row it replaces.
   function editRow(r, row) {
     const form = claimForm(api, r), msg = h("p", { class: "msg", role: "status" });
-    const save = h("button", { class: "primary", type: "button" }, "Save"), cancel = h("button", { class: "secondary", type: "button" }, "Cancel");
+    const save = h("button", { class: "go", type: "button" }, "Save"), cancel = h("button", { class: "stop", type: "button" }, "Cancel");
     const tr = h("tr", { class: "full" }, h("td", { colspan: 7 }, h("h3", {}, "Edit " + r.ref),
       r.status === "supported" ? h("p", { class: "small" }, "This claim is marked supported. If you change what it says, check that the basis and evidence still show it, or set it back to draft.") : "", form.el, h("div", { class: "btnrow" }, save, cancel), msg));
-    cancel.addEventListener("click", () => { if (!form.changed() || confirm("Discard your changes to " + r.ref + "?")) tr.replaceWith(row); });
+    cancel.addEventListener("click", async () => { if (!form.changed() || await ask(`Discard your changes to ${r.ref}?`, { ok: "Discard", tone: "no", cancel: "Keep editing" })) tr.replaceWith(row); });
     save.addEventListener("click", async () => {
       save.disabled = true;
       try { await api.put("/api/claims/" + r.id, form.value()); await load(); }

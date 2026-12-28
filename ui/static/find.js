@@ -112,7 +112,7 @@ export function openFind() {
 export function startFind(always = false) {
   if (!always && !needsFind()) return;
   const slot = document.getElementById("bell");
-  const btn = h("button", { type: "button", id: "findbtn", class: "bell", "aria-label": "Find in this page", title: "Find in this page" }, icon("find", 20));
+  const btn = h("button", { type: "button", id: "findbtn", class: "hicon", "aria-label": "Find in this page", title: "Find in this page" }, icon("find", 20));
   btn.addEventListener("click", () => (bar ? closeFind() : openFind()));                          // straight from the press: iPhones open the keyboard only then
   slot.before(btn);
   addEventListener("keydown", (e) => {

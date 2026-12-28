@@ -2,6 +2,7 @@
 // every workflow in the case. The pictures come from /api/workflows, built from the saved connector configs, the pipeline definitions and the
 // run history, so nothing here is drawn by hand: a new config or pipeline appears on its own.
 import { h, evLinks, tabs } from "/app.js";
+import { ask } from "/ask.js";
 import { addBtn, addPanel } from "/add.js";
 import { icon } from "/icons.js";
 import { captureForm } from "/capture.js";
@@ -48,7 +49,7 @@ async function workflowEditor(api, saved) {
     });
     const addStage = addBtn("Add stage");
     addStage.addEventListener("click", () => { rowsSync.forEach((f) => f && f()); const c = info.connectors[0]; cur.stages.push({ id: "stage" + (cur.stages.length + 1), connector: c.id, inputs: Object.fromEntries(starter(c.id).split("\n").filter(Boolean).map((l) => l.split("="))) }); draw(sel); });
-    const save = h("button", { class: "primary", type: "button" }, isNew ? "Add workflow" : "Save changes"), del = h("button", { class: "link", type: "button" }, "Delete workflow");
+    const save = h("button", { class: "primary", type: "button" }, isNew ? "Add workflow" : "Save changes"), del = h("button", { class: "no", type: "button" }, "Delete…");
     save.addEventListener("click", async () => {
       rowsSync.forEach((f) => f && f());
       const body = { name: name.value.trim(), title: title.value, match: match.value.split(/[,\s]+/).filter(Boolean), stages: cur.stages };
@@ -56,10 +57,10 @@ async function workflowEditor(api, saved) {
       catch (e) { fail(e); }
     });
     del.addEventListener("click", async () => {
-      if (!confirm(`Delete the workflow "${cur.title}"? Files already filed stay as they are; files waiting in the dropbox will not be picked up by it.`)) return;
+      if (!await ask(`Delete the workflow "${cur.title}"?`, { text: "Files already filed stay as they are; files waiting in the dropbox will not be picked up by it.", ok: "Delete", tone: "no" })) return;
       try { await api.del("/api/pipelines/" + cur.name); msg.className = "msg"; msg.textContent = "Deleted."; saved && saved(); await load(); } catch (e) { fail(e); }
     });
-    box.replaceChildren(h("div", { class: "filters" }, h("div", {}, h("label", {}, "Workflow"), sel)),
+    box.replaceChildren(h("div", { class: "filters nofold" }, h("div", {}, h("label", {}, "Workflow"), sel)),
       h("div", { class: "form" }, h("label", { for: "wf-name" }, "Name"), name, " ", h("label", { for: "wf-title" }, "Title"), title, " ", h("label", { for: "wf-match" }, "Takes files named"), match),
       h("h3", {}, "Stages, run in this order"), h("p", { class: "small" }, "Each stage is a connector. Inputs are name=value lines; use {file}, {work_dir}, {provided_by}, {source_url}, {name}, {sha}, or {ev_id} (after a stage that records evidence). * marks a required input. At least one stage must record evidence."),
       h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["", "Id", "Connector", "Inputs", ""].map((x) => h("th", { scope: "col" }, x)))), h("tbody", {}, rows))),
@@ -74,7 +75,8 @@ export async function render(root, api, arg = "") {
   const sub = arg === "connectors" || arg.startsWith("connectors/");
   const body = h("div");
   const sweep = arg === "sweeps" || arg.startsWith("sweeps/"), watch = arg === "boardwatch" || arg.startsWith("boardwatch/");
-  root.append(h("h2", {}, "Collect"), tabs("#workflows", [["", "Dropbox and workflows"], ["connectors", "Connectors"], ["sweeps", "Sweeps"], ["boardwatch", "Board watch"], ["browser", "Browser capture"]], sub ? "connectors" : sweep ? "sweeps" : watch ? "boardwatch" : arg === "browser" ? "browser" : "", "Workflows sections"), body);
+  root.append(h("h2", {}, "Collect"), tabs("#workflows", [["", "Dropbox and workflows"], ["connectors", "Connectors"], ["aipass", "AI pass"], ["sweeps", "Sweeps"], ["boardwatch", "Board watch"], ["browser", "Browser capture"]], sub ? "connectors" : sweep ? "sweeps" : watch ? "boardwatch" : ["browser", "aipass"].includes(arg) ? arg : "", "Workflows sections"), body);
+  if (arg === "aipass") { const m = await import("/pages/aipass.js"); return m.render(body, api); }
   if (arg === "browser") { const m = await import("/pages/browser.js"); return m.render(body, api); }
   if (sweep) { const m = await import("/pages/sweeps.js"); return m.render(body, api, arg.slice("sweeps/".length)); }
   if (watch) { const m = await import("/pages/boardwatch.js"); return m.render(body, api, arg.slice("boardwatch/".length)); }
@@ -158,7 +160,7 @@ async function renderMain(root, api) {
   }
 
   root.append(    h("p", { class: "small" }, "Drop a file and it is read (the text layer first, OCR for scanned pages), kept byte for byte as evidence with its text, and filed. The same steps are connectors, so you can see and change them like any other. Files you add are processed straight away, and the dropbox is also checked every few minutes."),
-    h("h3", {}, "Dropbox"), drop, h("div", {}, runBtn), msg,
+    h("h3", {}, "Add files"), drop, h("div", {}, runBtn), msg,
     h("h3", {}, "Capture a web page or social media page"), captureForm(api, { onStart: () => setTimeout(refresh, 1200), note: "The same workflow is under Connectors as tool-web-capture; save it there with a schedule to watch a page for changes.", onDone: () => setTimeout(refresh, 1500) }),
     boxArea, history,
     addPanel("Add or edit a workflow", h("p", { class: "small" }, "A workflow decides which dropped files it takes and which connectors read and file them. Changes apply to the next file."), await workflowEditor(api, () => refresh())),

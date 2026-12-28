@@ -11,11 +11,11 @@ export function newRecordsBlock(api, onDone = () => {}) {
     const checks = new Map();
     const msg = h("span", { class: "small", role: "status" });
     const flagged = rows.filter((r) => r.hints.some((x) => x.startsWith("probably not") || x.startsWith("same name")));
-    const pickFlagged = h("button", { type: "button" }, `Select the ${flagged.length} flagged`);
-    const pickAll = h("button", { type: "button" }, "Select all");
-    const pickNone = h("button", { type: "button" }, "Clear");
-    const keep = h("button", { type: "button", class: "nr-act nr-keep" }, "Keep selected");
-    const remove = h("button", { type: "button", class: "nr-act nr-remove" }, "Remove selected");
+    const pickFlagged = h("button", { type: "button", class: "secondary" }, `Select the ${flagged.length} flagged`);
+    const pickAll = h("button", { type: "button", class: "secondary" }, "Select all");
+    const pickNone = h("button", { type: "button", class: "secondary" }, "Clear");
+    const keep = h("button", { type: "button", class: "go" }, "Keep selected");
+    const remove = h("button", { type: "button", class: "no" }, "Remove selected");
     const set = (pred) => { for (const [r, c] of checks) c.checked = pred(r); };
     pickFlagged.addEventListener("click", () => set((r) => flagged.includes(r)));
     pickAll.addEventListener("click", () => set(() => true));
@@ -47,7 +47,7 @@ export function newRecordsBlock(api, onDone = () => {}) {
     box.replaceChildren(
       h("h3", {}, `${rows.length} new record${rows.length === 1 ? "" : "s"} waiting`),
       h("p", { class: "small" }, "Sources added these on their own. Until you keep one it is not checked against the IRS lists or looked for in new documents. Removing deletes the record with its own facts (logged in its edit history); a record something else now depends on is not removed."),
-      h("div", { class: "nr-bar" }, pickFlagged, pickAll, pickNone, keep, remove, msg),
+      h("div", { class: "btnrow" }, pickFlagged, pickAll, pickNone, keep, remove, msg),
       h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, ""), h("th", {}, "Record"), h("th", {}, "From"), h("th", {}, "Facts"), h("th", {}, "Worth a look"))), h("tbody", {}, body))));
   };
   load();

@@ -16,7 +16,7 @@ export async function render(root, api) {
     // What needs you: the things to act on, each a link to the list that holds them
     const nd = d.needs || {};
     const need = (count, label, sub, href, urgent) => h("a", { class: "tile need" + (count && urgent ? " urgent" : ""), href }, h("div", { class: "label" }, label), h("div", { class: "stat" }, n(count)), h("div", { class: "sub" }, sub));
-    root.append(h("h3", {}, "What needs you"), h("div", { class: "tiles needs" },
+    root.append(h("h3", {}, "What needs you"), h("div", { class: "tiles needs even" },
       need(nd.triage_you, "Triage queue", `waiting on an investigator · ${n(nd.triage_mine)} assigned to you · ${n(nd.triage_unassigned)} unassigned`, "#triage/you", true),
       need(nd.ai_review, "AI results to review", `${n(nd.changes_waiting)} proposed changes waiting`, "#triage/ai-review", true),
       need(nd.failed_runs, "Failed runs", "failed in the last 7 days and not yet run again successfully", "#settings/logs/failing", true),
@@ -24,7 +24,7 @@ export async function render(root, api) {
     root.append(synopsisPanel(api));
     root.append(h("h3", { class: "gap" }, "The case"),
       h("p", { class: "small" }, `Last change to the data: ${d.last_change || "unknown"}.`),
-      h("div", { class: "tiles" },
+      h("div", { class: "tiles even" },
         h("a", { class: "tile", href: "#entities" }, h("div", { class: "label" }, icon("entities", 16), " Entities"), h("div", { class: "stat" }, n(people + (d.entities.Business || 0) + (d.entities.Address || 0) + (d.entities.Social || 0))),
           h("div", { class: "sub" }, `${n(people)} people · ${n(d.entities.Business)} businesses · ${n(d.entities.Address)} addresses · ${n(d.entities.Social)} social handles`)),
         h("a", { class: "tile", href: "#entities/state_id" }, h("div", { class: "label" }, icon("license", 16), " Verified by official ID"), h("div", { class: "stat" }, n(d.persons_with_state_id)),

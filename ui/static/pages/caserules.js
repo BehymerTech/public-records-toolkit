@@ -54,7 +54,7 @@ export async function render(root, api) {
     const words = ["term", "field"].includes(r.target_type) ? h("input", { id: "cre-target", size: 30, value: r.target_id }) : null;
     const lab = h("input", { id: "cre-label", size: 30, value: r.label || "" }), why = h("input", { id: "cre-note", size: 50, value: r.note || "" });
     const err = h("p", { class: "msg err", role: "alert" });
-    const save = h("button", { class: "primary", type: "button" }, "Save"), cancel = h("button", { class: "secondary", type: "button" }, "Cancel");
+    const save = h("button", { class: "go", type: "button" }, "Save"), cancel = h("button", { class: "stop", type: "button" }, "Cancel");
     cancel.addEventListener("click", () => { editing = ""; paint(); });
     save.addEventListener("click", async () => {
       const body = { kind: k.value, label: lab.value, note: why.value };

@@ -1,6 +1,7 @@
 // Collect > Board watch: public meeting portals checked for new or amended meetings. Each meeting's agenda and attached files are filed as
 // evidence; the case's saved name searches run over their text and every mention goes to Triage. See datastore/boardwatch.py.
 import { h } from "/app.js";
+import { ask } from "/ask.js";
 import { addBtn, addPanel } from "/add.js";
 
 const PLATFORM = { boarddocs: "BoardDocs", diligent: "Diligent Community" };
@@ -28,8 +29,8 @@ export async function render(root, api, name = "") {
       ts.length ? h("table", {}, h("thead", {}, h("tr", {}, ["Search", "Kind", "Why", ""].map((c) => h("th", {}, c)))), h("tbody", {}, ts.map((t) => {
         const tog = h("button", { class: "link", type: "button" }, t.active ? "pause" : "resume");
         tog.addEventListener("click", async () => { try { await api.put("/api/boardwatch/terms/" + t.id, { active: !t.active }); load(); } catch (e) { fail(e); } });
-        const del = h("button", { class: "link", type: "button" }, "delete"); let armed = false;
-        del.addEventListener("click", async () => { if (!armed) { armed = true; del.textContent = "really delete?"; return; } try { await api.del("/api/boardwatch/terms/" + t.id); load(); } catch (e) { fail(e); } });
+        const del = h("button", { class: "link", type: "button" }, "delete");
+        del.addEventListener("click", async () => { if (!await ask(`Delete the search "${t.term}"?`, { ok: "Delete", tone: "no" })) return; try { await api.del("/api/boardwatch/terms/" + t.id); load(); } catch (e) { fail(e); } });
         return h("tr", { class: t.active ? "" : "muted" }, h("td", {}, t.term), h("td", {}, t.kind === "name" ? "name" : "words"), h("td", { class: "small" }, t.note), h("td", {}, h("div", { class: "bulkbar" }, tog, del)));
       }))) : h("p", { class: "small" }, "No saved searches yet: a watch files meetings but finds nothing until you add some."),
       h("div", { class: "form" }, h("label", { for: "bw-term" }, "Find"), term, h("label", { for: "bw-kind" }, "As"), kind, h("label", { for: "bw-note" }, "Why"), note), add);
@@ -60,8 +61,8 @@ async function detail(root, api, name, msg, say, fail) {
     sched.addEventListener("change", async () => { try { await api.put(`/api/boardwatch/${name}/schedule`, { schedule: sched.value }); say(sched.value === "manual" ? "Checked by hand only." : `Checked ${sched.value}.`); } catch (e) { fail(e); } });
     const runB = h("button", { class: "primary", type: "button" }, "Check now");
     runB.addEventListener("click", () => run());
-    const del = h("button", { class: "secondary", type: "button" }, "Remove watch"); let armed = false;
-    del.addEventListener("click", async () => { if (!armed) { armed = true; del.textContent = "Really remove? (the evidence stays)"; return; } try { await api.del("/api/boardwatch/" + name); location.hash = "#workflows/boardwatch"; } catch (e) { fail(e); } });
+    const del = h("button", { class: "no", type: "button" }, "Remove watch…");
+    del.addEventListener("click", async () => { if (!await ask("Remove this watch?", { text: "The evidence it filed stays.", ok: "Remove", tone: "no" })) return; try { await api.del("/api/boardwatch/" + name); location.hash = "#workflows/boardwatch"; } catch (e) { fail(e); } });
     head.replaceChildren(h("h3", {}, w.title || w.name),
       h("p", { class: "small" }, `${PLATFORM[w.platform]}: ${w.site}${w.committee ? ` (committee ${w.committee})` : ""}. From ${w.start}. `, w.task ? ["Triage task ", h("a", { href: "#triage/" + w.action_id }, w.task), ". "] : "",
         `Last checked ${(w.checked || "never").slice(0, 16).replace("T", " ")}${w.last_result ? ": " + w.last_result : ""}.`),

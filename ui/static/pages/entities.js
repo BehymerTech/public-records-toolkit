@@ -1,5 +1,6 @@
 // Entities page (route #entities): search people, businesses and addresses; open one for its facts grouped by field, with sources.
 import { h, qs, evLinks, pager, sortHead, commentsPanel, tabs, rulesBanner } from "/app.js";
+import { ask } from "/ask.js";
 import { addBtn, addPanel, entityPicker } from "/add.js";
 import { captureForm } from "/capture.js";
 import { speakButton } from "/speak.js";
@@ -46,7 +47,7 @@ function manageTags(api, done) {
       reset.addEventListener("click", async () => { try { await api.put("/api/tags/" + t.id, { reset: true }); msg.className = "msg"; msg.textContent = `${t.label} is back to what config/tags.yaml says.`; await load(); done && done(); } catch (e) { fail(e); } });
       save.addEventListener("click", async () => { try { await api.put("/api/tags/" + t.id, { label: name.value.trim() || t.id, description: desc.value, color: col.value, important: imp.checked }); msg.className = "msg"; msg.textContent = `Saved ${name.value}.`; await load(); done && done(); } catch (e) { fail(e); } });
       del.addEventListener("click", async () => {
-        if (!confirm(`Delete the tag "${t.label}"? It is removed from ${t.count} ${t.count === 1 ? "entity" : "entities"}.`)) return;
+        if (!await ask(`Delete the tag "${t.label}"?`, { text: `It is removed from ${t.count} ${t.count === 1 ? "entity" : "entities"}.`, ok: "Delete", tone: "no" })) return;
         try { await api.del("/api/tags/" + t.id); msg.className = "msg"; msg.textContent = `Deleted ${t.label}.`; await load(); done && done(); } catch (e) { fail(e); }
       });
       return h("tr", {}, h("td", {}, name, h("div", { class: "small" }, t.id + (rule ? " · rule in config/tags.yaml (what it matches is set there)" + (t.edited ? " · edited here" : "") : ""))), h("td", {}, desc), h("td", {}, col), h("td", {}, imp), h("td", { class: "num" }, String(t.count)), h("td", {}, save, " ", rule ? (t.edited ? reset : "") : del));
@@ -187,7 +188,7 @@ export async function render(root, api, arg = "") {
       h("td", {}, p.state_ids.join(", ") || h("span", { class: "guess" }, "none")), h("td", {}, [...p.birth_dates, ...p.birth_years].join(", ") || h("span", { class: "guess" }, "none")),
       h("td", { class: "num" }, p.facts), h("td", { class: "num" }, p.actions), h("td", { class: "num" }, p.board_notes), h("td", {}, p.bucket ? h("span", { class: "badge new" }, "bucket") : "")));
     const msg = h("p", { class: "msg", role: "status" });
-    const go = h("button", { class: "primary", disabled: blocked }, "Join into the selected entity");
+    const go = h("button", { class: "go", disabled: blocked }, "Join into the selected entity");
     go.addEventListener("click", async () => {
       const k = panel.querySelector("input[name=keep]:checked").value;
       go.disabled = true;
@@ -198,14 +199,14 @@ export async function render(root, api, arg = "") {
         await load(); await history();
       } catch (e) { msg.className = "msg err"; msg.textContent = e.message; go.disabled = false; }
     });
-    const cancel = h("button", { class: "secondary" }, "Cancel");
+    const cancel = h("button", { class: "stop" }, "Cancel");
     cancel.addEventListener("click", () => { panel.hidden = true; });
     panel.replaceChildren(h("h2", {}, "Join entities"),
       h("p", { class: "small" }, "Pick which one to keep. Everything the others have (facts, relationships, actions, board notes) moves to it, and any of their names that do not exactly match the kept name are saved as aliases of it (so loading the old spelling again lands on the kept person). This can be undone."),
       chk.conflicts.map((c) => h("p", { class: "msg err" }, "Cannot join: " + c)),
       chk.warnings.map((w) => h("p", { class: "msg warnflag" }, w)),
       h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Keep", "Name", "Official ID", "Born", "Facts", "Actions", "Board notes", ""].map((c) => h("th", {}, c)))), h("tbody", {}, radios))),
-      h("div", { class: "gap" }, go, " ", cancel), msg);
+      h("div", { class: "btnrow" }, go, cancel), msg);
     panel.hidden = false; panel.scrollIntoView({ block: "nearest" });
   }
 
@@ -343,7 +344,7 @@ function descriptionBlock(api, e, task) {
 function editPanel(api, e, refresh) {
   const msg = h("p", { class: "msg", role: "status" }), say = (t, ok) => { msg.className = "msg " + (ok ? "ok" : "err"); msg.textContent = t; };
   const desc = h("textarea", { rows: 3, cols: 50, "aria-label": "Description" }, e.description || "");
-  const save = h("button", { class: "primary", type: "button" }, "Save changes"), del = h("button", { class: "secondary", type: "button" }, "Delete…");
+  const save = h("button", { class: "primary", type: "button" }, "Save changes"), del = h("button", { class: "no", type: "button" }, "Delete…");
   let fields;
   if (e.type === "Social") {
     // platform and handle are read back from the name "@handle (Platform)"
@@ -373,7 +374,7 @@ function editPanel(api, e, refresh) {
       const { references } = await api.get(`/api/entities/${e.id}/references`);
       const keys = Object.keys(references);
       if (keys.length) { say("Cannot delete yet: " + keys.map((k) => `${references[k]} ${k}`).join(", ") + ". Join it into another entity, or remove those first."); return; }
-      if (!confirm(`Delete "${e.name}" and its facts? The facts are kept in the edit log, but the entity cannot be restored from the page.`)) return;
+      if (!await ask(`Delete "${e.name}" and its facts?`, { text: "The facts are kept in the edit log, but the entity cannot be restored from the page.", ok: "Delete", tone: "no" })) return;
       await api.del(`/api/entities/${e.id}`);
       location.hash = "#entities";
     } catch (x) { say(x.message); }
@@ -406,14 +407,14 @@ function factButtons(api, e, field, r, refresh) {
   edit.addEventListener("click", () => {
     const cell = edit.closest("tr");
     const v = h("input", { size: 28, value: r.value, "aria-label": "Value", disabled: !!r.related_entity_id }), n = h("input", { size: 28, value: r.note || "", "aria-label": "Note" }), dt = h("input", { size: 10, value: r.date || "", "aria-label": "Date (or start)", placeholder: "YYYY-MM-DD" }), de = h("input", { size: 10, value: r.date_end || "", "aria-label": "End date, or present", placeholder: "end / present" });
-    const ok = h("button", { class: "primary", type: "button" }, "Save"), no = h("button", { class: "secondary", type: "button" }, "Cancel"), msg = h("span", { class: "msg err", role: "status" });
+    const ok = h("button", { class: "go", type: "button" }, "Save"), no = h("button", { class: "stop", type: "button" }, "Cancel"), msg = h("span", { class: "msg err", role: "status" });
     ok.addEventListener("click", async () => { try { await api.put("/api/facts/" + r.id, { value: v.value, note: n.value, date: dt.value, date_end: de.value }); refresh(); } catch (x) { msg.textContent = x.message; } });
     no.addEventListener("click", refresh);
     cell.replaceChildren(h("td", { colspan: 7 }, v, " ", n, " ", dt, " – ", de, " ", ok, " ", no, " ", msg));
   });
   del.addEventListener("click", async () => {
-    if (!confirm(`Delete this ${field} fact? It stays in the edit log and will not come back when its source is loaded again.`)) return;
-    try { await api.del("/api/facts/" + r.id); refresh(); } catch (x) { alert(x.message); }
+    if (!await ask(`Delete this ${field} fact?`, { text: "It stays in the edit log and will not come back when its source is loaded again.", ok: "Delete", tone: "no" })) return;
+    try { await api.del("/api/facts/" + r.id); refresh(); } catch (x) { del.after(h("span", { class: "msg err", role: "status" }, " " + x.message)); }
   });
   return h("span", {}, edit, " ", del);
 }
@@ -660,7 +661,7 @@ function photosBlock(api, e, list, refresh) {
     const save = h("button", { class: "link", type: "button" }, "save"), main = h("button", { class: "link", type: "button" }, "make main"), del = h("button", { class: "link", type: "button" }, "remove");
     save.addEventListener("click", async () => { try { await api.put("/api/photos/" + p.id, { caption: cap.value, source: src.value }); msg.className = "msg ok"; msg.textContent = "Saved."; } catch (x) { msg.className = "msg err"; msg.textContent = x.message; } });
     main.addEventListener("click", async () => { await api.put("/api/photos/" + p.id, { primary: true }); refresh(); });
-    del.addEventListener("click", async () => { if (confirm("Remove this photo and delete its file from the case folder?")) { await api.del("/api/photos/" + p.id); refresh(); } });
+    del.addEventListener("click", async () => { if (await ask("Remove this photo?", { text: "Its file is deleted from the case folder.", ok: "Remove", tone: "no" })) { await api.del("/api/photos/" + p.id); refresh(); } });
     return h("figure", {}, h("a", { href: "/api/photos/" + p.id, target: "_blank", rel: "noopener" }, h("img", { src: "/api/photos/" + p.id, alt: p.caption || "Photo of " + e.name, loading: "lazy" })),
       h("figcaption", {}, p.primary ? h("span", { class: "badge complete" }, "main") : "", h("div", {}, cap), h("div", {}, src), h("div", { class: "small" }, save, " ", p.primary ? "" : [main, " "], del)));
   }));

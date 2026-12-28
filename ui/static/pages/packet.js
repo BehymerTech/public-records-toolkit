@@ -1,6 +1,7 @@
 // Release > Packet from findings: choose findings and get a report for counsel, a reporter or an agency: each finding with its sources, then every cited
 // evidence item with its fingerprints and chain of custody, as Markdown, HTML and PDF, with the originals if wanted. Case rules apply. See datastore/packet.py.
 import { h, qs } from "/app.js";
+import { ask } from "/ask.js";
 import { addBtn } from "/add.js";
 
 export async function render(root, api) {
@@ -56,8 +57,8 @@ export async function render(root, api) {
   async function drawSaved() {
     const d = await api.get("/api/packets");
     saved.replaceChildren(...(d.packets.length ? d.packets.map((p) => {
-      const del = h("button", { class: "secondary", type: "button" }, "Delete"); let armed = false;
-      del.addEventListener("click", async () => { if (!armed) { armed = true; del.textContent = "Really delete?"; setTimeout(() => { armed = false; del.textContent = "Delete"; }, 4000); return; } await api.del("/api/packets/" + p.id); drawSaved(); });
+      const del = h("button", { class: "secondary", type: "button" }, "Delete");
+      del.addEventListener("click", async () => { if (!await ask("Delete this packet?", { ok: "Delete", tone: "no" })) return; await api.del("/api/packets/" + p.id); drawSaved(); });
       return h("div", { class: "fieldblock" }, h("h3", {}, p.title), h("p", { class: "small" }, `${p.created.replace("T", " ")}${p.audience ? " · for " + p.audience : ""} · ${p.findings.length} findings, ${p.evidence.length} evidence items${p.originals ? " with originals" : ""} · sha256 ${p.sha256.slice(0, 16)}…`),
         h("div", { class: "bulkbar" }, h("a", { class: "button", href: `/api/packets/${p.id}/zip`, download: "" }, "Download packet (.zip)"), p.pdf ? h("a", { class: "button", href: `/api/packets/${p.id}/pdf`, target: "_blank" }, "Open PDF") : "",
           h("a", { class: "button", href: `/api/packets/${p.id}/md`, download: "" }, "Markdown"), del));
@@ -69,6 +70,6 @@ export async function render(root, api) {
   root.append(h("p", { class: "small" }, "Choose findings in the order they should appear. The packet holds a report (Markdown, HTML and PDF) with each finding's sources as evidence references, an appendix describing every cited evidence item with the SHA-256 of its originals and its chain of custody, CUSTODY.csv and MANIFEST.csv, and the original files if you ask. Case rules apply as they do to a share."),
     h("div", {}, h("label", { for: "pk-q" }, "Add findings"), " ", find), hits, h("h3", {}, "In the packet"), empty, chosen,
     h("div", { class: "form" }, h("label", { for: "pk-title" }, "Title"), title, h("label", { for: "pk-aud" }, "Prepared for"), audience, h("label", { for: "pk-intro" }, "Opening"), intro),
-    h("div", { class: "filters" }, h("label", { class: "check", for: "pk-orig" }, orig, "include the original documents")), go, msg, out, h("h2", {}, "Saved packets"), saved);
+    h("label", { class: "check", for: "pk-orig" }, orig, "Include the original documents"), go, msg, out, h("h2", {}, "Saved packets"), saved);
   drawChosen(); drawSaved();
 }

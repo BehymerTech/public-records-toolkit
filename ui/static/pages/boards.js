@@ -25,7 +25,7 @@ export async function render(root, api, arg = "") {
   const id = boards.some((b) => b.id === arg) ? arg : boards[0].id;
   const pick = h("select", { "aria-label": "Board" }, boards.map((b) => h("option", { value: b.id, selected: b.id === id }, b.name + (b.parent ? ` (${b.parent.name})` : ""))));
   pick.addEventListener("change", () => { location.hash = "#boards/" + pick.value; });
-  root.append(h("div", { class: "filters" }, h("div", {}, h("label", {}, "Board"), pick)), addBoard(api, unassigned, () => render(root, api, id)));
+  root.append(h("div", { class: "filters nofold" }, h("div", {}, h("label", {}, "Board"), pick)), addBoard(api, unassigned, () => render(root, api, id)));
   const board = boards.find((b) => b.id === id);
   if (!board.roll_calls) { root.append(h("p", { class: "empty" }, `${board.name} has no recorded roll calls yet. Votes come from a connector that names this board, or assign existing board notes to it above.`)); return; }
 
@@ -48,7 +48,7 @@ export async function render(root, api, arg = "") {
   const former = h("input", { type: "checkbox" }); former.addEventListener("change", () => { S.former = former.checked; paintHeat(); });
   root.append(lead, msg,
     h("h3", {}, "Who votes with whom"),
-    h("div", { class: "filters" }, sel("Period", ranges, "range", () => { paintHeat(); paintChart(); }), sel("Measure", MEASURE, "metric", () => { paintHeat(); paintChart(); }), h("div", {}, h("label", {}, "Include former members"), former)),
+    h("div", { class: "filters nofold" }, sel("Period", ranges, "range", () => { paintHeat(); paintChart(); }), sel("Measure", MEASURE, "metric", () => { paintHeat(); paintChart(); }), h("div", {}, h("label", {}, "Include former members"), former)),
     heat, drill, h("h3", {}, "Member profiles"), profile, h("h3", {}, "Trend for one member"), chart, h("h3", {}, "Events"), events);
 
   const names = () => meta.members.filter((m) => S.former || m.current).map((m) => m.name);
@@ -120,7 +120,7 @@ export async function render(root, api, arg = "") {
     }
     meta.events.filter((e) => e.date >= since && e.date <= until).forEach((e) => g.append(svg("circle", { cx: x(e.date), cy: H - B + 32, r: 5, class: "v-shp" }, svg("title", {}, `${e.date}: ${e.label}`))));
     const leg = h("div", { class: "legend" }, D.series.map((s) => { const c = h("input", { type: "checkbox", checked: !S.hidden.has(s.member), "aria-label": "Show " + s.short }); c.addEventListener("change", () => { if (c.checked) S.hidden.delete(s.member); else S.hidden.add(s.member); paintChart(); }); return h("label", { class: "chip" }, c, dot(s.slot), s.short); }));
-    chart.replaceChildren(h("div", { class: "filters" }, h("div", {}, h("label", {}, "Follow"), who), h("div", {}, h("label", {}, "Resolution"), res), h("div", {}, h("label", {}, "Show as table"), tbl)),
+    chart.replaceChildren(h("div", { class: "filters nofold" }, h("div", {}, h("label", {}, "Follow"), who), h("div", {}, h("label", {}, "Resolution"), res), h("div", {}, h("label", {}, "Show as table"), tbl)),
       h("p", { class: "small" }, `${S.metric === "agree" ? "Share of split votes where each member voted the same way as" : "Share of split votes where each member voted directly against"} ${D.short}. Dots at the bottom are events.`),
       leg, S.table ? seriesTable(D, live) : g);
   }

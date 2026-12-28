@@ -1,5 +1,6 @@
 // Settings: what is running, and a restart button that needs no terminal and no root password.
 import { h, tabs } from "/app.js";
+import { ask } from "/ask.js";
 import { addBtn } from "/add.js";
 import { mountGoghBrowser } from "/theme.js";
 import { EFFECTS, removeEffect, setRemoveEffect, leave, WIDTHS, cardWidth, setCardWidth, CRT_MS, crtMs, setCrtMs } from "/effects.js";
@@ -30,15 +31,12 @@ async function renderMain(root, api) {
   const row = (k, v) => [h("dt", {}, k), h("dd", {}, v)];
   const msg = h("p", { class: "msg", role: "status" });
   const restart = h("button", { class: "primary", disabled: !s.restart_enabled }, "Restart the server");
-  const sure = h("button", { class: "primary" }, "Yes, restart now"), cancel = h("button", { class: "secondary" }, "Cancel");
-  const confirm = h("div", { hidden: true }, h("p", { class: "notice" }, "The page will be unavailable for a few seconds. Anything in progress in this page is lost; saved data is not affected."), h("div", { class: "btnrow" }, sure, cancel));
-  restart.addEventListener("click", () => { confirm.hidden = false; restart.hidden = true; });
-  cancel.addEventListener("click", () => { confirm.hidden = true; restart.hidden = false; });
-  sure.addEventListener("click", async () => {
-    msg.className = "msg"; msg.textContent = "";
+  restart.addEventListener("click", async () => {
+    if (!await ask("Restart the server?", { text: "The page will be unavailable for a few seconds. Anything in progress in this page is lost; saved data is not affected.", ok: "Restart" })) return;
+    restart.disabled = true; msg.className = "msg"; msg.textContent = "";
     try { await api.post("/api/settings/restart", {}); }
-    catch (e) { msg.className = "msg err"; msg.textContent = e.message; confirm.hidden = true; restart.hidden = false; return; }
-    confirm.hidden = true; msg.textContent = "Restarting…";
+    catch (e) { msg.className = "msg err"; msg.textContent = e.message; restart.disabled = false; return; }
+    msg.textContent = "Restarting…";
     const started = s.started;
     for (let i = 0; i < 60; i++) {                                           // wait for the new process, then reload to pick up new page code
       await new Promise((r) => setTimeout(r, 1000));
@@ -74,10 +72,10 @@ async function renderMain(root, api) {
     h("div", { class: "card gap" }, h("h2", {}, "Restart"),
       h("p", { class: "small" }, "Restarts the server process in place after you update the code or change settings. It needs no terminal and no password: the server starts a fresh copy of itself. It first checks that the new code loads, and it waits if a connector is mid-run."),
       s.restart_enabled ? "" : h("p", { class: "notice" }, "Restart is turned off on this server (PRT_ALLOW_RESTART=0)."),
-      restart, confirm, msg),
+      restart, msg),
     appearanceCard(),
     h("div", { class: "card gap" }, h("h2", {}, "Other settings"),
-      h("ul", { class: "runs" }, h("li", {}, "Theme: the picker in the page header; about 1,300 more under ", h("a", { href: "#settings/themes" }, "Themes"), "."), h("li", {}, h("a", { href: "#workflows/connectors" }, "Connector schedules"), ": set on each saved connector."),
+      h("ul", { class: "runs" }, h("li", {}, "Theme: the picker in the account menu, top right; about 1,300 more under ", h("a", { href: "#settings/themes" }, "Themes"), "."), h("li", {}, h("a", { href: "#workflows/connectors" }, "Connector schedules"), ": set on each saved connector."),
         h("li", {}, "The site's name and HTTPS: ", h("a", { href: "#settings/address" }, "Site address"), ". Other server options (port, scheduler on or off) are set when it starts: see Run at boot in the ", h("a", { href: "#help" }, "README"), "."))));
 }
 
@@ -116,12 +114,12 @@ function appearanceCard() {
     h("label", { for: "fx-remove" }, "When a Triage card is marked complete"), h("div", {}, sel, " ", again), durRow, stage);
 }
 
-// Themes: the Gogh terminal colour schemes, searchable, with swatches; a click applies one in this browser (like the header picker).
+// Themes: the Gogh terminal colour schemes, searchable, with swatches; a click applies one in this browser (like the picker in the account menu).
 function themesTab(root) {
   const slot = h("div");
   root.append(h("div", { class: "card gap" }, h("h2", {}, "More themes"),
     h("p", { class: "small" }, "Colour schemes from ", h("a", { href: "https://github.com/Gogh-Co/Gogh", target: "_blank", rel: "noopener" }, "Gogh"),
-      " (MIT licence), turned into toolkit themes. Colours were nudged where needed so text stays readable (WCAG AA). Click one to use it; it is saved in this browser only. The built-in themes stay in the header picker."),
+      " (MIT licence), turned into toolkit themes. Colours were nudged where needed so text stays readable (WCAG AA). Click one to use it; it is saved in this browser only. The built-in themes are in the account menu at the top right."),
     slot));
   mountGoghBrowser(slot, h);
 }
@@ -146,7 +144,7 @@ async function usersTab(root, api) {
       const dis = h("button", { class: "link", type: "button" }, u.disabled ? "enable" : "disable");
       dis.addEventListener("click", async () => { try { await api.put("/api/users/" + u.username, { disabled: !u.disabled }); load(); } catch (e) { say(e.message); } });
       const rst = h("button", { class: "link", type: "button" }, "set password");
-      rst.addEventListener("click", async () => { const p = prompt("New password for " + u.username + " (10+ characters)"); if (!p) return; try { await api.put("/api/users/" + u.username, { password: p }); say("Password set; " + u.username + " is signed out everywhere.", true); } catch (e) { say(e.message); } });
+      rst.addEventListener("click", async () => { const p = await ask(`New password for ${u.username}`, { text: "They are signed out everywhere.", ok: "Set password", input: { label: "New password (10+ characters)", type: "password", required: true } }); if (!p) return; try { await api.put("/api/users/" + u.username, { password: p }); say("Password set; " + u.username + " is signed out everywhere.", true); } catch (e) { say(e.message); } });
       return h("tr", {}, h("td", {}, u.username), h("td", {}, u.display), h("td", {}, role), h("td", {}, u.disabled ? "disabled" : "active"), h("td", {}, dis, " ", rst));
     }))));
   }

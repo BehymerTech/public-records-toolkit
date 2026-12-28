@@ -1,6 +1,7 @@
 // Connections: a weighted connection tracker. Nodes are people and organizations grouped in clusters; lines are connections whose
 // thickness and style show how well each is documented. Click a node to see its connections; open its page in one click.
 import { h, qs, evLinks, sortHead, commentsPanel } from "/app.js";
+import { ask } from "/ask.js";
 import { addBtn, addPanel } from "/add.js";
 import { ICON } from "/icons.js";
 
@@ -285,9 +286,9 @@ export async function render(root, api, arg = "") {
         e.basis ? h("p", { class: "basis" }, e.basis) : "", e.evidence ? h("p", { class: "small" }, "Evidence: ", evLinks(e.evidence)) : "", (e.urls || []).length ? h("ul", { class: "small" }, e.urls.map((u) => h("li", {}, h("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, u)))) : "");
       if (e.link_id) {
         const st = h("select", { "aria-label": "Status" }, Object.entries(STATUS).map(([k, v]) => h("option", { value: k, selected: k === e.status }, v.label))), basis = h("textarea", { rows: 3, "aria-label": "Basis" }, e.basis || "");
-        const save = h("button", { class: "primary" }, "Save"), del = h("button", {}, "Delete this connection"), msg = h("span", { class: "small" });
+        const save = h("button", { class: "primary" }, "Save"), del = h("button", { class: "no", type: "button" }, "Delete…"), msg = h("span", { class: "small" });
         save.addEventListener("click", async () => { try { await api.put("/api/links/" + e.link_id, { status: st.value, basis: basis.value }); await load(); } catch (x) { msg.textContent = x.message; } });
-        del.addEventListener("click", async () => { await api.del("/api/links/" + e.link_id); selEdge = null; await load(); });
+        del.addEventListener("click", async () => { if (!await ask("Delete this connection?", { ok: "Delete", tone: "no" })) return; await api.del("/api/links/" + e.link_id); selEdge = null; await load(); });
         side.append(h("details", {}, h("summary", {}, "Edit"), st, basis, h("div", { class: "btnrow" }, save, del, msg)), commentsPanel(api, "link", e.link_id));
       } else side.append(h("p", { class: "small" }, "This line is read from the records, so it can't be edited here."));
       return;
@@ -309,7 +310,7 @@ export async function render(root, api, arg = "") {
   const chip = (set, key, label, swatch, after) => { const b = h("button", { type: "button", class: "chip", "aria-pressed": "true" }, swatch, label); b.addEventListener("click", () => { set.has(key) ? set.delete(key) : set.add(key); b.setAttribute("aria-pressed", String(set.has(key))); paint(); }); return b; };
   root.append(h("h2", {}, "Connections"),
     h("p", { class: "small" }, seeds.length ? h("span", {}, "Showing what the records tie to the people you added. ", h("a", { href: "#connections" }, "Back to the tracker")) : "The tracker: every recorded connection, weighted by how strongly it ties to the subject. Thicker, solid lines are better documented."),
-    h("div", { class: "filters" }, h("div", {}, h("label", { for: "c-find" }, "Find"), find), h("div", { class: "pickwrap" }, h("label", { for: "c-add" }, "Add from the records"), add, results), h("div", {}, h("label", { for: "c-min" }, "Hide nodes lighter than ", minLabel), minRange), h("div", {}, h("label", { for: "c-minconn" }, "Hide nodes with fewer than ", minConnLabel, " connections"), minConnRange), h("div", {}, h("label", { for: "c-max" }, "Hide nodes with more than ", maxLabel, " connections"), maxRange, hiddenNote)),
+    h("div", { class: "filters nofold" }, h("div", {}, h("label", { for: "c-find" }, "Find"), find), h("div", { class: "pickwrap" }, h("label", { for: "c-add" }, "Add from the records"), add, results), h("div", {}, h("label", { for: "c-min" }, "Hide nodes lighter than ", minLabel), minRange), h("div", {}, h("label", { for: "c-minconn" }, "Hide nodes with fewer than ", minConnLabel, " connections"), minConnRange), h("div", {}, h("label", { for: "c-max" }, "Hide nodes with more than ", maxLabel, " connections"), maxRange, hiddenNote)),
     bar, status, fsBtn, cwrap,
     h("h2", { class: "gap" }, "Connection ledger"), h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "Connection", key: "who" }, { label: "Status", key: "weight" }, { label: "Basis" }], lsort, () => paint()), ledger)));
   bar.append(h("span", { class: "k" }, "Documented"), ...Object.entries(STATUS).map(([k, v]) => chip(onStatus, k, v.label, h("i", { class: "ln " + k })))); 

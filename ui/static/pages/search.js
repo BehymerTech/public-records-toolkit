@@ -43,7 +43,7 @@ async function browse(root, api, rel) {
   const rows = d.entries.map((e) => {
     const p = full(e.name), box = h("input", { type: "checkbox", "aria-label": "Select " + e.name });
     box.addEventListener("change", () => { if (box.checked) picked.add(p); else picked.delete(p); upd(); });
-    const link = e.dir ? h("a", { href: "#search/~files/" + p.split("/").map(encodeURIComponent).join("/") }, "📁 " + e.name) : h("a", { href: "/api/files/raw" + qs({ path: p }), target: "_blank", rel: "noopener" }, e.name);
+    const link = e.dir ? h("a", { href: "#search/~files/" + p.split("/").map(encodeURIComponent).join("/") }, icon("folder"), " " + e.name) : h("a", { href: "/api/files/raw" + qs({ path: p }), target: "_blank", rel: "noopener" }, e.name);
     const pv = !e.dir && canPreview(e.name) ? h("button", { class: "link", "aria-label": "Preview " + e.name }, "preview") : "";
     if (pv) pv.addEventListener("click", () => { viewer.replaceChildren(h("div", { class: "small" }, p), filePreview("/api/files/raw" + qs({ path: p }), e.name)); viewer.scrollIntoView({ block: "nearest" }); });
     return h("tr", {}, h("td", {}, box), h("td", { class: "cell-title" }, link, " ", pv), h("td", { class: "num" }, e.dir ? "" : bytes(e.size)), h("td", {}, e.modified));

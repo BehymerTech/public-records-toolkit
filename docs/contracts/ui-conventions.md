@@ -2,11 +2,28 @@
 
 What every page of the web UI uses, so they look and behave alike. The styles are in `ui/static/style.css`. Reuse these classes; if something is missing, add it there and describe it here in the same commit, instead of styling one page.
 
+## The header
+- Every item is one of two shapes: a **section link** (an 18 pixel icon and a word) or an **icon button** (`.hicon`, a 20 pixel icon). Both are 40 pixels high, in one weight and one colour. The page you are on is shown by its background and underline, never by bolder text, so nothing shifts.
+- Left: the sections. Right: search, then find, notifications, help, settings and the account button, which holds the name, the theme and *Sign out*. A new item is an icon button on the right, or a section in `sections.json`.
+- On a tablet every section shows its word without the icon; on a phone the sections, help, settings and account move into the menu. Never show some words and hide others.
+
+## Titles
+| Level | Markup | Size | Use |
+|---|---|---|---|
+| Page | the first `h2` in the page | 22 px | One per page. A page that is a tab is titled by its tab, automatically (*Tables*, not *Documents*). |
+| Topic | `h2` | 17 px (16 in a card) | A part of the page. |
+| Sub-topic | `h3` | 15 px | Inside a topic. |
+
+Nothing under a title is bigger than it, and a topic does not repeat the page's title.
+
 ## Buttons
 | Kind | Markup | Use |
 |---|---|---|
-| Main | `button.primary` | The one thing the form or card is for. One per row. |
-| Other | `button.secondary` | Everything else: Preview, Cancel, Edit, Delete. |
+| Main | `button.primary` | The one thing the form or card is for, when there is nothing to weigh against it: *Run now*, *Add claim*, *Search*. One per row. |
+| Other | `button.secondary` | Everything else: Preview, Edit, Test, a Delete in a list (it asks first). |
+| Goes ahead | `button.go` (green) | The yes in a decision: Save beside Cancel, Accept, Apply, Keep, Join. |
+| Backs out | `button.stop` (amber) | The way out that changes nothing: Cancel, Keep editing. |
+| Refuses or removes | `button.no` (red) | Reject, Dismiss, Not duplicates, and the Delete that really deletes. |
 | Link that acts as a button | `a.button` (add `primary` for the main one) | Downloads and going to another page. |
 | Small, inside text or a table row | `button.link` | "edit", "remove", "manage". |
 
@@ -30,8 +47,18 @@ Anything that adds a record, a row, a person or a file carries the circled plus 
 
 ## Rows of buttons
 - Buttons that belong together go in `h("div", { class: "btnrow" }, save, preview, cancel)`. The row spaces them, keeps them level, gives them the same least width and wraps on a phone. Do not put `" "` between them.
-- Order: the main action first, then the others, then **Cancel** or **Delete** last.
+- Order: the main action (or the green one) first, then the others, then **Cancel** or the red one last.
 - Controls mixed with fields (a select, a checkbox, a search box) go in `div.bulkbar`.
+
+## Decisions and dialogs
+The colours are a traffic light, like the confidence labels, and always mean the same: **green** goes ahead, **amber** backs out with nothing changed, **red** refuses or removes. They come from the theme (`--ok`, `--warn`, `--err`), so they suit all of them.
+
+- Ask with `ask()` from `ui/static/ask.js`, never the browser's `confirm()`, `prompt()` or `alert()`, and never a button that changes its words to "Really delete?".
+  - `await ask("Delete this tag?", { text: "It is removed from 4 entities.", ok: "Delete", tone: "no" })` gives true or false.
+  - `await ask("Save this view", { ok: "Save", input: { label: "Name", required: true } })` gives the text, or null when cancelled. Use `type: "password"` for a password.
+- The title is the question. The text says what will be lost or kept. The button repeats the verb (*Delete*, *Restart*), never *Yes* or *OK*.
+- Something that removes starts on **Cancel**, so Return cannot delete by accident. Esc always cancels.
+- A decision always shows its colour with a word; colour alone never carries the meaning.
 
 ## Forms
 - `label` above its field, tied with `for`. A checkbox sits inside its label: `h("label", { for: "x", class: "check" }, box, " Serve over HTTPS")`.
@@ -47,6 +74,9 @@ Anything that adds a record, a row, a person or a file carries the circled plus 
 - The person who runs a case is **the investigator**, in the pages, the help, code comments, notes and what the AI pass writes. "Founder" is only for someone who founded an organization.
 
 ## Layout
+- Filters go in `div.filters`; on a phone they fold behind one *Filters* button. Fields that are the page's work, not a filter, use `div.filters.nofold` or `div.optlist` (a list of tick boxes), so they stay in sight.
+- Tiles that belong together are `div.tiles.even`: equal widths, in a grid.
+- A record page has the trail (*Records › Entities*) above its title and no second "back" link.
 - A page starts with `h2`; each topic is a `div.card`, with `gap` when it follows another.
 - Colours come only from the theme tokens (`var(--accent)` and so on), never literal values: `tests/test_themes.py` checks their contrast.
 

@@ -1,5 +1,6 @@
 // Records > Duplicates: possible duplicate records grouped by partner. Join a group into one record, or say its records are not duplicates.
 import { h } from "/app.js";
+import { ask } from "/ask.js";
 
 const CAREER = { "lines up": "pay histories line up", consistent: "pay histories consistent", separate: "pay lines suggest two people", "no overlap": "" };
 const WHY = { "same-name": "same name", "same-entity-number": "same entity number", "one-letter": "one letter differs", "middle-name": "middle name or initial", swapped: "first and last name swapped" };
@@ -8,7 +9,6 @@ export async function render(root, api) {
   const state = { conf: "", type: "", q: "", career: "" };
   const list = h("div", { class: "dupgroups" }), summary = h("p", { class: "small", role: "status" });
   let groups = [];
-  const back = h("a", { href: "#entities" }, "← Entities");
   const conf = h("select", { "aria-label": "Match strength" }, [["", "Any strength"], ["high", "Strong matches"], ["possible", "Possible matches"]].map(([v, t]) => h("option", { value: v }, t)));
   const type = h("select", { "aria-label": "Type" }, [["", "Any type"], ["Person", "People"], ["Business", "Businesses"], ["Address", "Addresses"]].map(([v, t]) => h("option", { value: v }, t)));
   const q = h("input", { type: "search", placeholder: "filter by name", size: 28, "aria-label": "Filter by name" });
@@ -20,10 +20,8 @@ export async function render(root, api) {
     try {
       const n = (await api.post("/api/entities/duplicates/join-aligned", { dry_run: true })).groups;
       if (!n) { alignMsg.textContent = "No groups qualify."; alignBtn.disabled = false; return; }
-      const go = h("button", { type: "button", class: "primary" }, `Join ${n} group(s)`), cancel = h("button", { type: "button", class: "link" }, "cancel");
-      alignMsg.replaceChildren(`${n} group(s) qualify. Each join is logged and can be undone. `, go, " ", cancel);
-      cancel.addEventListener("click", () => { alignMsg.textContent = ""; alignBtn.disabled = false; });
-      go.addEventListener("click", async () => { go.disabled = true; try { const r = await api.post("/api/entities/duplicates/join-aligned", {}); alignMsg.textContent = `Joined ${r.groups} group(s).`; await load(); } catch (e) { alignMsg.textContent = "Not joined: " + e.message; } alignBtn.disabled = false; });
+      if (await ask(`Join ${n} group${n === 1 ? "" : "s"}?`, { text: "Their pay histories line up. Each join is logged and can be undone.", ok: "Join" })) { const r = await api.post("/api/entities/duplicates/join-aligned", {}); alignMsg.textContent = `Joined ${r.groups} group(s).`; await load(); }
+      alignBtn.disabled = false;
     } catch (e) { alignMsg.textContent = e.message; alignBtn.disabled = false; }
   });
   const refresh = h("button", { type: "button", class: "secondary" }, "Refresh");
@@ -41,8 +39,8 @@ export async function render(root, api) {
     const rows = g.members.map((m, i) => h("tr", {}, h("td", {}, checks[i]), h("td", {}, radios[i]),
       h("td", {}, h("a", { href: "#entities/" + m.id }, m.name), m.raw_name && m.raw_name !== m.name ? h("div", { class: "small" }, m.raw_name) : ""),
       h("td", {}, m.state_ids.join(", ") || "—"), h("td", {}, m.birth_years.join(", ") || "—"), h("td", { class: "num" }, String(m.facts)), h("td", {}, m.tag === "suppressed" ? "marked not a duplicate" : "")));
-    const join = h("button", { type: "button", class: "primary" }, "Join selected into the kept record");
-    const no = h("button", { type: "button", class: "secondary" }, "Not duplicates");
+    const join = h("button", { type: "button", class: "go" }, "Join selected into the kept record");
+    const no = h("button", { type: "button", class: "no" }, "Not duplicates");
     join.addEventListener("click", async () => {
       const ids = g.members.map((m) => m.id).filter((i) => picked.has(i)), k = radios.find((r) => r.checked)?.value;
       if (ids.length < 2 || !ids.includes(k)) { msg.textContent = "Choose at least two records, one of them the one to keep."; return; }
@@ -76,6 +74,6 @@ export async function render(root, api) {
   }
 
   async function load() { groups = (await api.get("/api/entities/duplicate-groups")).groups; draw(); }
-  root.append(h("h2", {}, "Duplicates"), h("p", { class: "small" }, back), h("div", { class: "filters" }, conf, " ", type, " ", career, " ", q, " ", refresh), h("p", {}, alignBtn, " ", alignMsg), summary, list);
+  root.append(h("h2", {}, "Duplicates"), h("div", { class: "filters" }, conf, " ", type, " ", career, " ", q, " ", refresh), h("p", {}, alignBtn, " ", alignMsg), summary, list);
   await load();
 }

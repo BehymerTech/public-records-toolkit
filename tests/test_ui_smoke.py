@@ -203,6 +203,14 @@ class Smoke(unittest.TestCase):
         self.assertEqual([x[0] for x in a["row"]], ["Save", "Preview", "Cancel"]); self.assertEqual(len({x[1] for x in a["row"]}), 1, a["row"])      # same size, level
         self.assertEqual((a["bold"], a["heads"], a["search"]), ("sample", 3, False))
 
+    def test_the_ai_instructions_are_read_edited_and_saved(self):
+        js = """const wait = (ms) => new Promise((r) => setTimeout(r, ms)); document.getElementById('ai-edit').click(); const t = document.getElementById('ai-text'), start = t.value.slice(0, 19);
+                t.value = 'Smoke: ' + t.value; [...document.querySelectorAll('button.go')].find((b) => b.textContent === 'Save').click(); await wait(900);
+                return {start, shown: document.querySelector('.card pre.ocr') && [...document.querySelectorAll('pre.ocr')].some((p) => p.textContent.startsWith('Smoke: You are')), back: [...document.querySelectorAll('button.no')].some((b) => b.textContent === 'Use the standard text'),
+                        tab: document.querySelector('[aria-current="page"][href="#workflows/aipass"]') !== null || document.body.innerHTML.includes('#workflows/aipass')};"""
+        r = self.visit([["#workflows/aipass", ["#ai-edit", "#ai-test"], js]])["#workflows/aipass"]
+        self.assertEqual(r["errors"], []); self.assertEqual(r["after"], {"start": "You are the AI pass", "shown": True, "back": True, "tab": True})
+
     def test_a_claim_is_added_with_an_entity_then_edited(self):
         js = """const wait = (ms) => new Promise((r) => setTimeout(r, ms)), btn = (root, t) => [...root.querySelectorAll('button')].find((b) => b.textContent === t);
                 const p = document.querySelector('details.addpanel'); p.open = true; p.querySelector('.claimform textarea').value = 'A smoke claim.'; btn(p, 'Add claim').click(); await wait(700);
@@ -236,8 +244,23 @@ class Smoke(unittest.TestCase):
         r = self.visit([["#help", ["h2"], js]])["#help"]; self.assertEqual(r["errors"], [])
         self.assertEqual(r["after"], {"had": False, "clear": True, "focused": True, "one": "1 of 1", "two": "1 of 2", "after": "2 of 2", "open": True, "moved": True, "hl": [2, 1], "live": "2 of 3", "none": "No matches", "closed": True})
 
+    def test_the_header_is_even_and_dialogs_ask_in_colour(self):
+        import re
+        js = r"""const box = (e) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return [Math.round(r.height), Math.round(r.top), c.fontWeight, e.getAttribute('aria-current') ? '' : c.color].join('|'); };
+                const items = [...document.querySelectorAll('#nav a, .hicon')].filter((e) => e.offsetWidth), wide = document.documentElement.scrollWidth <= innerWidth;
+                const { ask } = await import('/ask.js'), wait = (ms) => new Promise((r) => setTimeout(r, ms)), b = (c) => document.querySelector('dialog.ask button.' + c);
+                const p1 = ask('Delete it?', { ok: 'Delete', tone: 'no' }), safe = document.activeElement === b('stop'); b('stop').click(); const r1 = await p1;
+                const p2 = ask('Name it', { ok: 'Save', input: { label: 'Name' } }); document.getElementById('ask-in').value = 'x'; b('go').click(); const r2 = await p2;
+                const p3 = ask('Sure?'); document.querySelector('dialog.ask').dispatchEvent(new Event('cancel', { cancelable: true })); const r3 = await p3;
+                return { kinds: [...new Set(items.filter((e) => !e.getAttribute('aria-current')).map(box))].length, current: new Set(items.map((e) => box(e).split('|').slice(0, 3).join())).size, wide, safe, r1, r2, r3, left: document.querySelectorAll('dialog').length };"""
+        r = self.visit([["#findings", ["#nav a", "#navutil a", "#acctbtn"], js]])["#findings"]; self.assertEqual(r["errors"], [])
+        self.assertEqual(r["after"], {"kinds": 1, "current": 1, "wide": True, "safe": True, "r1": False, "r2": "x", "r3": False, "left": 0})
+        for f in (ROOT / "ui" / "static").rglob("*.js"):
+            code = re.sub(r"(?m)^\s*//.*$", "", f.read_text())
+            self.assertIsNone(re.search(r"(?<![\w.])(confirm|prompt|alert)\(", code), f"{f.name}: use ask() (docs/contracts/ui-conventions.md)")
+
     def test_the_menu_is_five_sections_with_tabs(self):
-        js = """return {menu: [...document.querySelectorAll('#nav a')].map((a) => a.textContent.trim() + '=' + a.getAttribute('href')),
+        js = """return {menu: [...document.querySelectorAll('#nav a, #navutil a')].map((a) => a.textContent.trim() + '=' + a.getAttribute('href')),
                         tabs: [...document.querySelectorAll('#sectionbar nav.tabs a')].map((a) => a.textContent + (a.getAttribute('aria-current') === 'page' ? '*' : '')),
                         crumb: (document.querySelector('#sectionbar .crumbs') || {}).textContent || '', search: !!document.getElementById('hs-q')};"""
         r = self.visit([["#dashboard", ["#nav a"], js], ["#documents/tables", ["#sectionbar nav.tabs"], js], [f"#entities/{self.person}", ["#sectionbar .crumbs"], js], ["#people", ["#sectionbar nav.tabs"], "return location.hash;"]])

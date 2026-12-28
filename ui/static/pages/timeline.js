@@ -77,7 +77,7 @@ export async function render(root, api, arg = "") {
   }).catch(() => {});
   root.append(h("h2", {}, "Timeline"),
     h("p", { class: "small" }, "Add people, businesses, addresses or social accounts, choose which dated facts to plot, and hover or click a mark for its source. Untick a row below to take one event off the chart."),
-    h("div", { class: "filters" }, h("div", {}, h("label", { for: "t-type" }, "Type"), ptype), h("div", { class: "pickwrap" }, h("label", { for: "t-q" }, "Records"), pick, results), h("div", {}, h("label", { for: "t-from" }, "From"), from), h("div", {}, h("label", { for: "t-to" }, "To"), to), presets),
+    h("div", { class: "filters nofold" }, h("div", {}, h("label", { for: "t-type" }, "Type"), ptype), h("div", { class: "pickwrap" }, h("label", { for: "t-q" }, "Records"), pick, results), h("div", {}, h("label", { for: "t-from" }, "From"), from), h("div", {}, h("label", { for: "t-to" }, "To"), to), presets),
     quick, chips, h("h2", { class: "gap" }, "Facts to plot"), fieldBox, status, legend, stage, tip,
     h("h2", { class: "gap" }, "Events"),
     h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Show", "Date", "Who", "What", "Detail", "Evidence"].map((c) => h("th", {}, c)))), table)));
