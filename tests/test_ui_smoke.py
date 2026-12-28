@@ -268,7 +268,7 @@ class Smoke(unittest.TestCase):
         self.assertEqual([x["errors"] for x in r.values()], [[]] * 4)
         self.assertEqual(r["#dashboard"]["after"]["menu"], ["Home=#dashboard", "Triage=#triage", "Records=#entities", "Analysis=#findings", "Collect=#workflows", "Release=#share", "Help=#help", "Settings=#settings"])
         self.assertTrue(r["#dashboard"]["after"]["search"]); self.assertEqual(r["#dashboard"]["after"]["tabs"], [])          # one tab: no tab bar
-        self.assertEqual(r["#documents/tables"]["after"]["tabs"], ["Entities", "Evidence", "Documents", "Tables*", "Duplicates"])
+        self.assertEqual(r["#documents/tables"]["after"]["tabs"], ["Entities", "Evidence", "Documents*", "Duplicates"])
         self.assertEqual(r[f"#entities/{self.person}"]["after"]["crumb"], "Records › Entities ›")
         self.assertEqual(r["#people"]["after"], "#entities")                                                                        # an old address still lands
 

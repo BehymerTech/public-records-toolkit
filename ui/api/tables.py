@@ -1,5 +1,6 @@
-"""API for the Tables page: browse and search the CSV files loaded as data tables."""
+"""API for the CSV files loaded as data tables: browse and search one. They are listed on the Documents page (ui/api/documents.py)."""
 import json, re
+from datastore import tables
 from . import _db
 
 def register(routes, ctx):
@@ -21,7 +22,7 @@ def register(routes, ctx):
         if con is None:
             return 404, {"error": "no datastore"}
         try:
-            meta = con.execute("SELECT name,title,description,source_path,rows,columns_json FROM data_tables WHERE name=?", (m.group(1),)).fetchone() \
+            meta = con.execute("SELECT name,title,description,source_path,rows,loaded_at,columns_json FROM data_tables WHERE name=?", (m.group(1),)).fetchone() \
                 if con.execute("SELECT 1 FROM sqlite_master WHERE name='data_tables'").fetchone() else None
             if meta is None:
                 return 404, {"error": "no such table"}
@@ -41,6 +42,7 @@ def register(routes, ctx):
             limit, offset = _db.intval(q.get("limit"), 50, 1, 200), _db.intval(q.get("offset"), 0, 0, 10**9)
             rows = [list(r) for r in con.execute(f'SELECT {",".join(chr(34) + c + chr(34) for c in names)} FROM "{table}" {where} {order or "ORDER BY rowid"} LIMIT ? OFFSET ?', args + [limit, offset])]
             return 200, {"name": meta["name"], "title": meta["title"], "description": meta["description"], "source_path": meta["source_path"],
+                         "loaded_at": meta["loaded_at"], "stale": tables.changed(ctx.case_dir, meta["source_path"], meta["loaded_at"]),
                          "columns": cols, "rows": rows, "total": total, "limit": limit, "offset": offset}
         finally:
             con.close()

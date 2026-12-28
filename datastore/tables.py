@@ -12,7 +12,8 @@ exclude:                                   # optional: files matching these patt
   - deliverables/*-sweep*.csv              #   (for example lists whose data now lives in the case's own tables, such as staff sweeps)
 
 Each file becomes table t_<name> with text columns (headers cleaned to lower_snake_case, duplicates numbered) and is listed in
-data_tables. Reloading replaces the table, so it always matches the file. Columns whose values are almost all numbers are marked
+data_tables. They are listed on the Documents page as its Tables group. Reloading replaces the table, so it always matches the file, and drops a table
+whose file is gone or no longer listed; refresh() does this by itself when a listed file changes. Columns whose values are almost all numbers are marked
 numeric so they sort as numbers. Files over 50 MB are skipped.
 """
 import argparse, csv, datetime, fnmatch, glob, json, re, sys
@@ -71,31 +72,74 @@ def load_csv(con, case_dir, rel_path, name=None, title="", description=""):
     con.commit()
     return name, len(rows)
 
-def load_config(con, case_dir):
+def listed(case_dir):
+    """What tables.yaml asks for: [(path relative to the case, name or None, title, description)], or None without that file."""
     import yaml
     cfg = Path(case_dir) / "config" / "tables.yaml"
-    done, problems = [], []
     if not cfg.exists():
-        return done, problems
-    doc = yaml.safe_load(cfg.read_text()) or {}
+        return None
+    doc, out = yaml.safe_load(cfg.read_text()) or {}, {}
     skip = [str(x) for x in doc.get("exclude") or []]
     for entry in doc.get("tables") or []:
         pattern = str(entry.get("path", ""))
         matches = sorted(glob.glob(str(Path(case_dir) / pattern))) if any(c in pattern for c in "*?[") else [str(Path(case_dir) / pattern)]
         for m in matches:
             rel = Path(m).relative_to(Path(case_dir)).as_posix()
-            if any(fnmatch.fnmatch(rel, x) for x in skip):
-                continue
-            try:
-                done.append(load_csv(con, case_dir, rel, None if len(matches) > 1 else entry.get("name"), entry.get("title", ""), entry.get("description", "")))
-            except (ValueError, OSError, csv.Error) as e:
-                problems.append(f"{rel}: {e}")
-    for name, src in con.execute("SELECT name, source_path FROM data_tables").fetchall():      # a file now excluded (its data moved into the case's own tables): drop the copy
-        if any(fnmatch.fnmatch(src, x) for x in skip):
+            if not any(fnmatch.fnmatch(rel, x) for x in skip):
+                out[rel] = (rel, None if len(matches) > 1 else entry.get("name"), entry.get("title", ""), entry.get("description", ""))       # a later, more exact entry wins over a glob
+    return list(out.values())
+
+def load_config(con, case_dir):
+    want = listed(case_dir)
+    done, problems = [], []
+    if want is None:
+        return done, problems
+    for rel, name, title, desc in want:
+        try:
+            done.append(load_csv(con, case_dir, rel, name, title, desc))
+        except (ValueError, OSError, csv.Error) as e:
+            problems.append(f"{rel}: {e}")
+    keep = {slug(name or Path(rel).stem) for rel, name, _, _ in want if (Path(case_dir) / rel).is_file()}      # a file that is there but could not be read keeps the copy loaded before
+    for name, in con.execute("SELECT name FROM data_tables").fetchall():
+        if name not in keep:
             con.execute(f'DROP TABLE IF EXISTS "t_{name}"')
             con.execute("DELETE FROM data_tables WHERE name=?", (name,))
     con.commit()
     return done, problems
+
+def changed(case_dir, rel, loaded_at):
+    """Why the loaded copy may not match its file: "missing", "changed" or ""."""
+    p = Path(case_dir) / rel
+    if not p.is_file():
+        return "missing"
+    return "changed" if datetime.datetime.fromtimestamp(int(p.stat().st_mtime)).isoformat() > loaded_at else ""
+
+_last = {}          # case folder -> (time of the last check, what was listed then)
+
+def refresh(con_factory, case_dir, min_interval=15):
+    """Reload when tables.yaml or a listed file changed since the last check (at most once every min_interval seconds). Returns True when it reloaded."""
+    import time
+    key, now = str(Path(case_dir).resolve()), time.monotonic()
+    t, old = _last.get(key, (None, None))
+    if t is not None and now - t < min_interval:
+        return False
+    want = listed(case_dir)
+    sig = None if want is None else tuple((*w, (Path(case_dir) / w[0]).stat().st_mtime_ns if (Path(case_dir) / w[0]).is_file() else 0) for w in want)
+    _last[key] = (now, sig)
+    if sig is None or sig == old:
+        return False
+    con = con_factory()
+    if con is None:
+        return False
+    try:
+        if old is None:                                     # first look since the server started: reload only if a copy is out of step
+            have = {r[0]: r[1] for r in con.execute("SELECT source_path, loaded_at FROM data_tables")}
+            if set(have) == {w[0] for w in want} and not any(changed(case_dir, rel, at) for rel, at in have.items()):
+                return False
+        load_config(con, case_dir)
+    finally:
+        con.close()
+    return True
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])

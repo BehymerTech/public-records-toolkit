@@ -132,6 +132,20 @@ class DataTables(unittest.TestCase):
         self.assertIsNone(con.execute("SELECT 1 FROM sqlite_master WHERE name='t_vendors'").fetchone())
         self.assertIsNone(con.execute("SELECT 1 FROM data_tables WHERE name='vendors'").fetchone())
 
+    def test_a_changed_file_is_reloaded_by_itself_and_a_gone_one_dropped(self):
+        import os, shutil, tempfile
+        from datastore import tables, store
+        d = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, d); (d / "config").mkdir(); (d / "datastore").mkdir()
+        (d / "a.csv").write_text("x,y\n1,2\n"); (d / "b.csv").write_text("x\n1\n"); db = d / "datastore" / "case.db"
+        (d / "config" / "tables.yaml").write_text("tables:\n  - path: '*.csv'\n  - {path: a.csv, title: First list}\n")
+        go = lambda: tables.refresh(lambda: store.connect(db), d, min_interval=0)
+        def have():
+            con = store.connect(db); r = con.execute("SELECT name, title, rows FROM data_tables ORDER BY name").fetchall(); con.close(); return r
+        self.assertTrue(go()); self.assertEqual(have(), [("a", "First list", 1), ("b", "b", 1)]); self.assertFalse(go())       # the exact entry gives the title
+        (d / "a.csv").write_text("x,y\n1,2\n3,4\n"); os.utime(d / "a.csv", (2_000_000_000, 2_000_000_000)); (d / "b.csv").unlink()
+        self.assertTrue(go()); self.assertEqual(have(), [("a", "First list", 2)])
+        self.assertEqual((tables.changed(d, "a.csv", "2026-01-01T00:00:00"), tables.changed(d, "b.csv", "2026-01-01T00:00:00")), ("changed", "missing"))
+
     def test_headers_and_guards(self):
         from datastore import tables
         self.assertEqual(tables.clean_headers(["Name", "name", "", "2024 Total", "A/B"]), ["name", "name_2", "col_3", "c_2024_total", "a_b"])

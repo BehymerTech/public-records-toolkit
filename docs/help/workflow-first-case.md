@@ -9,7 +9,7 @@
 4. Open **Connectors**. Pick a connector that matches your target (for example BoardDocs or Diligent Community for a school board), fill in the public site and dates, give the config a name, **Save config**.
 5. Press **Run now**. A new evidence item (EV-NNNN) appears under **Evidence** with the original files, a hash of each, and the text.
 6. Open **Entities** and **Board notes** to see what the run loaded. Every fact links back to its evidence item.
-7. Put your own material in: CSVs in **Tables** (`config/tables.yaml`), reports in **Documents** (`config/documents.yaml`), and notes as **Comments** on any record.
+7. Put your own material in: reports (`config/documents.yaml`) and CSV spreadsheets (`config/tables.yaml`) in **Documents**, and notes as **Comments** on any record.
 
 ## Check your work
 - Each fact you rely on cites an EV id. If it does not, find or capture the source first.

@@ -1,7 +1,7 @@
-"""API for the Documents page: the case's reports, profiles and visualizations."""
-import mimetypes
+"""API for the Documents page: the case's reports, profiles and visualizations, and (group Tables) the CSV files loaded as searchable tables."""
+import datetime, json, mimetypes
 from ui.responses import Raw
-from datastore import documents as _docs
+from datastore import documents as _docs, tables as _tables
 from . import _db
 
 SORTS = {"title": "title COLLATE NOCASE", "group": "grp COLLATE NOCASE", "kind": "kind", "modified": "modified", "size": "size_bytes"}
@@ -13,26 +13,38 @@ def register(routes, ctx):
     def listing(ctx, m, body, q=None):
         q = q or {}
         if _db.path(ctx).exists():
-            try:                                            # pick up deliverables added or changed since the last look
-                _docs.refresh(lambda: _db.rw(ctx), ctx.case_dir)
-            except Exception:
-                pass                                        # a failed refresh still lists what is already catalogued
+            for part in (_docs, _tables):                   # pick up files added or changed since the last look
+                try:
+                    part.refresh(lambda: _db.rw(ctx), ctx.case_dir)
+                except Exception:
+                    pass                                    # a failed refresh still lists what is already there
         con = _db.ro(ctx)
         if con is None:
             return 200, {"datastore": False, "rows": [], "total": 0, "groups": {}}
         try:
+            def on_disk(rel, what):
+                p = ctx.case_dir / rel
+                return (p.stat().st_size if what == "size" else datetime.date.fromtimestamp(p.stat().st_mtime).isoformat()) if p.is_file() else (0 if what == "size" else "")
+            con.create_function("on_disk", 2, on_disk)
+            has = con.execute("SELECT 1 FROM sqlite_master WHERE name='data_tables'").fetchone()
+            src = "SELECT id,path,title,grp,kind,size_bytes,modified,text,0 AS rows,'' AS loaded_at FROM documents" + (
+                " UNION ALL SELECT 'tables/'||name, source_path, title, 'Tables', 'table', on_disk(source_path,'size'), on_disk(source_path,'date'), description, rows, loaded_at FROM data_tables" if has else "")
             where, args = [], []
             for k, col in (("group", "grp"), ("kind", "kind")):
                 if q.get(k):
                     where.append(f"{col}=?"); args.append(q[k])
             if q.get("q"):
-                where.append("(title LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\' OR text LIKE ? ESCAPE '\\')")
-                args += [_db.like(q["q"])] * 3
+                inside = [f"tables/{n}" for n, cols in (con.execute("SELECT name, columns_json FROM data_tables").fetchall() if has else [])       # tables with a row that holds the words
+                          if con.execute(f'SELECT 1 FROM "t_{n}" WHERE ' + " OR ".join(f'"{c["name"]}" LIKE ? ESCAPE \'\\\'' for c in json.loads(cols)) + " LIMIT 1", [_db.like(q["q"])] * len(json.loads(cols))).fetchone()]
+                where.append("(title LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\' OR text LIKE ? ESCAPE '\\'" + (f" OR id IN ({','.join('?' * len(inside))})" if inside else "") + ")")
+                args += [_db.like(q["q"])] * 3 + inside
             w = "WHERE " + " AND ".join(where) if where else ""
-            total = con.execute(f"SELECT COUNT(*) FROM documents {w}", args).fetchone()[0]
+            total = con.execute(f"SELECT COUNT(*) FROM ({src}) {w}", args).fetchone()[0]
             limit, offset = _db.intval(q.get("limit"), 50, 1, 200), _db.intval(q.get("offset"), 0, 0, 10**9)
-            rows = [dict(r) for r in con.execute(f"SELECT id,path,title,grp,kind,size_bytes,modified FROM documents {w} {_db.order_by(q, SORTS, 'modified DESC, title COLLATE NOCASE', 'title COLLATE NOCASE')} LIMIT ? OFFSET ?", args + [limit, offset])]
-            groups = dict(con.execute("SELECT grp, COUNT(*) FROM documents GROUP BY grp ORDER BY 2 DESC").fetchall())
+            rows = [dict(r) for r in con.execute(f"SELECT id,path,title,grp,kind,size_bytes,modified,rows,loaded_at FROM ({src}) {w} {_db.order_by(q, SORTS, 'modified DESC, title COLLATE NOCASE', 'title COLLATE NOCASE')} LIMIT ? OFFSET ?", args + [limit, offset])]
+            for r in rows:
+                r["stale"] = _tables.changed(ctx.case_dir, r["path"], r["loaded_at"]) if r["kind"] == "table" else ""
+            groups = dict(con.execute(f"SELECT grp, COUNT(*) FROM ({src}) GROUP BY grp ORDER BY 2 DESC").fetchall())
             return 200, {"datastore": True, "rows": rows, "total": total, "limit": limit, "offset": offset, "groups": groups}
         finally:
             con.close()

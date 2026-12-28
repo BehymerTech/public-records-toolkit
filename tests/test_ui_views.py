@@ -582,6 +582,12 @@ class DataTablesApi(Base):
         tables.load_config(con, self.case)
         con.close()
 
+    def test_tables_are_a_group_on_documents_found_by_what_is_in_their_rows(self):
+        d = self.get("/api/documents?group=Tables")[1]
+        self.assertEqual([(r["id"], r["kind"], r["rows"], r["stale"]) for r in d["rows"]], [("tables/vendors", "table", 4, "")]); self.assertEqual(d["groups"]["Tables"], 1)
+        self.assertEqual([r["id"] for r in self.get("/api/documents?q=cedar+works&kind=table")[1]["rows"]], ["tables/vendors"])
+        self.assertEqual(self.get("/api/documents?q=zzz-nothing")[1]["total"], 0)
+
     def test_listing_browse_sort_search(self):
         s, lst = self.get("/api/tables")
         self.assertEqual([(t["name"], t["rows"]) for t in lst], [("vendors", 4)])
@@ -697,7 +703,7 @@ class Documents(Base):
         by = {r["path"]: r for r in d["rows"]}
         self.assertEqual(by["reports/pump-contract-summary.md"]["title"], "Pump contract summary")
         self.assertEqual(by["reports/vote-chart.html"]["title"], "Vote chart")
-        self.assertEqual(d["groups"], {"Reports": 1, "Visualizations": 1})
+        self.assertEqual({k: v for k, v in d["groups"].items() if k != "Tables"}, {"Reports": 1, "Visualizations": 1})
         self.assertEqual(self.get("/api/documents?q=subcontractor")[1]["total"], 1)
         self.assertEqual(self.get("/api/documents?q=Yes%203")[1]["total"], 1)             # HTML text is searchable, script is not
         self.assertEqual(self.get("/api/documents?q=document.title")[1]["total"], 0)

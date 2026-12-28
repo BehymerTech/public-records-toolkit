@@ -85,13 +85,6 @@
     "description": "Build a bundle of chosen people, facts and original documents to send yourself."
   },
   {
-    "id": "tables",
-    "title": "Tables",
-    "module": "/pages/tables.js",
-    "description": "CSV files from the case loaded as searchable, sortable tables. Lives under Documents.",
-    "nav": false
-  },
-  {
     "id": "help",
     "title": "Help",
     "module": "/pages/help.js",

@@ -142,9 +142,6 @@ export function commentsToggle(api, type, id) {
 }
 
 // Sub-page tabs under a page: items are [segment, label]; "" is the page itself.
-// The two kinds of material under Documents: the case's reports, and its CSV tables.
-export const docTabs = (cur) => tabs("#documents", [["", "Documents"], ["tables", "Tables"]], cur, "Documents sections");
-
 export function tabs(base, items, cur, label = "Sections") {
   if (SECTIONS.some((sec) => sec.tabs.some(([href]) => href === base))) return "";      // the frame's section tabs (sections.json) already show these
   return h("nav", { class: "tabs", "aria-label": label }, items.map(([k, t]) => h("a", { href: base + (k ? "/" + k : ""), "aria-current": k === cur ? "page" : false }, t)));
@@ -334,7 +331,7 @@ import { startNotifications, stopThisDevice } from "/notify.js";
 // ---- sections: the menu (sections.json). Each section is a set of tabs, and each tab is an existing page address, so no address changed.
 let SECTIONS = [];
 const segs = (hash) => hash.replace(/^#/, "").split("/").filter(Boolean);
-// The tab an address belongs to: the tab whose address is the longest leading part of it (#entities/<id> is under Entities, #documents/tables/x under Tables).
+// The tab an address belongs to: the tab whose address is the longest leading part of it (#entities/<id> is under Entities).
 export function placeOf(hash) {
   const a = segs(hash);
   let best = null;
@@ -479,7 +476,7 @@ async function main() {
     if (id0 === "connectors") { location.replace("#workflows/connectors" + (arg ? "/" + arg : "")); return; }     // Connectors is a sub-page of Workflows
     if (id0 === "settings" && arg === "browser") { location.replace("#workflows/browser"); return; }                  // Browser capture moved to Workflows
     if (id0 === "activity" || (id0 === "settings" && arg === "activity")) { location.replace("#settings/logs"); return; }   // the Activity Log is now the Logs tab under Settings
-    if (id0 === "tables") { location.replace("#documents/tables" + (arg ? "/" + arg : "")); return; }                  // Tables is a sub-page of Documents
+    if (id0 === "tables") { location.replace("#documents/tables" + (arg ? "/" + arg : "")); return; }                  // tables are a group on Documents
     if (id0 === "board-notes") { location.replace("#boards/notes"); return; }                // Board notes now lives under Boards
     if (id0 === "people") { location.replace("#entities" + (arg ? "/" + arg : "")); return; }   // the page was called People; old links still work
     const page = pages.find((p) => p.id === id0) || pages[0];
