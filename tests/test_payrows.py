@@ -29,6 +29,13 @@ class PayRows(unittest.TestCase):
     def test_a_wrapped_name_is_read_down_its_own_column_never_across(self):
         self.assertEqual(short(P.from_text(WRAPPED)), [("Roe, Ada", "F5", "$37.29"), ("Wilbur-Example, Ines", "F6", "$91,127.00"), ("Doe, Sam", "F7", "$18.39")])
 
+    def test_a_surname_broken_over_two_lines_is_put_back_together(self):
+        def row(top, sur):
+            return f"#    NAME        POSITION     RATE\n\n     {top}\nC1   {sur}      Coach        $4,691.40\n     Ada\n"
+        for top, sur, want in (("Le", "Roe,", "Le Roe, Ada"), ("Roe", "II,", "Roe II, Ada"), ("Poe", "-Roe,", "Poe-Roe, Ada"), ("Poe-", "Roe,", "Poe-Roe, Ada")):
+            self.assertEqual([r["name"] for r in P.from_text(row(top, sur))], [want])
+        self.assertEqual(P.from_text(row("", "II,")), [])
+
     def test_budget_columns_beside_the_rate_are_dropped(self):
         t = ("#    NAME            POSITION TITLE     RATE          ACTUAL       BUDGETED\n"
              "I1   Roe, Ada        Club Advisor       $517.85       $36,330.38   $700,000.00\n"

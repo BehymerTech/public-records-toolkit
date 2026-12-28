@@ -20,7 +20,9 @@ ANY_MONEY = re.compile(MONEY.pattern + r"|\$\s*-(?!\d)")                        
 BUDGET = re.compile(r"\b(?:actual|(?:amount )?budget(?:ed)?|spent|expended|encumbered|balance|remaining)\b", re.I)
 WORD = re.compile(r"\b(new hire|hire|rehire|resign\w*|retire\w*|salary|supplemental|step \d+|annually|hourly|stipend|contract|leave of absence|transfer|change of (?:salary|assignment|contract)|appoint\w*|extra duty|NTE)\b", re.I)
 SUR = r"[A-Z][A-Za-z'’\-]+(?: (?!Jr\b|Sr\b|II|IV)[A-Z][A-Za-z'’\-]+)?(?: (?:Jr|Sr|II|III|IV)\b\.?)?"
-SURNAME = re.compile(rf"^(\s*(?:(?P<item>[A-Z]{{1,3}}\d{{1,3}}|\d{{1,3}})\s+)?)(?P<sur>{SUR}),(?=\s|$)")
+SURNAME = re.compile(rf"^(\s*(?:(?P<item>[A-Z]{{1,3}}\d{{1,3}}|\d{{1,3}})\s+)?)(?P<sur>-?{SUR}),(?=\s|$)")
+PARTICLE = re.compile(r"\*?(Le|La|De|Del|Della|Di|Da|Du|Van|Von|St\.?|Saint|El|Al|Mac|Mc)")
+TAIL = ("II", "III", "IV", "Jr", "Jr.", "Sr", "Sr.")
 GIVEN = re.compile(r"[A-Z][A-Za-z'’\-]+")
 ITEM = re.compile(r"^\s*([A-Z]{1,3}\d{1,3}|\d{1,3})(?=\s)")
 CELL_NAME = re.compile(rf"^({SUR}),\s*([A-Z][A-Za-z'’\-]+)")
@@ -158,8 +160,14 @@ def _names(lines):
             w = _word_at(lines[j], col)
             if w:
                 if re.fullmatch(r"[A-Z][A-Za-z'’]+-", w):
+                    sur, top = w + sur.lstrip("-"), j
+                elif sur.startswith("-") and re.fullmatch(r"[A-Z][A-Za-z'’]+", w):      # "Roe" above "-Example,"
                     sur, top = w + sur, j
+                elif PARTICLE.fullmatch(w) or (sur in TAIL and GIVEN.fullmatch(w)):     # "Le" above "Roe,"; "Roe" above "II,"
+                    sur, top = w.lstrip("*") + " " + sur, j
                 break
+        if sur in TAIL or sur.startswith("-"):
+            given = ""                                                            # half a surname: whose it is cannot be told
         item = m.group("item") or next((x.group(1) for j in range(top, end + 1) if (x := ITEM.match(lines[j]))), "")
         out.append({"name": f"{sur}, {given}" if _given_ok(given) and sur.split()[-1].lower() not in NOT_SURNAME else None, "item": item, "top": top, "end": end, "col": col, "from": m.end() if end == i else None})
     return out
