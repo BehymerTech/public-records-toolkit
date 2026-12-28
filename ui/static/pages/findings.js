@@ -128,7 +128,7 @@ export async function render(root, api, arg = "") {
       return s;
     };
     const rests = (list, title) => list.length ? h("div", { class: "small" }, title, list.map((x, i) => [i ? ", " : "", h("a", { href: "#findings/" + x.id, title: x.label }, x.ref)])) : "";
-    const more = h("details", { open: one }, h("summary", {}, "detail"), r.detail ? h("p", { class: "small" }, r.detail) : "", r.role ? h("p", { class: "small" }, "Role: " + r.role) : "",
+    const more = h("details", { open: one }, h("summary", {}, "detail"), r.detail ? h("p", { class: "small" }, evLinks(r.detail)) : "", r.role ? h("p", { class: "small" }, "Role: " + r.role) : "",
       r.basis ? [h("div", { class: "small" }, h("strong", {}, "Basis")), md(r.basis, "small")] : h("p", { class: "small guess" }, "No basis recorded."), r.result ? md("**Result:** " + r.result, "small") : "", r.notified ? h("p", { class: "small" }, "Told: " + r.notified) : "",
       h("p", { class: "small" }, r.ref + (r.created ? ", added " + r.created : "")));
     const edit = h("button", { class: "secondary", type: "button", "aria-label": "Edit " + r.ref }, "Edit");

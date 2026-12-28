@@ -14,7 +14,15 @@ Open **Collect > Connectors**, choose **Set up speech to text on this machine** 
 The item is titled with what it is, when it was made and how long it is, for example *Audio recording, March 11, 2026, 7:28 a.m. (32:52): Voice 260311_072805*. The start time comes from the file name when the phone or recorder wrote one there (such as `260311_072805`), read as the device's own time; the summary also gives the time stored in the file itself and says whether the two agree with the length. With no time in the name, the file's stored time is given as when the file was written (on many phones, when the recording stopped). A *(2)* or *_2_* left by a copied file is dropped from the title. A recording saved from a link keeps the page's own title.
 
 ## Play the recording
-Open the evidence item (Evidence, then the item): the recording plays at the top of its page, with a seek bar, so you can jump to a time from the transcript (the file's **text** button below shows it). Video plays in the page too. Seeking works on long recordings because the toolkit sends only the part being played. If the browser cannot play a format (some MOV or FLAC files), the page says so and offers a download.
+Open the evidence item (Evidence, then the item): the recording plays at the top of its page, with a seek bar, so you can jump to any point. Video plays in the page too. Seeking works on long recordings because the toolkit sends only the part being played. Under the player, **Transcript** opens the words line by line. Press a line's time to play from there (it starts three seconds early); the line being spoken is highlighted as it plays. The file's *text* button opens the same thing.
+
+If the browser cannot play a format (some MOV or FLAC files), the page says so and offers a download.
+
+## Link to a moment
+- **Copy a link**: point at a line of the transcript (on a phone, tap it) and press *copy link*. The link opens the item with the player at that time. It works for anyone who can sign in to the site.
+- **Cite a time in words**: write the evidence number and the time anywhere the site shows text (a finding, a comment, a task, a document), and it becomes a link: `EV-0001 at 1:05:12`. When an item holds several recordings, name the one you mean by part of its file name: `EV-0001 [part of the name] at 1:05:12`. The AI pass cites recordings this way. A time of day (*at 3:00 p.m.*) is left alone.
+- **From Search**: a hit inside a transcript shows its time, and opens there.
+- **No recording on file**, only a transcript: the page says so, and when the item's source is a YouTube video, the times open that video online at the same moment.
 
 ## What a transcript looks like
 A header says it is a machine transcript, which model made it and how long the recording is; then one line per passage: `[1:05:12] Motion by ...`, hours, minutes and seconds into the recording. The text is searchable in Search, and the board watch's saved searches can find names in it.

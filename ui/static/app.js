@@ -20,9 +20,9 @@ export function confidenceTag(level) {
   return h("span", { class: "tlp tlp-" + t[1], title: `${t[0] === "Med" ? "Medium" : t[0]} confidence`, "aria-label": `${t[0] === "Med" ? "Medium" : t[0]} confidence` }, t[0]);
 }
 
-// Turn EV-NNNN mentions in text into links to the Evidence page. Returns an array of nodes/strings for h().
+// Turn EV-NNNN mentions in text into links to the Evidence page, and "EV-NNNN at 1:05:12" into one that opens the recording there. Returns an array of nodes/strings for h().
 export function evLinks(text) {
-  return String(text ?? "").split(/(EV-\d{4})/).map((part) => /^EV-\d{4}$/.test(part) ? h("a", { href: "#evidence/" + part }, part) : part);
+  return cites(text);
 }
 
 // Clickable column headers. cols: [{label, key?, cls?}]; a column without key is not sortable. state.sort / state.dir are
@@ -323,8 +323,9 @@ import { render as renderMd } from "/markdown.js";
 import { richPaste, growable } from "/htmlmd.js";
 import { speakButton } from "/speak.js";                                  // circular with speak.js, safe: both only call each other at run time
 export { richPaste, growable };
-// Free text that people or the AI write as Markdown: built from DOM nodes (never innerHTML), links open in a new tab, nothing else can inject markup.
-export function md(text, cls = "") { const d = h("div", { class: ("md " + cls).trim() }); d.append(renderMd(String(text ?? ""), { resolve: (href) => /^https?:/i.test(href) ? { href, external: true } : null })); return d; }
+// Free text that people or the AI write as Markdown: built from DOM nodes (never innerHTML), web links open in a new tab, links to a page here and evidence citations open in place, nothing else can inject markup.
+export function md(text, cls = "") { const d = h("div", { class: ("md " + cls).trim() }); d.append(renderMd(String(text ?? ""), { resolve: (href) => /^https?:/i.test(href) ? { href, external: true } : /^#[\w-]+\/[^\s]*$/.test(href) ? { href } : null })); return linkCites(d); }
+import { cites, linkCites } from "/moments.js";
 import { mountThemePicker } from "/theme.js";
 import { startNotifications, stopThisDevice } from "/notify.js";
 

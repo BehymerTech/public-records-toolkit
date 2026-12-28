@@ -1,5 +1,5 @@
 """API for the Evidence page: list and search evidence items, open one with its files and what cites it, preview text, serve originals."""
-import json, mimetypes
+import json, mimetypes, re
 from pathlib import Path
 from datastore import aiqueue, ingest, store
 from ui.responses import MEDIA_TYPES, Raw, RawFile
@@ -14,6 +14,8 @@ SORTS = {"ev_id": "e.ev_id", "title": "e.title COLLATE NOCASE", "type": "e.type"
          "files": "(SELECT COUNT(*) FROM evidence_files f WHERE f.ev_id=e.ev_id)"}
 MAX_RAW = 50 * 1024 * 1024
 MAX_TEXT = 200 * 1024
+MAX_TIMED = 2 * 1024 * 1024         # a transcript is shown whole: the end of a four-hour meeting is past the usual limit
+TIMED = re.compile(r"^\[\d{1,2}(?::\d{2}){1,2}\] ", re.M)          # a line of a recording's transcript: "[1:05:12] words"
 # Captured pages can contain scripts; never let the browser run them from this origin.
 AS_TEXT = {".html", ".htm", ".svg", ".xml", ".js", ".mjs", ".css", ".xhtml"}
 INLINE = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".txt", ".md", ".csv", ".json", ".mp4", ".mp3", ".wav", ".vtt"}
@@ -73,7 +75,9 @@ def register(routes, ctx):
             if e is None:
                 return 404, {"error": "no such evidence item"}
             files = [dict(r) for r in con.execute(
-                "SELECT id, path, role, ext, size_bytes, sha256, text_of, (text_md IS NOT NULL) AS has_text FROM evidence_files WHERE ev_id=? ORDER BY role, path", (e["ev_id"],))]
+                "SELECT id, path, role, ext, size_bytes, sha256, text_of, (text_md IS NOT NULL) AS has_text, substr(text_md,1,2000) AS head FROM evidence_files WHERE ev_id=? ORDER BY role, path", (e["ev_id"],))]
+            for f in files:                                          # a timed transcript is shown line by line beside its recording
+                f["timed"] = bool(TIMED.search(f.pop("head") or "")) and f["role"] == "text"
             d = dict(e)
             custody = [{"at": r["at"], "action": r["action"], "detail": json.loads(r["detail"] or "{}")} for r in con.execute("SELECT at, action, detail FROM evidence_events WHERE ev_id=? ORDER BY at, rowid", (e["ev_id"],))]
             return 200, {"evidence": d, "files": files, "custody": custody, "cited_by": cited(con, e["ev_id"]), "triage": aiqueue.doc_task(con, e["ev_id"])}
@@ -92,7 +96,8 @@ def register(routes, ctx):
             if r is None or r["text_md"] is None:
                 return 404, {"error": "no stored text for this file"}
             t = r["text_md"]
-            return 200, {"path": r["path"], "text": t[:MAX_TEXT], "truncated": len(t) > MAX_TEXT, "chars": len(t)}
+            cap = MAX_TIMED if TIMED.search(t[:2000]) else MAX_TEXT
+            return 200, {"path": r["path"], "text": t[:cap], "truncated": len(t) > cap, "chars": len(t)}
         finally:
             con.close()
 

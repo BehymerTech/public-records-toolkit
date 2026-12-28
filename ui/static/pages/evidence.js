@@ -3,6 +3,7 @@ import { h, qs, evLinks, pager, sortHead, commentsPanel, md, rulesBanner } from 
 import { ask } from "/ask.js";
 import { preview as filePreview, canPreview, isMedia, player } from "/preview.js";
 import { speakButton } from "/speak.js";
+import { clock, onlineAt, pairs, parseArg, pick, seek, transcript } from "/moments.js";
 
 const PAGE = 50;
 
@@ -24,7 +25,8 @@ const SENT = { added: "Sent: added to Triage for the next AI pass.", queued: "Se
 const size = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : b > 1024 ? Math.round(b / 1024) + " KB" : b + " B");
 
 export async function render(root, api, arg = "") {
-  if (/^EV-\d{4}$/.test(arg)) return detail(root, api, arg);
+  const to = parseArg(arg);
+  if (to) return detail(root, api, to.id, to);
   const f = { q: "", tier: arg.startsWith("tier:") ? arg.slice(5) : "", text: "", offset: 0, sort: "", dir: "" };
   const summary = h("p", { class: "small", role: "status" }), body = h("tbody"), pg = h("div", { class: "pager" });
   let timer;
@@ -71,18 +73,42 @@ export async function render(root, api, arg = "") {
   await load();
 }
 
-// Audio and video originals play right on the item's page, above the file list (the transcript is the "text" of the file below).
-function mediaPlayers(id, files) {
-  const media = files.filter((f) => f.role === "original" && isMedia(f.path));
-  if (!media.length) return "";
-  return h("div", { class: "media" }, h("h2", { class: "gap" }, media.length > 1 ? "Recordings" : "Recording"),
-    media.map((f) => h("div", {}, media.length > 1 ? h("div", { class: "small" }, f.path.split("/").pop()) : "", player(`/api/evidence/${id}/files/${f.id}/raw`, f.path))));
+// Audio and video originals play right on the item's page, above the file list, each with its transcript under it. open(file, at) shows a transcript
+// and sets the player to a time: what an address like #evidence/EV-0001@1:05:12 asks for.
+function recordings(api, id, files, source) {
+  const all = pairs(files, isMedia), media = all.filter((p) => p.media), msg = h("p", { class: "small", role: "status" });
+  if (!all.length) return { box: "", open: async () => {} };
+  for (const p of all) {
+    const name = (p.media || p.text).path.split("/").pop(), box = p.media ? player(`/api/evidence/${id}/files/${p.media.id}/raw`, p.media.path) : "";
+    p.el = box && box.querySelector("audio,video");
+    p.body = h("div", {}); p.fold = p.text ? h("details", {}, h("summary", {}, "Transcript"), p.body) : "";
+    p.load = () => (p.view ||= api.get(`/api/evidence/${id}/files/${p.text.id}/text`).then((t) => {
+      const v = transcript(id, p.media || p.text, t.text, { el: p.el || null, url: source, several: all.length > 1 });
+      p.body.replaceChildren(v.box, t.truncated ? h("p", { class: "small" }, "Only the first part is shown; open the file for the rest.") : ""); return v;
+    }).catch((e) => { p.view = null; p.body.replaceChildren(h("p", { class: "msg err" }, e.message || String(e))); }));
+    if (p.fold) p.fold.addEventListener("toggle", () => { if (p.fold.open) p.load(); });
+    p.box = h("div", { class: "recording" }, all.length > 1 ? h("div", { class: "small" }, name) : "", box, p.fold);
+  }
+  const title = !media.length ? "Transcript" : media.length > 1 ? "Recordings" : "Recording";
+  const box = h("div", { class: "media" }, h("h2", { class: "gap" }, title), msg, all.map((p) => p.box));
+  async function open(file, at) {
+    const p = pick(all, file);
+    if (!p) { msg.textContent = `This item holds ${all.length} recordings, and the link does not say which one${at == null ? "" : ` to open at ${clock(at)}`}.`; box.scrollIntoView(); return; }
+    if (p.el && at != null) seek(p.el, at);
+    if (p.fold) { p.fold.open = true; const v = await p.load(); if (v && at != null) v.show(at); }
+    if (!p.el && at != null) {
+      const url = onlineAt(source, at);
+      msg.replaceChildren("The recording is not on file, only its transcript. ", url ? h("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, `Watch it online at ${clock(at)}`) : "");
+    }
+    (all.length > 1 ? p.box : box).scrollIntoView();
+  }
+  return { box, open };
 }
 
-async function detail(root, api, id) {
+async function detail(root, api, id, to = {}) {
   const d = await api.get("/api/evidence/" + id);
   const e = d.evidence, c = d.cited_by;
-  const preview = h("pre", { hidden: true });
+  const rec = recordings(api, id, d.files, e.source_location), preview = h("pre", { hidden: true });
   const previewTitle = h("div", { class: "small" }), viewer = h("div", {});
   const src = /^https?:\/\//.test(e.source_location) ? h("a", { href: e.source_location, target: "_blank", rel: "noopener noreferrer" }, e.source_location) : e.source_location;
   root.replaceChildren(h("a", { class: "back", href: "#evidence" }, "← Evidence"), h("h2", {}, e.title.startsWith(e.ev_id) ? e.title : `${e.ev_id}: ${e.title}`),
@@ -92,13 +118,14 @@ async function detail(root, api, id) {
       h("dt", {}, "Folder"), h("dd", {}, e.folder)),
     triageBlock(api, id, d.triage),
     h("h2", {}, "Summary", e.content_md ? [" ", speakButton(() => e.content_md, `${e.ev_id}: summary`, "Read the summary aloud")] : ""), e.content_md ? md(e.content_md) : h("p", { class: "small" }, "(no summary recorded)"),
-    mediaPlayers(id, d.files),
+    rec.box,
     h("h2", { class: "gap" }, `Files (${d.files.length})`),
     h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["File", "Role", "Size", "SHA-256", ""].map((x) => h("th", {}, x)))), h("tbody", {}, d.files.map((fl) => {
       const acts = h("td", {});
       if (fl.has_text) {
         const b = h("button", { class: "link" }, "text");
         b.addEventListener("click", async () => {
+          if (fl.timed) { rec.open(fl.id, null); return; }            // a transcript opens beside its recording, line by line
           const t = await api.get(`/api/evidence/${id}/files/${fl.id}/text`);
           previewTitle.textContent = fl.path + (t.truncated ? ` (first ${Math.round(t.text.length / 1024)} KB of ${t.chars.toLocaleString()} characters)` : "");
           viewer.replaceChildren(); preview.textContent = t.text; preview.hidden = false; preview.scrollIntoView({ block: "nearest" });
@@ -125,6 +152,7 @@ async function detail(root, api, id) {
     ...list("Actions", c.actions, (r) => h("li", {}, h("a", { href: "#triage/" + r.id }, r.ref), `: ${r.title} `, h("span", { class: "badge " + r.status }, r.status))),
     ...list("Board notes", c.board_notes, (r) => h("li", {}, `${r.meeting_date} ${r.kind}: ${r.title}`)),
     commentsPanel(api, "evidence", id), matchBlock(api, id, e), removeBlock(api, id));
+  if (to.at != null || to.file) await rec.open(to.file, to.at);
 }
 
 // Names the case holds, matched against this item's text on request. The dropbox does it by itself, except for a signed-in capture that may still hold

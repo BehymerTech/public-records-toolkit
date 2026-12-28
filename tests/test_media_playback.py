@@ -1,10 +1,12 @@
-"""Audio and video evidence plays in the page: the server streams media files and honours a browser's Range request, so a player can seek."""
-import shutil, socket, subprocess, sys, tempfile, time, unittest, urllib.error, urllib.request
+"""Audio and video evidence plays in the page, from a given moment, beside its transcript: the server streams media files and honours a browser's Range request, so a player can seek."""
+import json, shutil, socket, subprocess, sys, tempfile, time, unittest, urllib.error, urllib.request
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from datastore import ingest, store
 from ui.responses import byte_range
+
+SAID = "9b0a1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d"
 
 class Ranges(unittest.TestCase):
     def test_single_ranges_are_read_and_others_send_the_whole_file(self):
@@ -36,6 +38,11 @@ class Served(unittest.TestCase):
         (cls.case / rel).write_bytes(cls.data)
         con.execute("INSERT INTO evidence_files(id,ev_id,path,role,ext,size_bytes) VALUES (?,?,?,'original','.m4a',?)", (cls.fid, cls.ev, rel, len(cls.data)))
         cls.rel = rel
+        lines = "".join(f"[{i // 3600}:{i // 60 % 60:02d}:{i % 60:02d}] passage number {i} of the meeting\n" for i in range(0, 14400, 2))       # four hours: longer than the usual text limit
+        cls.said = lines.replace("[1:05:12] passage", "[1:05:12] zanzibar motion, passage")
+        con.execute("INSERT INTO evidence_files(id,ev_id,path,role,text_md) VALUES ('9b0a1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d',?,?,'text',?)", (cls.ev, "text/Voice 260311_072805.txt", "Machine transcript of a recording.\n\n" + cls.said))
+        con.execute("INSERT INTO evidence_files(id,ev_id,path,role,text_md) VALUES ('plain1',?,'text/letter.txt','text','A letter about the zanzibar matter, sent [1:05] in the afternoon.')", (cls.ev,))
+        store.rebuild_search(con)
         con.commit(); con.close()
         s = socket.socket(); s.bind(("127.0.0.1", 0)); cls.port = s.getsockname()[1]; s.close()
         cls.proc = subprocess.Popen([sys.executable, "-m", "ui.server", "--case", str(cls.case), "--host", "127.0.0.1", "--port", str(cls.port), "--no-scheduler"],
@@ -81,11 +88,23 @@ class Served(unittest.TestCase):
         self.assertEqual((st, body), (206, self.data[:10]))
         self.assertEqual(hd["Content-Type"], "audio/mp4")
 
+    def test_a_transcript_is_marked_as_timed_and_served_whole(self):
+        files = {f["id"]: f for f in json.loads(self.get(f"/api/evidence/{self.ev}")[2])["files"]}
+        self.assertEqual((files[SAID]["timed"], files["plain1"]["timed"], files[self.fid]["timed"]), (True, False, False))
+        self.assertNotIn("head", files[SAID])
+        d = json.loads(self.get(f"/api/evidence/{self.ev}/files/{SAID}/text")[2])
+        self.assertGreater(d["chars"], 200 * 1024); self.assertFalse(d["truncated"]); self.assertTrue(d["text"].endswith(self.said))
+
+    def test_a_search_hit_in_a_transcript_gives_its_time(self):
+        rows = {r["file"]: r for r in json.loads(self.get("/api/search?q=zanzibar")[2])["rows"]}
+        self.assertEqual((rows[SAID]["at"], rows["plain1"]["at"]), ("1:05:12", ""))
+        self.assertNotIn("row", rows[SAID])
+
     def test_the_page_offers_a_player_for_audio_and_video(self):
         js = (ROOT / "ui" / "static" / "preview.js").read_text()
         for e in ("m4a", "mp3", "wav", "mp4", "mov", "webm"):
             self.assertRegex(js, rf'\b{e}: "(audio|video)"')
-        self.assertIn("mediaPlayers(id, d.files)", (ROOT / "ui" / "static" / "pages" / "evidence.js").read_text())
+        self.assertIn("recordings(api, id, d.files, e.source_location)", (ROOT / "ui" / "static" / "pages" / "evidence.js").read_text())
 
 if __name__ == "__main__":
     unittest.main()

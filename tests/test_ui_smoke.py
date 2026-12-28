@@ -40,6 +40,14 @@ class Smoke(unittest.TestCase):
         con.execute("INSERT INTO evidence_files(id,ev_id,path,role,text_md) VALUES ('smoke1',?,'text/s.txt','text',?)", (ev, "Jordan Doe, Treasurer of the Riverton Water Board. Business: Example Club Inc (owner)."))
         folder = con.execute("SELECT folder FROM evidence WHERE ev_id=?", (ev,)).fetchone()[0]        # a recording, so the evidence page draws its player
         (cls.case / folder / "originals").mkdir(parents=True, exist_ok=True); (cls.case / folder / "originals" / "voice.m4a").write_bytes(b"\0" * 64)
+        import wave
+        with wave.open(str(cls.case / folder / "originals" / "meeting.wav"), "wb") as w:       # 100 seconds of silence and its transcript, for links to a moment
+            w.setnchannels(1); w.setsampwidth(1); w.setframerate(8000); w.writeframes(b"\x80" * 800000)
+        con.execute("INSERT INTO evidence(ev_id,title,folder,content_md) VALUES ('EV-0990','A meeting','x','The vote is in EV-0990 at 0:01:12, taken at 3:00 p.m.')")
+        con.execute("INSERT INTO evidence_files(id,ev_id,path,role,ext,size_bytes) VALUES ('6b0a1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d','EV-0990',?,'original','.wav',800044)", (f"{folder}/originals/meeting.wav",))
+        con.execute("INSERT INTO evidence_files(id,ev_id,path,role,text_md) VALUES ('7b0a1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d','EV-0990','text/meeting.txt','text',?)", ("Machine transcript.\n\n[0:00:02] Good evening.\n[0:01:10] May we have a vote?\n[0:01:20] Motion carries.",))
+        con.execute("INSERT INTO evidence(ev_id,title,folder,source_location) VALUES ('EV-0991','Only the words','y','https://www.youtube.com/watch?v=abcdefghijk')")
+        con.execute("INSERT INTO evidence_files(id,ev_id,path,role,text_md) VALUES ('8b0a1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d','EV-0991','text/w.txt','text','[0:00:02] Good evening.\n[1:05:12] Motion carries.')")
         con.execute("INSERT INTO evidence_files(id,ev_id,path,role,ext,size_bytes) VALUES ('5b0a1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d',?,?,'original','.m4a',64)", (ev, f"{folder}/originals/voice.m4a"))
         cls.ev = ev
         cls.task = aiqueue.add_task(con, "Review the report", "Read it", source_evidence=ev, ref="DOC-" + ev)
@@ -104,6 +112,30 @@ class Smoke(unittest.TestCase):
         self.assertTrue(r["after"]["last"] & 2)                                       # Accept all comes after the decision (at the bottom of the block)
         self.assertEqual(self.q("SELECT status, review_state FROM actions WHERE id=?", self.task)[0], ("complete", "accepted"))
         self.assertTrue(self.q("SELECT 1 FROM comments WHERE target_id=? AND body='checked by smoke test'", self.task))
+
+    def test_a_link_to_a_moment_opens_the_recording_and_its_transcript_there(self):
+        js = """await new Promise((r) => setTimeout(r, 600)); const m = document.querySelector('.recording audio');
+                const on = () => document.querySelector('.transcript li[aria-current] .words')?.textContent;
+                const start = Math.round(m.currentTime), line = on(), cite = document.querySelector('.md a[href="#evidence/EV-0990@0:01:12"]')?.textContent;
+                document.querySelector('.transcript li:last-child button').click(); await new Promise((r) => setTimeout(r, 300));
+                return {start, line, cite, links: document.querySelectorAll('.md a').length, after: Math.floor(m.currentTime), next: on(), hash: location.hash};"""
+        online = "return document.querySelector('.media p a')?.getAttribute('href') + ' ' + document.querySelector('.transcript li:last-child a').getAttribute('href');"
+        r = self.visit([["#evidence/EV-0990@0:01:12", [".transcript li"], js], ["#evidence/EV-0991@1:05:12", [".transcript li"], online]])
+        a = r["#evidence/EV-0990@0:01:12"]
+        self.assertEqual((a["errors"], a["missing"]), ([], []))
+        self.assertEqual((a["after"]["start"], a["after"]["line"], a["after"]["cite"], a["after"]["links"]), (69, "May we have a vote?", "EV-0990 at 0:01:12", 1))
+        self.assertIn(a["after"]["after"], (77, 78)); self.assertEqual((a["after"]["next"], a["after"]["hash"]), ("Motion carries.", "#evidence/EV-0990@0:01:20"))
+        there = "https://www.youtube.com/watch?v=abcdefghijk&t=3909s"
+        self.assertEqual(r["#evidence/EV-0991@1:05:12"]["after"], f"{there} {there}")
+
+    def test_times_in_text_become_links_only_when_they_are_a_moment(self):
+        js = """const m = await import('/moments.js'); const f = (t) => m.cites(t).filter((x) => x.getAttribute).map((x) => x.getAttribute('href').slice(10));
+                const files = [{id: 'a', path: 'v/one_X1.mp4', role: 'original'}, {id: 'b', path: 'v/two_X2.mp4', role: 'original'}, {id: 'c', path: 't/two_X2-transcript.txt', role: 'text', timed: true}];
+                const p = m.pairs(files, (n) => n.endsWith('.mp4'));
+                return [f('see EV-0001 at 1:05:12 to 1:05:30'), f('EV-0001, 1:05:12'), f('EV-0001 (1:05:12)'), f('EV-0001 at 3:00 p.m.'), f('EV-0001 at 13:45pm'), f('EV-0001, 3:00'), f('EV-0001 [X2] at 5:07; EV-0002'),
+                        p.length, p[1].text.id, m.pick(p, 'X2').media.id, m.pick(p, 'c').media.id, m.pick(p, ''), m.pick(p, 'mp4')];"""
+        r = self.visit([["#evidence", ["table"], js]])["#evidence"]["after"]
+        self.assertEqual(r, [["EV-0001@1:05:12"]] * 2 + [["EV-0001", "EV-0001@1:05:12"]] + [["EV-0001"]] * 3 + [["EV-0001@5:07~X2", "EV-0002"], 2, "c", "b", "b", None, None])
 
     def test_refs_link_to_their_item_and_the_prefixes_are_explained(self):
         js = """const a = [...document.querySelectorAll('tbody td a')].find((x) => /^DOC-/.test(x.textContent));

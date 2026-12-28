@@ -89,3 +89,7 @@ The colours are a traffic light, like the confidence labels, and always mean the
 ## Findings
 - Show a finding's status with `statusBadge(status)` from `pages/findings.js`, never a badge of your own: the seven statuses, their meaning and their colours are defined there once. A tip has a dashed outline, so what is only said never looks like what is shown.
 - A page that lists records opens with one or two sentences saying what they are.
+
+## Evidence citations and recordings
+- Text that may name evidence goes through `evLinks(text)` (plain text) or `md(text)` (Markdown), so "EV-0001" and "EV-0001 at 1:05:12" become links everywhere. Never build those links by hand; for a known time use `momentHref()` from `moments.js`.
+- A timed transcript is drawn by `transcript()` in `moments.js`: the time is the button, the words are text, and the current line is marked by a bar and a background, not colour alone.

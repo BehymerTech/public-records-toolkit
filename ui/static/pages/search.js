@@ -2,6 +2,7 @@
 import { h, qs, pager } from "/app.js";
 import { preview as filePreview, canPreview } from "/preview.js";
 import { icon } from "/icons.js";
+import { momentHref } from "/moments.js";
 
 const PAGE = 25;
 
@@ -86,7 +87,7 @@ export async function render(root, api, arg = "") {
       h("div", { class: "hitmeta" }, h("a", { href: commentHref(c) }, `${c.target_type} ${c.target_type === "evidence" ? c.target_id : ""}`.trim()), " ", h("span", { class: "small" }, c.in_image ? [icon("camera"), " text in an image · "] : c.image ? [icon("camera"), " image comment · "] : "", c.created, c.author ? " · " + c.author : "")),
       h("div", { class: "snip" }, c.snip))), h("h3", {}, "In evidence")] : [];
     list.replaceChildren(...commentHits, ...d.rows.map((r) => h("div", { class: "hit" },
-      h("div", { class: "hitmeta" }, r.ev ? h("a", { href: "#evidence/" + r.ev }, r.ev) : "", " ", h("span", { class: "small" }, r.rel.split("/").slice(-2).join("/"), r.loc ? ` · ${r.loc}` : "", r.kind ? ` · ${r.kind}` : "")),
+      h("div", { class: "hitmeta" }, r.ev ? h("a", { href: r.at ? momentHref(r.ev, r.at, r.file) : "#evidence/" + r.ev }, r.at ? `${r.ev} at ${r.at}` : r.ev) : "", " ", h("span", { class: "small" }, r.rel.split("/").slice(-2).join("/"), r.loc ? ` · ${r.loc}` : "", r.kind ? ` · ${r.kind}` : "")),
       h("div", { class: "snip" }, marked(r.snip)))));
     pager(pg, f, d.total, PAGE, load);
   }

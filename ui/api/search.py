@@ -22,6 +22,7 @@ import re, sqlite3, time
 import yaml
 
 from . import _db
+from .evidence import TIMED
 
 IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 HI, LO = "\x02", "\x03"          # highlight markers inside snippets; the browser turns them into <mark>
@@ -65,6 +66,19 @@ def configured(ctx):
             continue
     return out
 
+def said_at(con, rowid, snip):
+    """The time of the transcript line a hit is in ("1:05:12"), or "" when the text is not a recording's transcript."""
+    head = con.execute("SELECT substr(text_md,1,2000) FROM evidence_files WHERE rowid=?", (rowid,)).fetchone()[0] or ""
+    if not TIMED.search(head) or HI not in snip:
+        return ""
+    text = con.execute("SELECT text_md FROM evidence_files WHERE rowid=?", (rowid,)).fetchone()[0]
+    body = snip.removeprefix(" … ").removesuffix(" … ")
+    start = text.find(body.replace(HI, "").replace(LO, ""))
+    if start < 0:
+        return ""
+    before = [m for m in TIMED.finditer(text, 0, start + body.index(HI))]
+    return before[-1].group(0).strip("[] ") if before else ""
+
 def register(routes, ctx):
     def specs():
         s = []
@@ -97,7 +111,7 @@ def register(routes, ctx):
             if spec.get("builtin"):
                 con = _db.ro(ctx)
                 fts, frm = "evidence_fts", "evidence_fts JOIN evidence_files c ON c.rowid=evidence_fts.rowid"
-                cols = f"c.ev_id AS ev, c.path AS rel, c.role AS kind, '' AS loc, snippet(evidence_fts, 0, '{HI}', '{LO}', ' … ', 28) AS snip"
+                cols = f"c.ev_id AS ev, c.path AS rel, c.role AS kind, '' AS loc, snippet(evidence_fts, 0, '{HI}', '{LO}', ' … ', 28) AS snip, c.rowid AS row, c.id AS file"
                 evcol = "c.ev_id"
             else:
                 con = sqlite3.connect(f"file:{spec['full']}?mode=ro", uri=True)
@@ -111,6 +125,9 @@ def register(routes, ctx):
             args = [query] + ([ev] if ev else [])
             try:
                 rows = [dict(r) for r in run(con, f"SELECT {cols} FROM {frm} WHERE {where} ORDER BY rank LIMIT ? OFFSET ?", args + [limit, offset])]
+                if spec.get("builtin"):
+                    for r in rows:
+                        r["at"] = said_at(con, r.pop("row"), r["snip"]) if r["kind"] == "text" else ""
                 total = run(con, f"SELECT COUNT(*) FROM (SELECT 1 FROM {frm} WHERE {where} LIMIT {COUNT_CAP + 1})", args)[0][0]
             finally:
                 con.close()
