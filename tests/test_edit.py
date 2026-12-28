@@ -74,6 +74,31 @@ class Edit(unittest.TestCase):
         self.assertIsNone(self.con.execute("SELECT 1 FROM entities WHERE id=?", (lone,)).fetchone())
         self.assertEqual(edit.history(self.con, lone)[0]["action"], "delete_entity")                    # recoverable from the log
 
+    def test_force_delete_clears_what_is_about_it_and_detaches_the_rest(self):
+        c, b, new = self.con, self.b, store.new_id
+        store.add_fact(c, self.p, "works_for", "Acme", related=b)
+        lid, fid, cid, aid, nar = new(), new(), new(), new(), new()
+        c.execute("INSERT INTO links(id,a_entity_id,b_entity_id,kind,note) VALUES (?,?,?,'employed by','auto:employment')", (lid, self.p, b))
+        c.execute("INSERT INTO findings(id,entity_id,issue,record_ref) VALUES (?,?,'x','r1')", (fid, b))
+        c.execute("INSERT INTO claims(id,ref,claim,subject_entity_id) VALUES (?,'C-1','y',?)", (cid, b))
+        c.execute("INSERT INTO comments(id,target_type,target_id,body,created) VALUES (?,'finding',?,'said','2026-01-01')", (new(), fid))
+        c.execute("INSERT INTO actions(id,ref,kind,title,status,to_entity_id) VALUES (?,'7','records_request','Ask','pending',?)", (aid, b))
+        c.execute("INSERT INTO actions(id,ref,kind,title,status,subject_entity_id) VALUES (?,?,'follow_up','Narrative','new',?)", (nar, "NAR-" + b[:8], b))
+        c.commit()
+        with self.assertRaises(ValueError):
+            edit.delete_entity(c, b)
+        out = edit.delete_entity(c, b, force=True, actor="pat"); c.commit()
+        self.assertEqual(out["removed"], {"connections": 1, "findings": 1, "comments": 1, "claims": 1})
+        self.assertEqual(out["detached"], {"actions": 2, "facts from other entities": 1})
+        for t, i in (("entities", b), ("links", lid), ("findings", fid), ("claims", cid)):
+            self.assertIsNone(c.execute(f"SELECT 1 FROM {t} WHERE id=?", (i,)).fetchone(), t)
+        self.assertEqual(c.execute("SELECT status, to_entity_id FROM actions WHERE id=?", (aid,)).fetchone(), ("pending", None))       # the request itself is kept
+        self.assertEqual(c.execute("SELECT status FROM actions WHERE id=?", (nar,)).fetchone()[0], "complete")
+        self.assertEqual(c.execute("SELECT value, related_entity_id FROM facts WHERE entity_id=? AND field='works_for'", (self.p,)).fetchone(), ("Acme", None))
+        d = edit.history(c, b)[0]["detail"]
+        self.assertEqual((d["forced_by"], d["removed"]["findings"][0]["issue"], d["removed"]["connections"][0]["id"]), ("pat", "x", lid))
+        self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(), [])
+
     def test_account_platform_and_handle_edits_keep_name_and_key_in_step(self):
         s, _ = social.get_or_create(self.con, "ig", "janedoe")
         other, _ = social.get_or_create(self.con, "x", "janedoe")
@@ -121,6 +146,17 @@ class Api(unittest.TestCase):
         self.assertEqual(self.call("DELETE", f"/api/facts/{made['id']}")[0], 200)
         actions = [e["action"] for e in self.call("GET", f"/api/entities/{self.p}/edits")[1]]
         self.assertEqual(actions, ["delete_fact", "describe", "add_fact", "edit_fact"])
+
+    def test_delete_needs_force_while_something_points_at_it(self):
+        con = store.connect(self.case / "datastore" / "case.db")
+        x, y = store.add_entity(con, "Person", "Lot Page"), store.add_entity(con, "Person", "Ann Other"); store.add_fact(con, y, "knows", "Lot Page", related=x)
+        con.execute("INSERT INTO links(id,a_entity_id,b_entity_id,kind) VALUES (?,?,?,'associated')", (store.new_id(), y, x)); con.commit(); con.close()
+        r = self.call("GET", f"/api/entities/{x}/references")[1]
+        self.assertEqual(r["references"]["connections"], 1); self.assertIn("connections", r["force_removes"])
+        self.assertEqual(self.call("DELETE", f"/api/entities/{x}")[0], 400)
+        s, d = self.call("DELETE", f"/api/entities/{x}?force=1")
+        self.assertEqual((s, d["removed"]), (200, {"connections": 1}))
+        self.assertEqual(self.call("GET", f"/api/entities/{x}")[0], 404)
 
     def test_errors(self):
         zero = "00000000-0000-0000-0000-000000000000"

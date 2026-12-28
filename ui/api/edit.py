@@ -1,6 +1,7 @@
 """API for editing entities and facts by hand (cleanup). See datastore/edit.py for the rules; every change is logged."""
 from datastore import create, edit, store
 from . import _db
+from .. import who
 
 def register(routes, ctx):
     def run(fn, ok=200):
@@ -45,14 +46,15 @@ def register(routes, ctx):
         return run(lambda con: {"changed": edit.edit_entity(con, m.group(1), b.get("name"), b.get("description"), b.get("type"), b.get("keep_alias", True) is not False)})
 
     def del_entity(ctx, m, body, q=None):
-        return run(lambda con: edit.delete_entity(con, m.group(1)))
+        force = str((q or {}).get("force", "")) == "1"                       # ticked in the dialog: clear what still points at the record as well
+        return run(lambda con: edit.delete_entity(con, m.group(1), force=force, actor=who.name()))
 
     def refs(ctx, m, body, q=None):
         con = _db.ro(ctx)
         if con is None:
             return 404, {"error": "no datastore"}
         try:
-            return 200, {"references": edit.references(con, m.group(1))}
+            return 200, {"references": edit.references(con, m.group(1)), "force_removes": list(edit.FORCE_REMOVES)}
         finally:
             con.close()
 

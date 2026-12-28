@@ -56,6 +56,7 @@ The colours are a traffic light, like the confidence labels, and always mean the
 - Ask with `ask()` from `ui/static/ask.js`, never the browser's `confirm()`, `prompt()` or `alert()`, and never a button that changes its words to "Really delete?".
   - `await ask("Delete this tag?", { text: "It is removed from 4 entities.", ok: "Delete", tone: "no" })` gives true or false.
   - `await ask("Save this view", { ok: "Save", input: { label: "Name", required: true } })` gives the text, or null when cancelled. Use `type: "password"` for a password.
+  - `await ask("Delete this entity?", { check: { label: "Force delete", hint: "Also deletes 2 findings." }, ok: "Delete", tone: "no" })` keeps the button off until the box is ticked. Use it only when the action reaches further than the question says, and let the hint list what goes and what stays.
 - The title is the question. The text says what will be lost or kept. The button repeats the verb (*Delete*, *Restart*), never *Yes* or *OK*.
 - Something that removes starts on **Cancel**, so Return cannot delete by accident. Esc always cancels.
 - A decision always shows its colour with a word; colour alone never carries the meaning.

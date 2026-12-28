@@ -340,17 +340,17 @@ function descriptionBlock(api, e, task) {
     h("p", { class: "small" }, go, status));
 }
 
-// Edit this entity: name, description, type; accounts edit platform and handle; delete (blocked while anything depends on it).
+// Edit this entity: name, description, type; accounts edit platform and handle; delete (needs Force delete ticked while anything depends on it).
 function editPanel(api, e, refresh) {
   const msg = h("p", { class: "msg", role: "status" }), say = (t, ok) => { msg.className = "msg " + (ok ? "ok" : "err"); msg.textContent = t; };
-  const desc = h("textarea", { rows: 3, cols: 50, "aria-label": "Description" }, e.description || "");
+  const desc = h("textarea", { rows: 3, id: "ee-desc" }, e.description || "");
   const save = h("button", { class: "primary", type: "button" }, "Save changes"), del = h("button", { class: "no", type: "button" }, "Delete…");
   let fields;
   if (e.type === "Social") {
     // platform and handle are read back from the name "@handle (Platform)"
     const m = /^@(.*) \((.*)\)$/.exec(e.name) || [];
-    const handle = h("input", { size: 24, value: m[1] || "", "aria-label": "Handle" }), plat = h("input", { size: 14, value: m[2] || "", "aria-label": "Platform" });
-    fields = { nodes: [h("label", {}, "Handle ", handle), " ", h("label", {}, "Platform ", plat)] };
+    const handle = h("input", { size: 24, value: m[1] || "", id: "ee-handle" }), plat = h("input", { size: 14, value: m[2] || "", id: "ee-plat" });
+    fields = [h("label", { for: "ee-handle" }, "Handle"), handle, h("label", { for: "ee-plat" }, "Platform"), plat];
     save.addEventListener("click", async () => {
       try {
         const a = await api.put(`/api/entities/${e.id}/account`, { platform: plat.value, handle: handle.value });
@@ -359,9 +359,9 @@ function editPanel(api, e, refresh) {
       } catch (x) { say(x.message); }
     });
   } else {
-    const name = h("input", { size: 40, value: e.name, "aria-label": "Name" });
-    const type = h("select", { "aria-label": "Type" }, ["Person", "Business", "Address"].map((t) => h("option", { value: t, selected: t === e.type }, t)));
-    fields = { nodes: [h("label", {}, "Name ", name), " ", h("label", {}, "Type ", type)] };
+    const name = h("input", { size: 40, value: e.name, id: "ee-name" });
+    const type = h("select", { id: "ee-type" }, ["Person", "Business", "Address"].map((t) => h("option", { value: t, selected: t === e.type }, t)));
+    fields = [h("label", { for: "ee-name" }, "Name"), name, h("label", { for: "ee-type" }, "Type"), type];
     save.addEventListener("click", async () => {
       try {
         const r = await api.put(`/api/entities/${e.id}`, { name: name.value, type: type.value, description: desc.value });
@@ -371,17 +371,20 @@ function editPanel(api, e, refresh) {
   }
   del.addEventListener("click", async () => {
     try {
-      const { references } = await api.get(`/api/entities/${e.id}/references`);
+      const { references, force_removes } = await api.get(`/api/entities/${e.id}/references`);
       const keys = Object.keys(references);
-      if (keys.length) { say("Cannot delete yet: " + keys.map((k) => `${references[k]} ${k}`).join(", ") + ". Join it into another entity, or remove those first."); return; }
-      if (!await ask(`Delete "${e.name}" and its facts?`, { text: "The facts are kept in the edit log, but the entity cannot be restored from the page.", ok: "Delete", tone: "no" })) return;
-      await api.del(`/api/entities/${e.id}`);
+      const list = (ks) => ks.map((k) => `${references[k]} ${references[k] === 1 ? k.replace(/^(\w+ )?(\w+)s\b/, "$1$2") : k}`).join(", "), goes = keys.filter((k) => force_removes.includes(k)), stays = keys.filter((k) => !force_removes.includes(k));
+      const text = keys.length ? `Still attached: ${list(keys)}. If it is a duplicate, cancel and use Join instead.` : "The facts are kept in the edit log, but the entity cannot be restored from the page.";
+      const check = keys.length ? { label: "Force delete", hint: [goes.length ? `Also deletes ${list(goes)}.` : "", stays.length ? `Keeps ${list(stays)}, which will no longer name it.` : "",
+        "A copy of what is deleted stays in the edit log, but it cannot be restored from the page."].filter(Boolean).join(" ") } : null;
+      if (!await ask(`Delete "${e.name}" and its facts?`, { text, check, ok: "Delete", tone: "no" })) return;
+      await api.del(`/api/entities/${e.id}${keys.length ? "?force=1" : ""}`);
       location.hash = "#entities";
     } catch (x) { say(x.message); }
   });
   return h("details", { class: "gap" }, h("summary", {}, "Edit this entity"),
-    h("div", { class: "form" }, h("div", {}, ...fields.nodes), h("div", {}, h("label", {}, "Description ", desc)), h("div", { class: "btnrow" }, save, del), msg,
-      h("p", { class: "small" }, "Every change is written to the edit log below. A corrected fact stays corrected when its source is loaded again. To combine two entities that are the same, use Join on the Entities list.")));
+    h("div", { class: "form" }, ...fields, h("label", { for: "ee-desc" }, "Description"), desc), h("div", { class: "btnrow" }, save, del), msg,
+    h("p", { class: "small" }, "Every change is written to the edit log below. A corrected fact stays corrected when its source is loaded again. To combine two entities that are the same, use Join on the Entities list."));
 }
 
 // Per-fact Edit / Delete. Relationship facts (that link to another entity) are removed here but their target is changed under Connections.
