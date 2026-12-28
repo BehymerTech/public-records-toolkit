@@ -392,7 +392,7 @@ function editPanel(api, e, refresh) {
     } catch (x) { say(x.message); }
   });
   return h("details", { class: "gap" }, h("summary", {}, "Edit this entity"),
-    h("div", { class: "form" }, h("div", {}, ...fields.nodes), h("div", {}, h("label", {}, "Description ", desc)), h("div", {}, save, " ", del), msg,
+    h("div", { class: "form" }, h("div", {}, ...fields.nodes), h("div", {}, h("label", {}, "Description ", desc)), h("div", { class: "btnrow" }, save, del), msg,
       h("p", { class: "small" }, "Every change is written to the edit log below. A corrected fact stays corrected when its source is loaded again. To combine two entities that are the same, use Join on the Entities list.")));
 }
 

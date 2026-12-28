@@ -29,7 +29,14 @@ main { padding:28px; max-width:max(1120px, var(--page-width)); margin:0 auto; } 
 label { display:block; margin:14px 0 5px; font-weight:600; font-size:14px; }
 input { width:100%; max-width:520px; }
 .req::after { content:" *"; color:var(--err); }
-button.primary { margin-top:18px; padding:9px 18px; border:0; border-radius:8px; background:var(--btn-bg); color:var(--btn-fg); font:inherit; font-weight:650; cursor:pointer; box-shadow:var(--glow); }
+/* Buttons (docs/contracts/ui-conventions.md): every kind has the same box, so any two line up; only colour and weight differ. */
+button.primary, button.secondary, a.button { box-sizing:border-box; min-height:38px; padding:7px 16px; border:1px solid var(--line); border-radius:8px; font:inherit; line-height:1.4; text-align:center; cursor:pointer; }
+button.primary { margin-top:18px; border-color:var(--btn-bg); background:var(--btn-bg); color:var(--btn-fg); font-weight:650; box-shadow:var(--glow); }      /* the margin is for a button on its own under a form; a row sets its own */
+.btnrow { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:14px 0 4px; } .btnrow[hidden] { display:none; }
+.btnrow > button.primary, .btnrow > button.secondary, .btnrow > a.button { min-width:7.5em; }
+.btnrow > button.primary, .bulkbar > button.primary { margin-top:0; }
+@media (max-width: 820px) { button.primary, button.secondary, a.button { min-height:44px; }
+  .btnrow { gap:8px; } .btnrow > button.primary, .btnrow > button.secondary, .btnrow > a.button { min-width:5.6em; padding:7px 12px; } }      /* three short buttons fit side by side */
 button.primary:hover { filter:brightness(1.08); }
 .notice { background:var(--warn-bg); color:var(--warn); padding:10px 14px; border-radius:8px; margin:14px 0; border:1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
 .msg { margin-top:14px; min-height:1.4em; } .msg.err { color:var(--err); } .msg.ok { color:var(--ok); }
@@ -55,7 +62,7 @@ td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
 .cell-title { max-width:520px; overflow-wrap:anywhere; }
 button.link { all:unset; cursor:pointer; color:var(--accent); text-decoration:underline; }
 button.link:focus-visible { outline:2px solid var(--accent); }
-button.secondary { padding:7px 14px; border:1px solid var(--line); border-radius:8px; background:var(--surface-2); color:var(--fg); font:inherit; cursor:pointer; }
+button.secondary { background:var(--surface-2); color:var(--fg); }
 button.secondary:disabled { opacity:.5; cursor:default; }
 .pager { display:flex; gap:10px; align-items:center; margin-top:14px; color:var(--muted); font-size:13px; }
 .detail { background:var(--surface-2); }
@@ -168,7 +175,7 @@ button.chip[aria-pressed="false"] { opacity:.45; text-decoration:line-through; }
 @media (max-width: 1100px) { .cwrap:fullscreen { grid-template-columns:1fr; } .cside { position:static; max-height:none; } }
 .clist { list-style:none; margin:10px 0; padding:0; } .clist li { break-inside:avoid; margin:0 0 12px; } .basis { color:var(--muted); }
 .st { font-size:12px; font-weight:700; padding:1px 8px; border-radius:999px; border:1px solid var(--line); } .st.confirmed { border-color:var(--ok); } .st.unverified { border-color:var(--warn); border-style:dashed; } .st.rumored { border-color:var(--err); border-style:dotted; font-style:italic; }
-a.button { display:inline-block; padding:6px 12px; border:1px solid var(--line); border-radius:var(--radius); text-decoration:none; } a.button.primary { background:var(--btn-bg); color:var(--btn-fg); border-color:var(--btn-bg); font-weight:600; }
+a.button { display:inline-block; text-decoration:none; } a.button.primary { background:var(--btn-bg); color:var(--btn-fg); border-color:var(--btn-bg); font-weight:600; }
 tr.selrow { background:var(--surface-2); }
 
 main.wide { max-width:98vw; }
@@ -583,6 +590,7 @@ label.check input { width:auto; flex:none; margin:0; }
 .timerange { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:6px; } .timerange input { width:auto; }
 #sa-names { width:min(100%, 420px); }
 
+textarea { box-sizing:border-box; padding:9px 12px; border:1px solid var(--line); border-radius:8px; background:var(--surface-2); color:var(--fg); }
 /* the case synopsis on the Dashboard */
 .synopsis { margin-top:18px; }
 .synhead { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; } .synhead h2 { margin:0; } .synacts { display:flex; gap:10px; align-items:center; }

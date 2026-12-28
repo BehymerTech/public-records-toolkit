@@ -62,7 +62,7 @@ async function workflowEditor(api, saved) {
       h("div", { class: "form" }, h("label", { for: "wf-name" }, "Name"), name, " ", h("label", { for: "wf-title" }, "Title"), title, " ", h("label", { for: "wf-match" }, "Takes files named"), match),
       h("h3", {}, "Stages, run in this order"), h("p", { class: "small" }, "Each stage is a connector. Inputs are name=value lines; use {file}, {work_dir}, {provided_by}, {source_url}, {name}, {sha}, or {ev_id} (after a stage that records evidence). * marks a required input. At least one stage must record evidence."),
       h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["", "Id", "Connector", "Inputs", ""].map((x) => h("th", { scope: "col" }, x)))), h("tbody", {}, rows))),
-      h("div", {}, addStage, " ", save, " ", isNew ? "" : del));
+      h("div", { class: "btnrow" }, save, addStage, isNew ? "" : del));
   }
   const rowsSync = [];
   await load();

@@ -68,7 +68,7 @@ export async function render(root, api) {
         h("label", { for: "cre-kind" }, "Rule"), k,
         ...(words ? [h("label", { for: "cre-target" }, r.target_type === "term" ? "Words" : "Fact field"), words] : []),
         h("label", { for: "cre-label" }, "Label"), lab, h("label", { for: "cre-note" }, "Why"), why),
-      h("div", {}, save, " ", cancel), err));
+      h("div", { class: "btnrow" }, save, cancel), err));
   }
 
   // ---- add a rule ----

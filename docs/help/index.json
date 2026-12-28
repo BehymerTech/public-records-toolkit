@@ -22,6 +22,7 @@
  {"id": "sources-and-methods", "title": "Sources and methods", "path": "docs/help/sources-and-methods.md", "group": "Start here", "summary": "How records were gathered, weighed and matched; live counts for this case."},
  {"id": "adding-help", "title": "Writing a help page or workflow", "path": "docs/help/README.md", "group": "Reference", "summary": "How these pages work and how to add one."},
  {"id": "connector-contract", "title": "Connector contract", "path": "docs/contracts/connector.md", "group": "Reference", "summary": "What a connector reads and returns."},
+ {"id": "ui-conventions", "title": "UI conventions", "path": "docs/contracts/ui-conventions.md", "group": "Reference", "summary": "Buttons, rows, forms, messages and phone sizes: what every page uses."},
  {"id": "coverage", "title": "Coverage: what exists, what is open", "path": "docs/coverage.md", "group": "Reference", "summary": "Platforms and states open to contributors."},
  {"id": "contributing", "title": "Contributing", "path": "CONTRIBUTING.md", "group": "Reference", "summary": "Rules, tests, adding a connector."},
  {"id": "charter", "title": "Charter", "path": "CHARTER.md", "group": "Reference", "summary": "Scope, non-goals and guardrails."}

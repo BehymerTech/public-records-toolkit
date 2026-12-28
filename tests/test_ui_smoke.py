@@ -193,13 +193,14 @@ class Smoke(unittest.TestCase):
         self.assertEqual(got["AI results to review"][1], "#triage/ai-review"); self.assertNotEqual(got["Triage queue"][0], "")
 
     def test_the_case_synopsis_is_written_on_the_dashboard(self):
-        js = """document.getElementById('syn-edit').click(); const t = document.getElementById('syn-text'), start = t.value;
+        js = """document.getElementById('syn-edit').click(); const row = [...document.querySelectorAll('.synopsis .btnrow > button')].map((b) => { const r = b.getBoundingClientRect(); return [b.textContent, [r.width, r.height, r.top].map(Math.round).join()]; }); const t = document.getElementById('syn-text'), start = t.value;
                 t.value = start.replace('# Summary\\n', '# Summary\\nA **sample** case.\\n'); [...document.querySelectorAll('.synopsis button')].find((b) => b.textContent === 'Save').click();
                 await new Promise((r) => setTimeout(r, 900));
-                return {start, bold: (document.querySelector('.synbody strong') || {}).textContent, heads: document.querySelectorAll('.synbody h1, .synbody h2, .synbody h3, .synbody h4').length, search: !!document.getElementById('d-q')};"""
+                return {row, start, bold: (document.querySelector('.synbody strong') || {}).textContent, heads: document.querySelectorAll('.synbody h1, .synbody h2, .synbody h3, .synbody h4').length, search: !!document.getElementById('d-q')};"""
         r = self.visit([["#dashboard", ["#syn-edit"], js]])["#dashboard"]
         self.assertEqual(r["errors"], []); a = r["after"]
         self.assertEqual([l for l in a["start"].splitlines() if l], ["# Summary", "# Primary Investigation Targets", "# Scope"])
+        self.assertEqual([x[0] for x in a["row"]], ["Save", "Preview", "Cancel"]); self.assertEqual(len({x[1] for x in a["row"]}), 1, a["row"])      # same size, level
         self.assertEqual((a["bold"], a["heads"], a["search"]), ("sample", 3, False))
 
     def test_the_menu_is_five_sections_with_tabs(self):

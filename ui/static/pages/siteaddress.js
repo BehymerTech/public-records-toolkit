@@ -28,7 +28,7 @@ export async function siteTab(root, api) {
         h("div", { class: "gap" }, h("label", { for: "sa-https", class: "check" }, https, " Serve the site over HTTPS")),
         h("label", { for: "sa-port" }, "HTTPS port"), port, h("label", { for: "sa-mode" }, "Certificate"), h("div", {}, mode), files,
         h("div", { class: "gap" }, h("label", { for: "sa-redirect", class: "check" }, redirect, " Send visits to these names from the plain address to HTTPS (turn on once every device trusts it)")),
-        h("div", { class: "gap" }, save)),
+        h("div", { class: "btnrow" }, save)),
       d.names.length ? h("div", { class: "card gap" }, h("h2", {}, "Status"), h("p", {}, d.running ? `HTTPS is on${d.certificate?.expires ? `; the certificate is good until ${d.certificate.expires}${s.mode === "own" ? " and renews itself" : ""}` : ""}.` : "HTTPS is off."),
         h("ul", { class: "runs" }, d.names.map((n) => h("li", {}, n.url ? h("a", { href: n.url }, n.url) : n.name, ` · ${{ "this machine": "points here", "another machine": "points to ANOTHER machine", "not found": "not found on the network" }[n.lookup]} (as seen from the server)`, n.advice ? h("div", { class: "small" }, n.advice) : "")))) : "",
       own ? h("div", { class: "card gap" }, h("h2", {}, "Trust it on each device (once)"),

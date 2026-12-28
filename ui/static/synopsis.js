@@ -44,7 +44,7 @@ export function synopsisPanel(api) {
       }
     });
     box.replaceChildren(head(), growable(t, "prt-synopsis-h"), h("p", { class: "small" }, "Markdown: # heading, - list, **bold**. Leave a section empty and the AI pass skips it. Words withheld by a case rule are blanked before the AI sees them."),
-      h("div", { class: "bulkbar" }, save, look, cancel), msg, pre);
+      h("div", { class: "btnrow" }, save, look, cancel), msg, pre);
     t.focus(); t.setSelectionRange(0, 0);
   }
   api.get("/api/synopsis").then((d) => { cur = d; show(); }, (e) => box.replaceChildren(head(), h("p", { class: "msg err" }, e.message)));

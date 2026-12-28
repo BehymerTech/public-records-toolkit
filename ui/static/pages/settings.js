@@ -30,7 +30,7 @@ async function renderMain(root, api) {
   const msg = h("p", { class: "msg", role: "status" });
   const restart = h("button", { class: "primary", disabled: !s.restart_enabled }, "Restart the server");
   const sure = h("button", { class: "primary" }, "Yes, restart now"), cancel = h("button", { class: "secondary" }, "Cancel");
-  const confirm = h("div", { hidden: true }, h("p", { class: "notice" }, "The page will be unavailable for a few seconds. Anything in progress in this page is lost; saved data is not affected."), sure, " ", cancel);
+  const confirm = h("div", { hidden: true }, h("p", { class: "notice" }, "The page will be unavailable for a few seconds. Anything in progress in this page is lost; saved data is not affected."), h("div", { class: "btnrow" }, sure, cancel));
   restart.addEventListener("click", () => { confirm.hidden = false; restart.hidden = true; });
   cancel.addEventListener("click", () => { confirm.hidden = true; restart.hidden = false; });
   sure.addEventListener("click", async () => {

@@ -287,7 +287,7 @@ export async function render(root, api, arg = "") {
         const save = h("button", { class: "primary" }, "Save"), del = h("button", {}, "Delete this connection"), msg = h("span", { class: "small" });
         save.addEventListener("click", async () => { try { await api.put("/api/links/" + e.link_id, { status: st.value, basis: basis.value }); await load(); } catch (x) { msg.textContent = x.message; } });
         del.addEventListener("click", async () => { await api.del("/api/links/" + e.link_id); selEdge = null; await load(); });
-        side.append(h("details", {}, h("summary", {}, "Edit"), st, basis, h("div", {}, save, " ", del, " ", msg)), commentsPanel(api, "link", e.link_id));
+        side.append(h("details", {}, h("summary", {}, "Edit"), st, basis, h("div", { class: "btnrow" }, save, del, msg)), commentsPanel(api, "link", e.link_id));
       } else side.append(h("p", { class: "small" }, "This line is read from the records, so it can't be edited here."));
       return;
     }

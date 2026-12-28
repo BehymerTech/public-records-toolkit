@@ -67,7 +67,7 @@ export async function settingsTab(root, api) {
     });
     card.replaceChildren(h("h2", {}, "Push to your devices"),
       h("p", { class: "small" }, "A push says only how many of what (\"3 triage items ready for review\"), because it can show on a locked screen. Names and details are in the app. It travels encrypted through your phone maker's push service."),
-      why === "server" ? h("p", { class: "notice" }, "Push is not available: " + d.push.reason) : why ? h("p", { class: "notice" }, BLOCK[why]()) : h("div", {}, here ? off : on, " "), h("div", { class: "gap" }, test),
+      why === "server" ? h("p", { class: "notice" }, "Push is not available: " + d.push.reason) : why ? h("p", { class: "notice" }, BLOCK[why]()) : "", h("div", { class: "btnrow" }, why ? "" : here ? off : on, test),
       d.devices.length ? h("table", {}, h("thead", {}, h("tr", {}, ["Device", "Added", "Last push", ""].map((t) => h("th", {}, t)))), h("tbody", {}, d.devices.map((x) => {
         const rm = h("button", { class: "link", type: "button", "aria-label": "Remove " + x.label }, "remove");
         rm.addEventListener("click", async () => { try { if (sub && x.endpoint === sub.endpoint) await stopThisDevice(api); await api.post("/api/notifications/devices/remove", { id: x.id }); d = await api.get("/api/notifications/settings"); devices(); } catch (e) { say(e.message); } });
