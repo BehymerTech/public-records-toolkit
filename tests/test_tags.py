@@ -32,6 +32,21 @@ class Rules(unittest.TestCase):
     def holders(self, tag):
         return {r[0] for r in self.con.execute("SELECT entity_id FROM entity_tags WHERE tag_id=? AND source!='suppressed'", (tag,))}
 
+    def test_a_finding_tags_the_record_it_is_about_but_a_tip_never_does(self):
+        import tempfile, shutil
+        from datastore import store, tags
+        d = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, d, True); con = store.connect(d / "c.db"); self.addCleanup(con.close)
+        ids = {n: store.add_entity(con, "Person", n) for n in ("Ann Lee", "Bob Fox", "Cy Poe")}
+        for n, st, cat, text in (("Ann Lee", "supported", "credential-gap", "No permit was issued"), ("Bob Fox", "tip", "credential-gap", "Someone says no permit"), ("Cy Poe", "cleared", "credential-gap", "Permit found"), ("Ann Lee", "cleared", "", "Another check")):
+            con.execute("INSERT INTO findings(id,entity_id,status,category,issue,source_evidence,record_ref) VALUES (?,?,?,?,?,'EV-0001',?)", (store.new_id(), ids[n], st, cat, text, n + text))
+        rules = [{"id": "gap", "label": "Gap", "any": [{"finding": {"category": "credential-gap", "matches": "permit"}}]},
+                 {"id": "clear", "label": "Cleared", "any": [{"finding": {"status": "cleared"}}], "none": [{"finding": {"status": ["tip", "open", "supported", "disputed"]}}]}]
+        self.assertEqual(tags.apply(con, rules)["problems"], [])
+        got = {(n, t): b for n, t, b in con.execute("SELECT e.name, x.tag_id, x.basis FROM entity_tags x JOIN entities e ON e.id=x.entity_id")}
+        self.assertEqual(set(got), {("Ann Lee", "gap"), ("Cy Poe", "clear")}); self.assertIn("F-0001", got[("Ann Lee", "gap")]); self.assertIn("EV-0001", got[("Ann Lee", "gap")])
+        with self.assertRaises(tags.RuleError):
+            tags.validate({"id": "x", "any": [{"finding": {"status": "watch"}}]})
+
     def test_rules_apply_and_negations_hold(self):
         out = tags.apply(self.con, RULES)
         self.assertEqual(out["problems"], [])

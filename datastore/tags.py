@@ -11,7 +11,8 @@ A tag rule is a small declarative object. Clauses are combined with any / all / 
     none:
       - type: Address
 
-Clause kinds: fact (field, equals, matches, not_matches, min), type, link (kind, status), tag (another tag), has (photo | alias | social | link).
+Clause kinds: fact (field, equals, matches, not_matches, min), finding (category, status, matches, not_matches: its words; without a status only open and
+supported findings count, so a tip or a retracted one never tags anybody), type, link (kind, status), tag (another tag), has (photo | alias | social | link).
 Rules only ever add or remove tags with source "rule"; tags a person added (manual) or removed (suppressed) are never changed by a run.
 """
 import json
@@ -21,7 +22,7 @@ from . import store
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 COLORS = ("", "accent", "good", "warn", "bad", "info")
 HAS = ("photo", "alias", "social", "link")
-CLAUSES = ("fact", "type", "link", "tag", "has")
+CLAUSES = ("fact", "finding", "type", "link", "tag", "has")
 
 class RuleError(ValueError):
     pass
@@ -68,6 +69,19 @@ def _clause(tid, c):
             if k in spec:
                 _rx(str(spec[k]), f"{tid}.fact.{k}")
         spec["min"] = max(1, int(spec.get("min", 1)))
+    elif kind == "finding":
+        from .findings import STATUSES
+        spec = spec if isinstance(spec, dict) else {}
+        lst = lambda v: [str(x) for x in (v if isinstance(v, list) else [v])]
+        out = {"status": lst(spec.get("status") or ["open", "supported"])}
+        if set(out["status"]) - set(STATUSES):
+            raise RuleError(f"{tid}: finding status must be among {', '.join(STATUSES)}")
+        if spec.get("category"):
+            out["category"] = lst(spec["category"])
+        for k in ("matches", "not_matches"):
+            if k in spec:
+                _rx(str(spec[k]), f"{tid}.finding.{k}"); out[k] = str(spec[k])
+        spec = out
     elif kind == "type":
         if spec not in ("Person", "Business", "Address", "Social"):
             raise RuleError(f"{tid}: type must be Person, Business, Address or Social")
@@ -93,8 +107,19 @@ def _regexp(pattern, value):
     except re.error:
         return 0
 
+def _findings(con, spec, eid=None):
+    """(entity id, ref, issue, evidence) of the findings a finding clause selects, for one entity or all."""
+    q, a = f"SELECT entity_id, ref, issue, source_evidence FROM findings WHERE entity_id IS NOT NULL AND status IN ({','.join('?' * len(spec['status']))})", list(spec["status"])
+    if eid:
+        q += " AND entity_id=?"; a.append(eid)
+    if spec.get("category"):
+        q += f" AND category IN ({','.join('?' * len(spec['category']))})"; a += spec["category"]
+    return [r for r in con.execute(q + " ORDER BY ref", a).fetchall() if ("matches" not in spec or _regexp(spec["matches"], r[2])) and not ("not_matches" in spec and _regexp(spec["not_matches"], r[2]))]
+
 def _ids(con, clause, applied):
     (kind, spec), = clause.items()
+    if kind == "finding":
+        return {r[0] for r in _findings(con, spec)}
     if kind == "type":
         return {r[0] for r in con.execute("SELECT id FROM entities WHERE type=?", (spec,))}
     if kind == "has":
@@ -165,6 +190,9 @@ def _snip(value, pattern=None, room=70):
 def _clause_reason(con, clause, eid, applied, labels):
     """Why `eid` satisfies one clause, in words, or None when it does not."""
     (kind, spec), = clause.items()
+    if kind == "finding":
+        rows = _findings(con, spec, eid)
+        return f"{rows[0][1]}: “{_snip(rows[0][2], spec.get('matches'))}”" + (f" ({rows[0][3]})" if rows[0][3] else "") + (f" (and {len(rows) - 1} more)" if len(rows) > 1 else "") if rows else None
     if kind == "type":
         r = con.execute("SELECT 1 FROM entities WHERE id=? AND type=?", (eid, spec)).fetchone()
         return f"is a {spec}" if r else None

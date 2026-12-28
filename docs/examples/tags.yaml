@@ -1,6 +1,6 @@
 # Copy to <case>/config/tags.yaml. Rule tags are recomputed after every connector run and when you press "refresh tags" on the Entities page.
 # A person can add a tag by hand or remove a rule tag from one entity; the rules never undo either.
-# Colors are theme names (accent, good, warn, bad, info), never raw colors. Clauses: fact, type, link, tag, has. Combine with any / all / none.
+# Colors are theme names (accent, good, warn, bad, info), never raw colors. Clauses: fact, finding, type, link, tag, has. Combine with any / all / none.
 tags:
   - id: revoked
     label: License revoked
@@ -11,6 +11,13 @@ tags:
           field: [issue, detail, disposition]
           matches: '\brevo(ked|cation|ke)\b'
           not_matches: '\b(no|not|none|never|without|may|intent|intends|proposed|seeks?)\b[^.;]{0,25}\brevo'
+  # From findings: by category, status or words. Only open and supported findings count unless you name the statuses, so a tip never tags anybody.
+  - id: discipline
+    label: Discipline
+    important: true
+    color: bad
+    any:
+      - finding: {category: discipline, status: [open, supported, closed]}
   - id: court-record
     label: Court record
     color: warn
