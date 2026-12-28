@@ -210,7 +210,7 @@ def also_found(con, enrich_id, ev, where=""):
         con.execute("UPDATE ai_enrichments SET reason=? WHERE id=?", ((r[0] + "; " if r[0] else "") + tag, enrich_id))
 
 def rule_block(con, kind, payload, quote=""):
-    """Why the case's rules forbid this change, or ''. A record with a date_of_death gets no new facts, connections or findings (the founder's rule:
+    """Why the case's rules forbid this change, or ''. A record with a date_of_death gets no new facts, connections or findings (the investigator's rule:
     they do not help the case); a change that would store a word the case withholds (a victim's name, an SSN) is never made."""
     ends = [payload.get("entity")] if kind in ("fact", "finding") else [payload.get("a"), payload.get("b")]
     for e in ends:

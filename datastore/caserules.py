@@ -2,7 +2,7 @@
 
     internal_only    the record never leaves the case (a voter-file extract, a list naming students). A share or packet holding it is refused.
     counsel_first    leaves only after a person records that counsel cleared it (a possibly sealed court record). The sign-off is logged with the share.
-    ask_first        leaves only after a person records that the decision-maker agreed (a lead the founder wants asked about first).
+    ask_first        leaves only after a person records that the decision-maker agreed (a lead the investigator wants asked about first).
     rumor            may leave, but is labelled as a rumor wherever it appears.
     withhold_term    the words are replaced with [withheld] in every text that leaves; an original file whose text holds them is held back.
     withhold_field   facts of this field never leave (birth_date).

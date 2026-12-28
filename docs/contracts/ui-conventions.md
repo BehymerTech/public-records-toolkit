@@ -43,6 +43,9 @@ Anything that adds a record, a row, a person or a file carries the circled plus 
 - `p.notice` is for something the reader must know before acting.
 - Deleting, and anything that cannot be undone, asks first and says what will be lost.
 
+## Words
+- The person who runs a case is **the investigator**, in the pages, the help, code comments, notes and what the AI pass writes. "Founder" is only for someone who founded an organization.
+
 ## Layout
 - A page starts with `h2`; each topic is a `div.card`, with `gap` when it follows another.
 - Colours come only from the theme tokens (`var(--accent)` and so on), never literal values: `tests/test_themes.py` checks their contrast.

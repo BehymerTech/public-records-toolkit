@@ -16,7 +16,7 @@ class CaseRules(unittest.TestCase):
             caserules.add(self.con, "rumor", "entity", "nope")
         with self.assertRaises(ValueError):
             caserules.add(self.con, "withhold_term", "term", "ab")                       # too short to withhold safely
-        lr = caserules.add(self.con, "ask_first", "link", self.link, "rumored tie", "founder decision")
+        lr = caserules.add(self.con, "ask_first", "link", self.link, "rumored tie", "investigator decision")
         caserules.add(self.con, "rumor", "link", self.link, "rumor")
         caserules.add(self.con, "withhold_term", "term", "Quennell")
         self.assertEqual([r["kind"] for r in caserules.for_target(self.con, "entity", self.a)], ["ask_first", "rumor"])     # shown on both people it joins
@@ -51,8 +51,8 @@ class CaseRules(unittest.TestCase):
         self.assertEqual((r["may_release"], "home_address" in r["fields"]), ([], True))
         r = caserules.check(self.con, entities=[self.a], fields={"role", "home_address"})
         self.assertEqual(([x["rule_id"] for x in r["may_release"]], "home_address" in r["fields"], caserules.refusal(r)), ([rid], True, ""))   # left out, never a refusal
-        r = caserules.check(self.con, entities=[self.a], fields={"home_address"}, signoffs={rid: "founder approved 2026-12-16: needed for service"})
-        self.assertEqual((r["may_release"], "home_address" in r["fields"], r["signed"][0]["signoff"]), ([], False, "founder approved 2026-12-16: needed for service"))
+        r = caserules.check(self.con, entities=[self.a], fields={"home_address"}, signoffs={rid: "investigator approved 2026-12-16: needed for service"})
+        self.assertEqual((r["may_release"], "home_address" in r["fields"], r["signed"][0]["signoff"]), ([], False, "investigator approved 2026-12-16: needed for service"))
 
     def test_edit_a_rule_in_place(self):
         """A rule's kind, label, why and (for words or a fact field) its words can change; the checks for adding still apply and each change is logged."""

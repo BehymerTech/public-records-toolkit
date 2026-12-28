@@ -930,9 +930,9 @@ class ShareApi(Base):
             s, p = call("POST", "/api/share/preview", body)
             self.assertEqual((s, p["refusal"], p["rules"]["may_release"][0]["rule_id"]), (200, "", r["id"]))
             self.assertGreaterEqual(p["withheld_facts"], 1)
-            s, p = call("POST", "/api/share/preview", {**body, "signoffs": {r["id"]: "founder approved: relevant here"}})
+            s, p = call("POST", "/api/share/preview", {**body, "signoffs": {r["id"]: "investigator approved: relevant here"}})
             self.assertEqual((p["rules"]["may_release"], p["withheld_facts"]), ([], 0))
-            self.assertIn("founder approved: relevant here", p["markdown"])
+            self.assertIn("investigator approved: relevant here", p["markdown"])
         finally:
             call("PUT", f"/api/caserules/{r['id']}", {"active": False})
 
@@ -975,7 +975,7 @@ class ShareApi(Base):
         try:
             self.assertEqual(call("POST", "/api/caserules", {"kind": "internal_only", "target_type": "evidence", "target_id": "EV-9999"})[0], 400)   # no such item
             self.assertEqual(call("POST", "/api/caserules", {"kind": "withhold_term", "target_type": "entity", "target_id": pid})[0], 400)
-            r1 = rule(kind="internal_only", target_type="evidence", target_id=ev, label="voter file", note="founder: internal only")
+            r1 = rule(kind="internal_only", target_type="evidence", target_id=ev, label="voter file", note="investigator: internal only")
             self.assertEqual(call("POST", "/api/caserules", {"kind": "internal_only", "target_type": "evidence", "target_id": ev})[0], 400)     # already in force
             s, p = call("POST", "/api/share/preview", body)
             self.assertEqual(s, 200); self.assertIn("Internal only", p["refusal"]); self.assertEqual(p["rules"]["blocked"][0]["target_id"], ev)

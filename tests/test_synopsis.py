@@ -36,7 +36,7 @@ class Synopsis(unittest.TestCase):
         synopsis.save(self.con, "# Summary\nThe {odd} case of Secretname and the water board.", 0)
         p = ai_sweep.build_prompt(self.case, self.tasks(), ["title"])
         self.assertEqual(p.count("and the water board."), 1); self.assertIn("The {odd} case of [withheld]", p); self.assertNotIn("Secretname", p)
-        self.assertIn("NOT evidence", p); self.assertIn("T-2", p)
+        self.assertIn("NOT evidence", p); self.assertIn("T-2", p); self.assertIn('is "the investigator"', p)
 
     def test_api(self):
         routes = {}; r = SimpleNamespace(add=lambda m, p, f: routes.__setitem__((m, p), f)); ctx = SimpleNamespace(case_dir=self.case); api.register(r, ctx)
