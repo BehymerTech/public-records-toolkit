@@ -1,6 +1,7 @@
 """The HTTPS side of the web server: a second listener on its own port, next to the plain one, using the names and certificate of datastore/sitecert.py.
 Started, changed and stopped while the server runs (Settings > Site address); a problem here never takes the plain address down."""
-import socket, ssl, threading
+import socket, ssl, sys, threading, time
+from pathlib import Path
 from datastore import sitecert
 
 def names_for(case):
@@ -13,6 +14,18 @@ class Https:
         self.lock = threading.Lock()
         self.srv = self.tls = None
         self.port, self.error, self.stamp = 0, "", None
+        self.own = False                                      # serving with the toolkit's own certificate
+
+    def note(self, addr, what):
+        """One line in <case>/runs/https.log: icon requests, and connections that failed (a device that does not trust the certificate says so here)."""
+        try:
+            p = Path(self.ctx.case_dir) / "runs" / "https.log"; p.parent.mkdir(parents=True, exist_ok=True)
+            if p.exists() and p.stat().st_size > 500_000:
+                p.replace(p.with_suffix(".log.1"))
+            with p.open("a") as f:
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {addr} {''.join(c if c.isprintable() else '?' for c in what)}\n")
+        except OSError:
+            pass
 
     def _stamp(self, cert, key):
         return tuple((str(p), p.stat().st_mtime_ns) for p in (cert, key))
@@ -33,7 +46,7 @@ class Https:
                     self._stop(); self._start(cert, key, s["port"])
                 elif stamp != self.stamp:
                     self.tls.load_cert_chain(cert, key)       # new connections use the new certificate; nothing is interrupted
-                self.stamp = stamp
+                self.stamp = stamp; self.own = s["mode"] == "own"
                 if s["redirect"]:
                     self.ctx.redirect_names = set(s["names"])
             except (ValueError, OSError) as e:
@@ -44,8 +57,8 @@ class Https:
         from .server import DualStackServer, V4Server
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); tls.minimum_version = ssl.TLSVersion.TLSv1_2
         tls.load_cert_chain(cert, key)
-        def quiet(srv, request, addr):                        # a browser that does not trust the certificate, or a dropped connection: nothing to report
-            pass
+        def quiet(srv, request, addr):                        # a browser that does not trust the certificate, or a dropped connection: noted, never printed
+            self.note(addr[0], f"connection failed: {type(sys.exc_info()[1]).__name__}: {str(sys.exc_info()[1])[:160]}")
         def make(base, host):
             cls = type("SecureServer", (base,), {"secure": True, "handle_error": quiet})
             return cls((host, port), self.handler)

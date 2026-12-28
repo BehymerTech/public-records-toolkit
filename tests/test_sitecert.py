@@ -109,6 +109,23 @@ class Site(unittest.TestCase):
         self.ask("PUT", "/api/site", {"names": NAMES, "https": False, "port": port}, cookie=plain)
         with self.assertRaises(OSError): socket.create_connection(("127.0.0.1", port), 2).close()
 
+    def test_icons_for_phones(self):
+        srv = self.serve(); port = free_port(); sitecert.save(self.case, {"names": NAMES, "https": True, "port": port}); self.assertEqual(srv.ctx.https.apply(), "")
+        png = (server.STATIC / "icons" / "apple-touch-icon.png").read_bytes()
+        for p in ("/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/apple-touch-icon-180x180.png"): self.assertEqual(self.ask("GET", p)[1], png, p)
+        s, raw, hd = self.ask("HEAD", "/apple-touch-icon.png", tls=port, host="records"); self.assertEqual((s, raw, hd["Content-Length"]), (200, b"", str(len(png))))
+        self.assertEqual(self.ask("HEAD", "/api/site")[0], 405)
+        plain = f"http://records:{self.plain}/apple-touch-icon.png"
+        s, raw, hd = self.ask("GET", "/", tls=port, host="records"); self.assertIn(f'href="{plain}"'.encode(), raw); self.assertIn("img-src 'self' " + plain, hd["Content-Security-Policy"])
+        self.assertNotIn(b'href="http:', self.ask("GET", "/")[1])
+        with self.assertRaises(ssl.SSLError), socket.create_connection(("127.0.0.1", port)) as c:              # a device that does not trust it
+            ssl.create_default_context().wrap_socket(c, server_hostname="records")
+        log = self.case / "runs" / "https.log"
+        for _ in range(50):
+            if "connection failed" in log.read_text(): break
+            time.sleep(0.1)
+        self.assertRegex(log.read_text(), "HEAD /apple-touch-icon.png https"); self.assertRegex(log.read_text(), "connection failed: SSL.*unknown ca")
+
     def test_a_silent_client_does_not_hold_up_others(self):
         srv = self.serve(); port = free_port(); sitecert.save(self.case, {"names": NAMES, "https": True, "port": port}); self.assertEqual(srv.ctx.https.apply(), "")
         with socket.create_connection(("127.0.0.1", port)):

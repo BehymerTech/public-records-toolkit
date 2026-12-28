@@ -34,5 +34,7 @@ Then choose *Certificate files* and give the two paths. Renewed files are picked
 - The app keeps no case records on the device. Without the server it only says that it cannot be reached.
 - The first time this version runs, what is already in the case counts as known: only later events are announced.
 
+- If a phone cannot connect, or shows a letter instead of the app's icon, `runs/https.log` in the case folder lists the icon requests and the connections that failed, with the reason.
+
 ## Related
 - [Drop files in and get evidence](workflow-dropbox.md)

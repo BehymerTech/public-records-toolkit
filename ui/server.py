@@ -26,11 +26,15 @@ MAX_UPLOAD = 12 * 1024 * 1024                  # images attached to entities
 RAW_TYPES = ("image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf", "application/octet-stream", "image/tiff", "text/plain", "text/markdown", "application/zip", "application/x-zip-compressed")
 MAX_DROPBOX = 300 * 1024 * 1024                # one file dropped into the dropbox (PDF, scan, text)
 
+# Where phones and browsers look for an icon when they do not read the page's own links
+ICON_PATHS = re.compile(r"/(apple-touch-icon(-\d+x\d+)?(-precomposed)?\.png|favicon\.ico)")
+
 def reexec():
     """Replace this process with a fresh copy of itself (same PID, same arguments). Open sockets are not inherited, so the port is
     released and re-bound by the new process. systemd sees nothing happen, so this needs no root and no unit change."""
     os.execv(sys.executable, [sys.executable] + sys.orig_argv[1:])
 
+CSP = "default-src 'self'; frame-src http: https:; connect-src 'self' http: https:"
 OPEN_PATHS = {"/api/auth/me", "/api/auth/login", "/api/auth/setup", "/api/auth/logout", "/api/site/ca.crt"}
 # POSTs that change nothing in the case (a long text to read aloud; a person's own notification marks, choices and devices): viewers may use them
 READ_ONLY_POSTS = {"/api/tts/prepare", "/api/notifications/read", "/api/notifications/settings", "/api/notifications/devices", "/api/notifications/devices/remove", "/api/notifications/test"}
@@ -108,9 +112,10 @@ def make_handler(ctx, routes):
             self.send_header("Cache-Control", "no-store")
             if ctype.startswith("text/html") and "Content-Security-Policy" not in (headers or {}):
                 # our own scripts and styles only; embedded views (iframes) may be any http(s) page listed in config/views.yaml
-                self.send_header("Content-Security-Policy", "default-src 'self'; frame-src http: https:; connect-src 'self' http: https:")
+                self.send_header("Content-Security-Policy", CSP)
             self.end_headers()
-            self.wfile.write(body)
+            if self.command != "HEAD":
+                self.wfile.write(body)
         def _send_file(self, obj):
             # a file from disk, in pieces; a single Range is honoured so audio and video can seek
             try:
@@ -215,11 +220,22 @@ def make_handler(ctx, routes):
                 port = "" if ctx.https.port == 443 else f":{ctx.https.port}"
                 return self._send(302, b"", "text/plain", {"Location": f"https://{host_name(self.headers.get('Host'))}{port}/"})
             rel = "index.html" if path in ("/", "") else path.lstrip("/")
+            if ICON_PATHS.fullmatch(path):
+                rel = "icons/favicon-32.png" if path == "/favicon.ico" else "icons/apple-touch-icon.png"
+            if ctx.https and (rel.startswith("icons/") or rel.endswith(".webmanifest")):
+                ctx.https.note(self.client_address[0], f"{self.command} {path} {'https' if getattr(self.server, 'secure', False) else 'http'} [{(self.headers.get('User-Agent') or '')[:140]}]")
             f = (STATIC / rel).resolve()
             if STATIC not in f.parents or not f.is_file():
                 return self._send(404, {"error": "not found"})
+            if rel == "index.html" and getattr(self.server, "secure", False) and ctx.https and ctx.https.own:
+                # iPhones do not fetch a home-screen icon from a site whose certificate they were told to trust by hand, so the icon (nothing else) is also offered at the plain address
+                host = host_name(self.headers.get("Host")); plain = f"http://{'[' + host + ']' if ':' in host else host}:{ctx.http_port}"
+                page = f.read_bytes().replace(b'<link rel="apple-touch-icon"', f'<link rel="apple-touch-icon" sizes="180x180" href="{plain}/apple-touch-icon.png">\n<link rel="apple-touch-icon"'.encode(), 1)
+                return self._send(200, page, "text/html; charset=utf-8", {"Content-Security-Policy": f"{CSP}; img-src 'self' {plain}/apple-touch-icon.png"})
             self._send(200, f.read_bytes(), ("application/manifest+json" if f.suffix == ".webmanifest" else mimetypes.guess_type(f.name)[0] or "application/octet-stream") + ("; charset=utf-8" if f.suffix in (".html", ".js", ".css", ".json") else ""))
         def do_GET(self): self._handle("GET")
+        def do_HEAD(self):                               # pages and icons only; the API is asked with GET
+            self._send(405, {"error": "method not allowed"}) if urlparse(self.path).path.startswith("/api/") else self._handle("GET")
         def do_PUT(self): self._handle("PUT")
         def do_POST(self): self._handle("POST")
         def do_DELETE(self): self._handle("DELETE")
