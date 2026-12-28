@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f5fa8"/><stop offset="1" stop-color="#12223f"/></linearGradient>
+<linearGradient id="ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd27a"/><stop offset="1" stop-color="#f29a1f"/></linearGradient>
+<linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4faff"/><stop offset="1" stop-color="#c9e2fb"/></linearGradient>
+<filter id="sh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="7" stdDeviation="9" flood-color="#071022" flood-opacity=".45"/></filter>
+<clipPath id="lens"><circle cx="312" cy="306" r="82"/></clipPath></defs><rect width="512" height="512" rx="112" fill="url(#bg)"/><g transform="translate(256 256) scale(1.02) translate(-272 -262)">
+<g filter="url(#sh)"><rect x="150" y="92" width="216" height="286" rx="20" fill="#8fb0dc" transform="rotate(9 258 235)"/></g>
+<g filter="url(#sh)"><rect x="136" y="92" width="216" height="286" rx="20" fill="#c5d8f0" transform="rotate(2 244 235)"/></g>
+<g filter="url(#sh)" transform="rotate(-5 230 240)"><path d="M136 96h142l54 54v216a20 20 0 0 1-20 20H136a20 20 0 0 1-20-20V116a20 20 0 0 1 20-20z" fill="#fff"/>
+<path d="M278 96l54 54h-38a16 16 0 0 1-16-16z" fill="#cfdcec"/><rect x="146" y="142" width="92" height="18" rx="9.0" fill="#3a6fbd"/><rect x="146" y="186" width="146" height="15" rx="7.5" fill="#a9b8cc"/><rect x="146" y="220" width="146" height="15" rx="7.5" fill="#a9b8cc"/><rect x="146" y="254" width="110" height="15" rx="7.5" fill="#a9b8cc"/><rect x="146" y="288" width="90" height="15" rx="7.5" fill="#a9b8cc"/><rect x="146" y="322" width="80" height="15" rx="7.5" fill="#a9b8cc"/></g>
+<g filter="url(#sh)"><path d="M377 371l58 58" stroke="#f29a1f" stroke-width="42" stroke-linecap="round"/><path d="M372 366l14 14" stroke="#b86c0c" stroke-width="26"/>
+<circle cx="312" cy="306" r="92" fill="url(#glass)" stroke="url(#ring)" stroke-width="24"/></g>
+<g clip-path="url(#lens)"><g transform="rotate(-5 312 306)"><rect x="236" y="262" width="150" height="22" rx="11.0" fill="#7f93ad"/><rect x="236" y="298" width="118" height="26" rx="13.0" fill="#e08a12"/><rect x="236" y="338" width="150" height="22" rx="11.0" fill="#7f93ad"/></g>
+<path d="M248 288a68 68 0 0 1 52-50" fill="none" stroke="#fff" stroke-width="13" stroke-linecap="round" opacity=".9"/></g></g></svg>
