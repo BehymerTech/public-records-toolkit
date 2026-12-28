@@ -50,3 +50,4 @@ Anything that adds a record, a row, a person or a file carries the circled plus 
 ## Phones
 - Below 820 pixels wide, buttons are at least 44 pixels high and rows wrap. Fields use 16 pixel text, or an iPhone zooms in on them.
 - Check a new page at 390 pixels wide as well as on a desktop.
+- An installed app on a phone or tablet has no find of its own: `ui/static/find.js` searches the text in `#page`. Show text as text, not as a picture or in a frame, so it can be found.

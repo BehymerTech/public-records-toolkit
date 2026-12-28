@@ -222,6 +222,20 @@ class Smoke(unittest.TestCase):
             for m in re.finditer(r'h\("(?:button|summary)", \{[^}]*\}, ["`](?:\+|[Aa]dd |New |Create )[^"`]*', f.read_text()):
                 self.assertIn("first account", m.group(0), f"{f.name}: use addBtn or addPanel (docs/contracts/ui-conventions.md)")
 
+    def test_find_in_page_for_the_installed_app(self):
+        js = r"""const f = await import('/find.js'), wait = (ms) => new Promise((r) => setTimeout(r, ms)), had = !!document.getElementById('findbtn');
+                document.getElementById('page').innerHTML = '<p>The <b>Rivér</b>ton  board\u2019s vote.</p><table><tr><td>River</td><td>ton</td></tr></table><div id="tall"></div><details><summary>more</summary><p>RIVERTON again</p></details><p hidden>riverton</p>'; document.getElementById('tall').style.height = '3000px';
+                f.startFind(true); dispatchEvent(new KeyboardEvent('keydown', { key: 'f', metaKey: true, cancelable: true }));
+                const q = document.getElementById('find-q'), say = () => document.querySelector('.findbar [role=status]').textContent, type = async (t) => { q.value = t; q.dispatchEvent(new Event('input')); await wait(500); return say(); };
+                const clear = document.querySelector('#page p').getBoundingClientRect().top >= document.querySelector('.findbar').getBoundingClientRect().bottom, focused = document.activeElement === q, one = await type("riverton board's"), two = await type('riverton'), y0 = scrollY;
+                q.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await wait(200);
+                const after = say(), open = document.querySelector('#page details').open, moved = scrollY > y0 + 1000, hl = [CSS.highlights.get('find').size, CSS.highlights.get('find-now').size];
+                document.getElementById('page').append(Object.assign(document.createElement('p'), { textContent: 'riverton three' })); await wait(600); const live = say(), none = await type('zebra');
+                q.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+                return { had, clear, focused, one, two, after, open, moved, hl, live, none, closed: !document.querySelector('.findbar') && !CSS.highlights.has('find') };"""
+        r = self.visit([["#help", ["h2"], js]])["#help"]; self.assertEqual(r["errors"], [])
+        self.assertEqual(r["after"], {"had": False, "clear": True, "focused": True, "one": "1 of 1", "two": "1 of 2", "after": "2 of 2", "open": True, "moved": True, "hl": [2, 1], "live": "2 of 3", "none": "No matches", "closed": True})
+
     def test_the_menu_is_five_sections_with_tabs(self):
         js = """return {menu: [...document.querySelectorAll('#nav a')].map((a) => a.textContent.trim() + '=' + a.getAttribute('href')),
                         tabs: [...document.querySelectorAll('#sectionbar nav.tabs a')].map((a) => a.textContent + (a.getAttribute('aria-current') === 'page' ? '*' : '')),

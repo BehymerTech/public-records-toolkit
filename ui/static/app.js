@@ -413,6 +413,7 @@ function headerSearch() {
   slot.replaceChildren(form);
 }
 import { icon } from "/icons.js";
+import { startFind } from "/find.js";
 import { addBtn, addPanel } from "/add.js";                                 // circular with add.js, safe for the same reason
 
 async function gate() {
@@ -455,6 +456,7 @@ async function main() {
   SECTIONS = await (await fetch("/sections.json")).json();
   headerSearch();
   startNotifications(api);
+  startFind();
   const nav = document.getElementById("nav");
   const root = document.getElementById("page");
   async function show() {

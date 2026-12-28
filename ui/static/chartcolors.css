@@ -10,3 +10,6 @@
 
 /* Traffic Light Protocol (FIRST TLP 2.0) colours, used as the fill of the confidence lozenge with dark text; fixed in every theme so a level always looks the same. */
 :root { --tlp-ink:#000000; --tlp-red:#ff2b2b; --tlp-amber:#ffc000; --tlp-green:#33ff00; }
+
+/* Find in page: every match, and the current one, both with dark text; the same in every theme so they stand out from its own colours. */
+:root { --find-ink:#000000; --find:#ffe066; --find-now:#ff9632; }

@@ -27,6 +27,11 @@ Then choose *Certificate files* and give the two paths. Renewed files are picked
 2. In **Settings > Notifications** press **Turn on push on this device** and allow it when asked.
 3. Press **Send a test**.
 
+## Find words on a page, in the app
+An app opened from the Home Screen has no *Find on Page* of its own, so the header has a button for it (a page with a magnifying glass); with a keyboard, press **Cmd+F**. Every match is marked. Go through them with the arrows, **Return** and **Shift+Return**, or **Cmd+G**; **Esc** closes it. Capitals and accents make no difference, and folded sections open when a match is inside.
+
+It finds what the page has loaded: in a long list, that is the part on screen now (use the list's own search or the search at the top for the rest). It cannot look inside a PDF or an HTML report shown in a frame, and says so.
+
 ## Check your work
 - The test arrives with the phone locked. If it does not, the device's row on that page shows what the push service answered.
 - A push says only how many of what, never a name, a title or a file number, because it can show on a locked screen. It goes, encrypted, through the push service of the phone's or browser's maker (Apple, Google, Mozilla, Microsoft), which can see that a message was sent but not what it says. The server needs the internet to send it, and the phone to receive it. Opening the app still needs your own network.

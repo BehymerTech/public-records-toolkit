@@ -614,3 +614,13 @@ details.addpanel > summary.addbtn:hover { filter:brightness(1.08); } details.add
 .claimform textarea { min-height:4.5em; }
 @media (max-width: 820px) { details.addpanel > summary.addbtn, .pickhits button { min-height:44px; } }
 @media (prefers-reduced-motion: reduce) { .addbtn > svg { transition:none; } }
+
+/* find in page (find.js): a bar under the header, for the installed app on phones and tablets */
+#findbtn { all:unset; box-sizing:border-box; position:relative; display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; border-radius:10px; cursor:pointer; order:1; }
+#findbtn:focus-visible { outline:2px solid var(--accent); }
+.findbar { position:absolute; top:100%; left:0; right:0; z-index:30; display:flex; gap:8px; align-items:center; padding:8px 12px; background:var(--surface); border-bottom:1px solid var(--line); box-shadow:var(--shadow); }
+.findbar input { flex:1; min-width:0; max-width:520px; min-height:44px; box-sizing:border-box; font-size:16px; } .findbar .small { flex:0 1 auto; max-width:40%; }
+.findbar button.secondary { flex:none; display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; padding:0; }
+::highlight(find) { background-color:var(--find); color:var(--find-ink); }
+::highlight(find-now) { background-color:var(--find-now); color:var(--find-ink); }
+header:has(> .findbar) { margin-bottom:61px; }      /* the page moves down by the bar's height, so its first lines can be seen and found */
