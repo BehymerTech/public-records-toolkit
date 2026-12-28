@@ -21,6 +21,7 @@ If the browser cannot play a format (some MOV or FLAC files), the page says so a
 ## Link to a moment
 - **Copy a link**: point at a line of the transcript (on a phone, tap it) and press *copy link*. The link opens the item with the player at that time. It works for anyone who can sign in to the site.
 - **Cite a time in words**: write the evidence number and the time anywhere the site shows text (a finding, a comment, a task, a document), and it becomes a link: `EV-0001 at 1:05:12`. When an item holds several recordings, name the one you mean by part of its file name: `EV-0001 [part of the name] at 1:05:12`. The AI pass cites recordings this way. A time of day (*at 3:00 p.m.*) is left alone.
+- **Find times or patterns on the page**: open the transcript, press the find button (magnifier over a page) in the header, then **.\*** to search by pattern (a regular expression). `1:4[0-9]:[0-9][0-9]` finds every line from 1:40:00 to 1:49:59. Letter case is ignored, and `^` and `$` mean the start and end of a line.
 - **From Search**: a hit inside a transcript shows its time, and opens there.
 - **No recording on file**, only a transcript: the page says so, and when the item's source is a YouTube video, the times open that video online at the same moment.
 

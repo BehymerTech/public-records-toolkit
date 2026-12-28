@@ -84,7 +84,7 @@ The colours are a traffic light, like the confidence labels, and always mean the
 ## Phones
 - Below 820 pixels wide, buttons are at least 44 pixels high and rows wrap. Fields use 16 pixel text, or an iPhone zooms in on them.
 - Check a new page at 390 pixels wide as well as on a desktop.
-- An installed app on a phone or tablet has no find of its own: `ui/static/find.js` searches the text in `#page`. Show text as text, not as a picture or in a frame, so it can be found.
+- The find button in the header (`ui/static/find.js`) searches the text in `#page`, as words or as a pattern (regular expression). An installed app on a phone or tablet has no other find, so there it also answers Ctrl+F. Show text as text, not as a picture or in a frame, so it can be found.
 
 ## Findings
 - Show a finding's status with `statusBadge(status)` from `pages/findings.js`, never a badge of your own: the seven statuses, their meaning and their colours are defined there once. A tip has a dashed outline, so what is only said never looks like what is shown.

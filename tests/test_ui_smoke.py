@@ -263,7 +263,7 @@ class Smoke(unittest.TestCase):
             for m in re.finditer(r'h\("(?:button|summary)", \{[^}]*\}, ["`](?:\+|[Aa]dd |New |Create )[^"`]*', f.read_text()):
                 self.assertIn("first account", m.group(0), f"{f.name}: use addBtn or addPanel (docs/contracts/ui-conventions.md)")
 
-    def test_find_in_page_for_the_installed_app(self):
+    def test_find_in_page(self):
         js = r"""const f = await import('/find.js'), wait = (ms) => new Promise((r) => setTimeout(r, ms)), had = !!document.getElementById('findbtn');
                 document.getElementById('page').innerHTML = '<p>The <b>Rivér</b>ton  board\u2019s vote.</p><table><tr><td>River</td><td>ton</td></tr></table><div id="tall"></div><details><summary>more</summary><p>RIVERTON again</p></details><p hidden>riverton</p>'; document.getElementById('tall').style.height = '3000px';
                 f.startFind(true); dispatchEvent(new KeyboardEvent('keydown', { key: 'f', metaKey: true, cancelable: true }));
@@ -275,7 +275,21 @@ class Smoke(unittest.TestCase):
                 q.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
                 return { had, clear, focused, one, two, after, open, moved, hl, live, none, closed: !document.querySelector('.findbar') && !CSS.highlights.has('find') };"""
         r = self.visit([["#help", ["h2"], js]])["#help"]; self.assertEqual(r["errors"], [])
-        self.assertEqual(r["after"], {"had": False, "clear": True, "focused": True, "one": "1 of 1", "two": "1 of 2", "after": "2 of 2", "open": True, "moved": True, "hl": [2, 1], "live": "2 of 3", "none": "No matches", "closed": True})
+        self.assertEqual(r["after"], {"had": True, "clear": True, "focused": True, "one": "1 of 1", "two": "1 of 2", "after": "2 of 2", "open": True, "moved": True, "hl": [2, 1], "live": "2 of 3", "none": "No matches", "closed": True})
+
+    def test_find_in_page_takes_a_pattern(self):
+        js = r"""const wait = (ms) => new Promise((r) => setTimeout(r, ms)); localStorage.removeItem('prt-find-pattern');
+                document.getElementById('page').innerHTML = '<ol><li><button>0:02:32</button><span>Second at 3:15.</span></li><li><button>1:44:14</button><span>Caf\u00e9 vote</span></li></ol>'; document.querySelectorAll('#page li').forEach((x) => { x.style.display = 'grid'; });
+                const own = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true }); dispatchEvent(own);
+                const left = !own.defaultPrevented && !document.querySelector('.findbar'); document.getElementById('findbtn').click();
+                const q = document.getElementById('find-q'), rx = document.querySelector('.findbar .rx'), say = () => document.querySelector('.findbar [role=status]').textContent, type = async (t) => { q.value = t; q.dispatchEvent(new Event('input')); await wait(400); return say(); };
+                const words = await type('[0-9]\\:[0-9][0-9]'); rx.click(); const pressed = rx.getAttribute('aria-pressed'), times = say(), out = {};
+                for (const [k, p] of Object.entries({ start: '^1:', caps: 'CAF\u00c9', notspace: '^\\S+$', across: '32\\s*Second', empty: 'x*', bad: '[0-9' })) out[k] = await type(p);
+                await type('3:1'); const hit = [...CSS.highlights.get('find')][0].toString(); document.querySelector('.findbar [aria-label="Close find"]').click(); document.getElementById('findbtn').click();
+                return { left, words, pressed, times, ...out, hit, kept: document.querySelector('.findbar .rx').getAttribute('aria-pressed') };"""
+        r = self.visit([["#help", ["h2"], js]])["#help"]; self.assertEqual(r["errors"], [])
+        self.assertEqual(r["after"], {"left": True, "words": "No matches", "pressed": "true", "times": "1 of 3", "start": "1 of 1", "caps": "1 of 1", "notspace": "1 of 2", "across": "No matches", "empty": "No matches",
+                                      "bad": "Not a complete pattern", "hit": "3:1", "kept": "true"})
 
     def test_the_header_is_even_and_dialogs_ask_in_colour(self):
         import re
