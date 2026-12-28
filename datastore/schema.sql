@@ -635,3 +635,11 @@ CREATE TABLE IF NOT EXISTS board_watch_hits (
   UNIQUE (watch_id, meeting_key, term, file, page, excerpt)
 );
 CREATE INDEX IF NOT EXISTS idx_board_watch_hits ON board_watch_hits(watch_id, meeting_key);
+
+-- The case synopsis (datastore/synopsis.py): the investigator's own summary, targets and scope. Every saved version is kept; the last row is the current one.
+CREATE TABLE IF NOT EXISTS case_synopsis (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  body    TEXT NOT NULL,                                     -- Markdown
+  author  TEXT NOT NULL DEFAULT '',
+  at      TEXT NOT NULL
+);

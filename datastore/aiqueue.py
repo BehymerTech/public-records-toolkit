@@ -240,6 +240,8 @@ def context(con, row):
     del a["subject_entity_id"]
     from . import casequery
     a["case_rules"] = _rules_brief(con)
+    from . import synopsis
+    a["case_synopsis"] = synopsis.written(synopsis.current(con)["body"])      # the investigator's direction for the whole case ('' when none is written)
     evs = re.findall(r"EV-\d{4}", a["source_evidence"] or "")
     if a["ref"].startswith("CAP-"):
         from . import socialcap as social

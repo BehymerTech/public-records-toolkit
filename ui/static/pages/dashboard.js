@@ -1,17 +1,13 @@
-// Dashboard: what needs the investigator (Triage, AI results, failed runs, new findings), totals across the datastore, and any configured views.
-import { h, qs } from "/app.js";
+// Dashboard: what needs the investigator (Triage, AI results, failed runs, new findings), the case synopsis, totals across the datastore, and any configured views.
+import { h } from "/app.js";
 import { icon } from "/icons.js";
+import { synopsisPanel } from "/synopsis.js";
 
 const n = (x) => (x ?? 0).toLocaleString();
 
 export async function render(root, api) {
   const [d, views] = await Promise.all([api.get("/api/dashboard"), api.get("/api/views")]);
-  // Search box at the top: sends the words to the Search page (full text over the evidence and every configured index).
-  const q = h("input", { id: "d-q", type: "search", placeholder: 'Search everything: words, "exact phrase", prefix*', autocomplete: "off", "aria-label": "Search everything" });
-  const go = h("button", { class: "primary", type: "submit" }, "Search");
-  const form = h("form", { class: "dsearch", role: "search" }, q, go);
-  form.addEventListener("submit", (e) => { e.preventDefault(); const t = q.value.trim(); location.hash = "#search" + (t ? "/" + encodeURIComponent(t) : ""); });
-  root.append(form, h("h2", {}, "Dashboard"));
+  root.append(h("h2", {}, "Dashboard"));
   if (!d.datastore) {
     root.append(h("p", { class: "small" }, "No datastore in this case yet. Build one with: python3 -m datastore.ingest <case folder>"));
   } else {
@@ -25,6 +21,7 @@ export async function render(root, api) {
       need(nd.ai_review, "AI results to review", `${n(nd.changes_waiting)} proposed changes waiting`, "#triage/ai-review", true),
       need(nd.failed_runs, "Failed runs", "failed in the last 7 days and not yet run again successfully", "#settings/logs/failing", true),
       need(nd.new_findings, "New findings", "findings added or changed in the last 7 days", "#findings", false)));
+    root.append(synopsisPanel(api));
     root.append(h("h3", { class: "gap" }, "The case"),
       h("p", { class: "small" }, `Last change to the data: ${d.last_change || "unknown"}.`),
       h("div", { class: "tiles" },

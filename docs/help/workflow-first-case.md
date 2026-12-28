@@ -5,10 +5,11 @@
 ## Steps
 1. Create an empty folder for the case outside this repository (case data never belongs in it). Copy `examples/sample-case` first if you want to practise.
 2. Run `python3 -m datastore.ingest <case folder>`, then start the app with `python3 -m ui.server --case <case folder>`.
-3. Open **Connectors**. Pick a connector that matches your target (for example BoardDocs or Diligent Community for a school board), fill in the public site and dates, give the config a name, **Save config**.
-4. Press **Run now**. A new evidence item (EV-NNNN) appears under **Evidence** with the original files, a hash of each, and the text.
-5. Open **Entities** and **Board notes** to see what the run loaded. Every fact links back to its evidence item.
-6. Put your own material in: CSVs in **Tables** (`config/tables.yaml`), reports in **Documents** (`config/documents.yaml`), and notes as **Comments** on any record.
+3. On the **Dashboard**, press **Write it** under **Case synopsis** and say what the case is about, who its primary targets are and where it stops. The AI pass reads it with every batch of tasks, to decide what to look for; it never treats it as evidence, so facts still need a source. Keep it short and current.
+4. Open **Connectors**. Pick a connector that matches your target (for example BoardDocs or Diligent Community for a school board), fill in the public site and dates, give the config a name, **Save config**.
+5. Press **Run now**. A new evidence item (EV-NNNN) appears under **Evidence** with the original files, a hash of each, and the text.
+6. Open **Entities** and **Board notes** to see what the run loaded. Every fact links back to its evidence item.
+7. Put your own material in: CSVs in **Tables** (`config/tables.yaml`), reports in **Documents** (`config/documents.yaml`), and notes as **Comments** on any record.
 
 ## Check your work
 - Each fact you rely on cites an EV id. If it does not, find or capture the source first.

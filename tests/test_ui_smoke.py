@@ -192,6 +192,16 @@ class Smoke(unittest.TestCase):
         self.assertEqual(set(got), {"Triage queue", "AI results to review", "Failed runs", "New findings"})
         self.assertEqual(got["AI results to review"][1], "#triage/ai-review"); self.assertNotEqual(got["Triage queue"][0], "")
 
+    def test_the_case_synopsis_is_written_on_the_dashboard(self):
+        js = """document.getElementById('syn-edit').click(); const t = document.getElementById('syn-text'), start = t.value;
+                t.value = start.replace('# Summary\\n', '# Summary\\nA **sample** case.\\n'); [...document.querySelectorAll('.synopsis button')].find((b) => b.textContent === 'Save').click();
+                await new Promise((r) => setTimeout(r, 900));
+                return {start, bold: (document.querySelector('.synbody strong') || {}).textContent, heads: document.querySelectorAll('.synbody h1, .synbody h2, .synbody h3, .synbody h4').length, search: !!document.getElementById('d-q')};"""
+        r = self.visit([["#dashboard", ["#syn-edit"], js]])["#dashboard"]
+        self.assertEqual(r["errors"], []); a = r["after"]
+        self.assertEqual([l for l in a["start"].splitlines() if l], ["# Summary", "# Primary Investigation Targets", "# Scope"])
+        self.assertEqual((a["bold"], a["heads"], a["search"]), ("sample", 3, False))
+
     def test_the_menu_is_five_sections_with_tabs(self):
         js = """return {menu: [...document.querySelectorAll('#nav a')].map((a) => a.textContent.trim() + '=' + a.getAttribute('href')),
                         tabs: [...document.querySelectorAll('#sectionbar nav.tabs a')].map((a) => a.textContent + (a.getAttribute('aria-current') === 'page' ? '*' : '')),

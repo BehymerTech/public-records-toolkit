@@ -72,10 +72,27 @@ The tool is read-only. Use nothing else to change the case: your proposals below
 RULES. "case_rules" in each task are the investigator's standing rules: respect them in the write-up and in proposals. Propose nothing about a person listed
 as deceased. Label anything about a rumored connection as a rumor. Never repeat a withheld word ([withheld] in the text). Internal-only evidence may be
 used and cited inside the case.
+{synopsis}
 
 TASKS:
 {tasks}
 """
+
+SYNOPSIS = """
+
+CASE SYNOPSIS, written by the investigator: what this case is about, who its primary targets are and what is in scope. Use it to direct the work: search first for ties to the
+targets and the questions it names, say when a task bears on one of them, and do not widen the work beyond its scope (mention an out-of-scope lead in one line at most).
+It is direction, NOT evidence: never cite it, quote it in a proposal or treat what it says as proven, and say so plainly when the records disagree with it.
+A narrative (NAR-) is still written only from its "narrative_context". The case rules and a task's own investigator comments come before it.
+<synopsis>
+{text}
+</synopsis>"""
+
+def build_prompt(case, tasks, fields):
+    """The whole prompt. The synopsis is the same for every task, so it is given once."""
+    text = next((t["case_synopsis"] for t in tasks if t.get("case_synopsis")), "")
+    tasks = [{k: v for k, v in t.items() if k != "case_synopsis"} for t in tasks]
+    return PROMPT.format(case=case, tool=TOOL, fields=", ".join(fields), synopsis=SYNOPSIS.format(text=text) if text else "", tasks=json.dumps(tasks, indent=1, ensure_ascii=False))
 
 def parse_results(text, wanted):
     """Pull the JSON object out of the AI's reply (it may wrap it in a code fence). Returns {id: result_md} for ids that were asked for."""
@@ -116,7 +133,7 @@ def run(case, limit=5, command=None, timeout=1800):
     cfg = enrich.settings(case)
     cmd = command or os.environ.get("PRT_AI_COMMAND") or default_command()
     try:
-        p = subprocess.run(shlex.split(cmd), input=PROMPT.format(case=case, tool=TOOL, fields=", ".join(cfg["fields"]), tasks=json.dumps(tasks, indent=1, ensure_ascii=False)), capture_output=True, text=True, timeout=timeout, cwd=case)
+        p = subprocess.run(shlex.split(cmd), input=build_prompt(case, tasks, cfg["fields"]), capture_output=True, text=True, timeout=timeout, cwd=case)
         got = parse_results(p.stdout, {t["id"] for t in tasks}) if p.returncode == 0 else {}
         props = parse_proposals(p.stdout, set(got)) if got else {}
         err = p.stderr.strip()[:300] or f"exit {p.returncode}"
