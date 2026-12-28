@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""BoardDocs connector. stdin: {"site", "committee", "from", "to", "limit"?, "meetings"?, "attachments"?, "max_files"?, "known"?, "fixture"?}; stdout: connector JSON.
+"""BoardDocs connector. stdin: {"site", "committee", "from", "to", "limit"?, "meetings"?, "attachments"?, "max_files"?, "known"?, "pay"?, "fixture"?}; stdout: connector JSON.
 Lists the public meetings for a committee in a date range and saves each meeting's detailed agenda (raw HTML plus plain text).
 With attachments=yes it also downloads every file the printed agenda links to (/files/<id>/$file/<name>) and saves its text
 (datastore/doctext.py). meetings= limits the run to those meeting ids; known= {meeting id: fingerprint} skips a meeting whose agenda and
-file list have not changed (the board watch passes it). Emits one board note per meeting. It does not parse votes. Requests spaced 1 s apart."""
+file list have not changed (the board watch passes it). BoardDocs' one-page printed agenda sometimes comes back empty (seen Dec. 2026): the agenda is
+then put together from its items' own pages. pay=known|all|no reads the pay lines of the personnel lists (datastore/payrows.py). Emits one board note per meeting. It does not parse votes. Requests spaced 1 s apart."""
 import base64, datetime as dt, hashlib, html, http.cookiejar, json, re, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 try:
-    from datastore import doctext                        # the toolkit's text reader (PDF, Word, Excel, PowerPoint, CSV, HTML)
+    from datastore import doctext, payrows               # the toolkit's text reader (PDF, Word, Excel, PowerPoint, CSV, HTML) and its reader of pay lines
 except ImportError:                                      # a copy of this connector outside the toolkit: files are saved without their text
+    payrows = None
     class doctext:
         @staticmethod
         def html_text(h):
@@ -81,6 +83,10 @@ def collect(a):
             over += 1
             continue
         h = request(op, f"{site}/PRINT-AgendaDetailed?open&id={m['unique']}")
+        if len(to_text(h).strip()) < 40:
+            h = by_items(op, site, a["committee"], m["unique"])
+        if len(to_text(h).strip()) < 40:
+            raise SystemExit(f"BoardDocs returned an empty agenda for the {iso(m['numberdate'])} meeting ({m['unique']}): nothing was filed")
         links = file_links(site, h)
         prints[m["unique"]] = fingerprint(h, links)
         if known.get(m["unique"]) == prints[m["unique"]]:
@@ -97,7 +103,21 @@ def collect(a):
                 got.append(dict(l, error="file over 60 MB, not saved") if len(data) > MAX_FILE else dict(l, b64=base64.b64encode(data).decode()))
             files[m["unique"]] = {"files": got, "not_fetched": max(0, len(links) - max_files)}
     return {"site": site, "committee": a["committee"], "from": a["from"], "to": a["to"], "meetings": meetings, "agendas": agendas, "files": files,
-            "fingerprints": prints, "skipped": skipped, "truncated": over}
+            "fingerprints": prints, "skipped": skipped, "truncated": over, "pay": str(a.get("pay") or "known").lower()}
+
+def by_items(op, site, committee, meeting):
+    """The detailed agenda built from each item's own page and file list, for when the printed one is empty."""
+    listing = request(op, site + "/BD-GetAgenda?open", {"id": meeting, "current_committee_id": committee})
+    out = []
+    for tag, uid, rest in re.findall(r'<(dt|li)\b[^>]*?\bunique="([A-Z0-9]{12})"[^>]*>(.*?)</\1>', listing, re.S):
+        head = re.sub(r"\s+", " ", " ".join(re.findall(r'<span class="(?:order|category-name|title)">(.*?)</span>', rest, re.S))).strip()
+        if tag == "dt":
+            out.append(f"<h2>{head}</h2>"); continue
+        page = request(op, site + "/BD-GetAgendaItem?open", {"id": uid, "current_committee_id": committee})
+        page = re.sub(r'(?s)<div class="content-navigation">.*?(?=<div[^>]*class="[^"]*(?:itembody|container|agenda-item)|<dl|<table|$)', "", page, count=1)
+        files = request(op, site + "/BD-GetPublicFiles?open", {"id": uid, "current_committee_id": committee}) if "Contains an Attachment" in rest else ""
+        out.append(f"<h3>{head}</h3>\n<div>{page}</div>\n<div>{files}</div>")
+    return "\n".join(out)
 
 def iso(numberdate):
     return f"{numberdate[:4]}-{numberdate[4:6]}-{numberdate[6:]}"
@@ -106,7 +126,7 @@ def safe(name):
     return (re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._") or "file")[:90]
 
 def build(c, collected):
-    notes, originals, texts, rows, listed = [], [], [], [], []
+    notes, originals, texts, rows, listed, pay = [], [], [], [], [], []
     for m in c["meetings"]:
         day = iso(m["numberdate"])
         got = m["unique"] in c["agendas"]
@@ -116,6 +136,8 @@ def build(c, collected):
         if got:
             originals.append({"filename": f"agenda-{m['numberdate']}-{m['unique']}.html", "text": c["agendas"][m["unique"]]})
             texts.append({"filename": f"agenda-{m['numberdate']}-{m['unique']}.txt", "text": text})
+        page_url = f"{c['site']}/PRINT-AgendaDetailed?open&id={m['unique']}"
+        readable = [(f"agenda-{m['numberdate']}-{m['unique']}.html", "html", c["agendas"][m["unique"]], page_url)] if got else []
         att = (c.get("files") or {}).get(m["unique"]) or {}
         saved, failed = 0, []
         for f in att.get("files", []):
@@ -127,8 +149,11 @@ def build(c, collected):
             t, mode = doctext.text(data, name)
             if t.strip():
                 texts.append({"filename": name + ".txt", "text": t})
+                readable.append((name, "csv" if name.lower().endswith(".csv") else "text", t, f["url"]))
             listed.append({"meeting": m["unique"], "date": day, "file": name, "title": f["title"], "url": f["url"], "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data), "text": mode})
             saved += 1
+        found = payrows.collect(readable, day) if payrows and c.get("pay") in ("known", "all") else []
+        pay += found
         body = [f"- Meeting: {m.get('name', '')}", f"- Agenda text saved: {'yes (' + str(len(text)) + ' characters)' if got else 'no (over the per-run limit)'}"]
         if att:
             body.append(f"- Attachments saved: {saved}" + (f"; not saved: {len(failed)}" if failed else "") + (f"; over the per-run limit: {att['not_fetched']}" if att.get("not_fetched") else ""))
@@ -144,12 +169,15 @@ def build(c, collected):
           "| Date | Meeting | Agenda text saved | Attachments saved |\n|---|---|---|---|\n" + "\n".join(rows) + "\n")
     if listed:
         md += "\n## Attachments\n\n| Date | File | Title | Text | SHA-256 |\n|---|---|---|---|---|\n" + "\n".join(f"| {x['date']} | {x['file']} | {x['title']} | {x['text']} | {x['sha256'][:16]}… |" for x in listed) + "\n"
+    if pay:
+        texts.append({"filename": "pay-lines.csv", "text": payrows.sheet(pay)})
+        md += f"\n{len(pay)} pay line(s) read from the personnel lists (all in pay-lines.csv). These are amounts the board's lists print, not proof of payment.\n"
     if c.get("truncated"):
         md += f"\n{c['truncated']} more meeting(s) in range were not fetched (per-run limit). Re-run with a narrower range.\n"
     title = f"BoardDocs agendas {c['from']} to {c['to']}" if c["from"] != c["to"] else f"BoardDocs meeting {c['from']}: " + ", ".join(n["title"] for n in notes)[:120]
     return {"evidence": {"title": title, "type": "document", "tier": "T1", "source_location": c["site"],
                          "collected": collected, "content_md": md, "originals": originals, "text": texts},
-            "facts": [], "board_notes": notes}
+            "facts": payrows.facts(pay, "boarddocs", c["pay"]) if pay else [], "board_notes": notes}
 
 def fake_http(pages):
     """Offline: answer requests from a fixture's {url or "POST url": text, or {"b64": ...}} map (tests run the real collect path)."""

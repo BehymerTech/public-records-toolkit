@@ -137,6 +137,15 @@ def register(routes, ctx):
         finally:
             con.close()
 
+    def citing(ctx, m, body, q=None):
+        """What relies on this item, for the question asked before removing it."""
+        from datastore import evidence_remove
+        con = _db.ro(ctx)
+        try:
+            return 200, {"blockers": evidence_remove.blockers(con, m.group(1))}
+        finally:
+            con.close()
+
     def remove(ctx, m, body, q=None):
         """Take a worthless item out of the case (its folder is moved to investigation/evidence/removed, not destroyed). Refused while anything relied on cites it."""
         from datastore import evidence_remove, users
@@ -147,7 +156,7 @@ def register(routes, ctx):
         con = _db.rw(ctx)
         try:
             try:
-                r = evidence_remove.remove(con, ctx.case_dir, m.group(1), reason, who.name(), bool((body or {}).get("with_review_task")))
+                r = evidence_remove.remove(con, ctx.case_dir, m.group(1), reason, who.name(), bool((body or {}).get("with_review_task")), force=bool((body or {}).get("force")))
             except LookupError as e:
                 return 404, {"error": str(e)}
             except ValueError as e:
@@ -195,6 +204,7 @@ def register(routes, ctx):
 
     routes.add("POST", r"/api/evidence/(EV-\d{4})/match-names", match_names)
     routes.add("POST", r"/api/evidence/(EV-\d{4})/triage", to_triage)
+    routes.add("GET", r"/api/evidence/(EV-\d{4})/citing", citing)
     routes.add("POST", r"/api/evidence/(EV-\d{4})/remove", remove)
     routes.add("GET", r"/api/evidence", listing)
     routes.add("GET", rf"/api/evidence/(EV-\d{{4}})/bundle", bundle)

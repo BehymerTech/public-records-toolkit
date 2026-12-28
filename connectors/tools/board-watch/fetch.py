@@ -28,7 +28,7 @@ def main():
         con.close()
     today = dt.date.today()
     start = w["start"] if not w["checked"] else max(w["start"], (today - dt.timedelta(days=RECHECK_DAYS)).isoformat())
-    inputs = {"from": start, "to": (today + dt.timedelta(days=60)).isoformat(), "attachments": "yes", "known": json.dumps(known),
+    inputs = {"from": start, "to": (today + dt.timedelta(days=60)).isoformat(), "attachments": "yes", "pay": "known", "known": json.dumps(known),
               "limit": max(1, min(int(a.get("limit") or 6), 25))}
     if w["platform"] == "boarddocs":
         inputs.update(site=w["site"], committee=w["committee"])

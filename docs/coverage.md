@@ -8,7 +8,7 @@ system. Pick a row marked **open**, run `python3 tools/new_connector.py`, and op
 
 | Connector | Covers | Notes |
 |---|---|---|
-| `us/boarddocs` | Any school or public body on BoardDocs: agendas, attachments, minutes | `site` and `committee` are inputs |
+| `us/boarddocs` | Any school or public body on BoardDocs: agendas, attachments, minutes | `site` and `committee` are inputs. Pay lines in the personnel lists are read into `pay_event` facts for people the case holds (`pay`: known, all or no); when BoardDocs' printed agenda is empty the agenda is read item by item |
 | `us/diligent-community` | Any body on Diligent Community: meeting schedule and document list | `base_url` is an input |
 | `oh/educator-core` | Ohio licensure profile, credentials, assignments, discipline status | by state educator ID |
 | `us/courtlistener` | Federal court dockets, opinions, oral arguments, judges | search query and mode are inputs; needs a free API token |

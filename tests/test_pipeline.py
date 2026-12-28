@@ -104,7 +104,9 @@ class Pipeline(unittest.TestCase):
         hr = ("Human Resources Report, December 14, 2021\n"
               "C17 Roe, Jane Teacher Supplemental 8/18/21 - 5/31/22 001 Example Elementary Student Council Advisor $426.52\n"
               "C18 Riverton, OH Supplemental Contract 8/18/21 Example Building $1,500.00\n"
-              "C19 Analyst, Human Resources Hourly Step 3 $26.88\n")
+              "C19 Analyst, Human Resources Hourly Step 3 $26.88\n"
+              "C20 Roe, Jane Teacher Supplemental 001 Example Elementary Mentor $517.85\n"
+              "C21 Roe, Jane Teacher Supplemental 001 Example Elementary Club Advisor $300.00\n")
         pipeline.accept(self.case, "HR_12-14-2021.txt", hr.encode())
         res = pipeline.run_all(self.case, CONN, log=lambda m: None)
         self.assertEqual([r["status"] for r in res], ["done"])

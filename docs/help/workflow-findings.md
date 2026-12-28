@@ -2,6 +2,8 @@
 
 **Goal:** state what you know, and show what each statement rests on. **You need:** evidence items and the people they concern.
 
+A **finding** is something the evidence shows about a person or organization that matters to the case. A **claim** is a statement you have heard or mean to rely on, such as a tip, until it is supported or ruled out.
+
 ## Steps
 1. On **Findings**, record what has been found about whom: category, status, role, the issue, the detail, who has been told, and the evidence ids.
 2. Open the **Claims** tab and use **Add a claim** at the top of the page: the statement you intend to rely on, in one precise sentence. Under **About**, search for the person, business or address it concerns, or add a new one there.

@@ -46,6 +46,8 @@ Optional `board_notes`: `[{"kind": "event", "meeting_date": "YYYY-MM-DD", "recor
 Each original has exactly one of `text`, `content_b64`, or `copy_from` (the path of a file inside the case's `dropbox/` folder, which the runner copies byte for byte; any other path is refused). Filenames are plain names (no `/`, no `..`). Person facts go through the identity-matching rules; Business and Address facts match on exact name.
 
 ## Rules for connector authors
+- A fact may carry `url` (the page it came from, when the evidence has several) and `known_only: true` (a long public list: add it only when exactly one person in the case has that name, skip a line the case already holds, and never create anyone).
+- Pay lines in personnel lists are read by `datastore/payrows.py`, never by a connector's own pattern.
 - Fetch public records only. Drop SSNs and contact details. Keep only the birth year when the source publishes a birth date or year: it is stored as a `birth_year` fact to deconflict same-name people, and is never an automatic matching key. The full date is not imported.
 - Space requests (`rate_limit`) and identify the client honestly.
 - Mark anything sensitive as `restricted` and explain the legal-use limits in `terms_note`.

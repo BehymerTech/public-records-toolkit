@@ -13,9 +13,12 @@ inputs:
   - {name: attachments, type: string, required: false, note: "yes: also save the files the inline agenda links to (Google Sheets as CSV, Google Docs and Drive files, portal documents), with their text; default no"}
   - {name: max_files, type: integer, required: false, note: "attachments per meeting, default 60, at most 200"}
   - {name: known, type: string, required: false, note: "JSON {meeting id: fingerprint}: a meeting whose documents and links are unchanged is skipped (set by the board watch)"}
+  - {name: pay, type: string, required: false, note: "pay lines in the personnel lists: known (default) adds each to the person of that name when the case already holds exactly one; all also creates people it does not hold; no skips them. Every line found is kept in pay-lines.csv either way"}
   - {name: fixture, type: path, required: false, note: "offline JSON; used by tests"}
 emits:
   evidence: {type: document}
+  facts:
+    - {entity_type: Person, field: pay_event}   # name, item and amount from a personnel list (datastore/payrows.py)
   board_notes:
     - {kind: event}
 polling: {recommended: daily, minimum: daily}

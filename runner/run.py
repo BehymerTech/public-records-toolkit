@@ -217,11 +217,22 @@ def _run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None,
     from datastore.names import not_a_person_name
     before = intake.mark(con)
     not_names = set()
+    from datastore.payrows import digits
+    held_before = {}                                               # (person, field, date) -> what the case held before this run, so a line it already has is not added again
     for f in doc.get("facts") or []:
         if f["entity_type"] == "Person":
             if not f.get("state_id") and not_a_person_name(f["name"]) and not store.persons_named(con, f["name"]):
                 not_names.add(f["name"])                   # "Riverton, OH" read as a person by a "Last, First" table reader: never a new person
                 continue
+            if f.get("known_only"):                        # a long public list: only people the case already holds, and only when the name fits exactly one
+                hits = store.persons_named(con, f["name"])
+                if len(hits) != 1:
+                    continue
+                k = (hits[0], f["field"], f.get("date") or "")
+                if k not in held_before:
+                    held_before[k] = {digits(r[0]) for r in con.execute("SELECT value FROM facts WHERE entity_id=? AND field=? AND COALESCE(date,'')=?", k)}
+                if digits(f.get("value", "")) in held_before[k]:
+                    continue
             eid, basis = store.person(con, f["name"], f.get("state_id", ""), ev_id, "", loaded_from)
             if basis == "name-only-new" and eid not in new_people:
                 new_people.append(eid)
@@ -233,7 +244,7 @@ def _run(connector_dir, case_dir, inputs, accept_restricted=False, db_path=None,
             else:
                 eid, basis = store.named(con, f["entity_type"], f["name"], "", ev_id), "name-exact"
         store.add_fact(con, eid, f["field"], f.get("value", ""), note=f.get("note", ""), date=f.get("date"), evidence=ev_id,
-                       url=doc["evidence"].get("source_location", ""), tier=doc["evidence"].get("tier") or spec["tier"],
+                       url=f.get("url") or doc["evidence"].get("source_location", ""), tier=doc["evidence"].get("tier") or spec["tier"],
                        record_ref=f.get("record_ref", ""), match_basis=basis, loaded_from=loaded_from)
         n += 1
     held = intake.note_created(con, before, spec["id"], ev_id)    # new records wait in one Triage list (NEW-RECORDS) for a person to keep or remove

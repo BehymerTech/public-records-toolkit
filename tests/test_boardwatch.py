@@ -70,6 +70,32 @@ class Job(unittest.TestCase):
         try: return c.execute(sql, a).fetchall()
         finally: c.close()
 
+    def test_an_empty_printed_agenda_is_read_from_its_items_and_known_people_get_their_pay_lines(self):
+        from runner import run as runner
+        con = store.connect(self.case / "datastore" / "case.db")
+        ada = store.add_entity(con, "Person", "Ada Quill"); before = con.execute("SELECT COUNT(*) FROM entities").fetchone()[0]; con.commit(); con.close()
+        item = ("<div><table><tr><td>#</td><td>NAME</td><td>POSITION</td><td>RATE</td><td>BUDGETED</td></tr>"
+                "<tr><td>F1</td><td>Quill,<br>Ada</td><td>Site Contact</td><td>$37.29 / hr</td><td>$700,000.00</td></tr>"
+                "<tr><td>F2</td><td>Stranger, Sam</td><td>Aide</td><td>$18.39 / hr</td><td>$700,000.00</td></tr></table></div>")
+        day = dt.date.today().strftime("%Y%m%d")
+        http = {SITE + "/Public?open": "", "POST " + SITE + "/BD-GetMeetingsList?open": json.dumps([{"numberdate": day, "unique": "MTG000000009", "name": "Regular Meeting"}]),
+                SITE + "/PRINT-AgendaDetailed?open&id=MTG000000009": " ",
+                "POST " + SITE + "/BD-GetAgenda?open": '<dt class="category" unique="CAT000000001"><span class="order">1. </span><span class="category-name">Personnel</span></dt>'
+                                                       '<li class="item" unique="ITM000000001"><span class="order">F. </span><span class="title">Supplemental appointments</span></li>',
+                "POST " + SITE + "/BD-GetAgendaItem?open": item}
+        fx = self.tmp / "items.json"
+        args = {"site": SITE, "committee": "ZZCOMMITTEE1", "from": dt.date.today().isoformat(), "to": dt.date.today().isoformat(), "fixture": str(fx)}
+        fx.write_text(json.dumps({"http": http}))
+        r = runner.run(ROOT / "connectors" / "us" / "boarddocs", self.case, args)
+        con = store.connect(self.case / "datastore" / "case.db"); self.addCleanup(con.close)
+        self.assertEqual(con.execute("SELECT value, date FROM facts WHERE entity_id=? AND field='pay_event'", (ada,)).fetchall(), [("$37.29", dt.date.today().isoformat())])
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM entities").fetchone()[0], before)                       # nobody new was made from the list
+        texts = {p.rsplit("/", 1)[-1]: t for p, t in con.execute("SELECT path, text_md FROM evidence_files WHERE ev_id=? AND role='text'", (r["ev_id"],))}
+        self.assertIn("Stranger, Sam", texts["pay-lines.csv"]); self.assertTrue(any("Supplemental appointments" in t for t in texts.values()))
+        http["POST " + SITE + "/BD-GetAgenda?open"] = " "; fx.write_text(json.dumps({"http": http}))
+        with self.assertRaises(runner.ConnectorError):                                                              # nothing readable: say so, file nothing
+            runner.run(ROOT / "connectors" / "us" / "boarddocs", self.case, args)
+
     def test_new_meeting_then_unchanged_then_amended(self):
         out = runner.run_job(JOB, self.case, {"watch": "riverton", "fixture": str(self.fixture())})
         self.assertEqual((out["meetings"], out["files"], out["new_hits"], out["tasks"]), (1, 1, 1, ["WATCH-riverton-1"]))

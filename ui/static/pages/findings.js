@@ -36,7 +36,10 @@ function findingPicker(api, initial = [], onChange = () => {}) {
 export async function render(root, api, arg = "") {
   const tab = arg.startsWith("claims") ? "claims" : "findings";
   const one = arg.startsWith("claims/") ? decodeURIComponent(arg.slice(7)) : /^[0-9a-f-]{36}$/.test(arg) ? arg : "";   // #findings/<id> or #findings/claims/<ref>: just that one
-  root.append(h("h2", {}, tab === "claims" ? "Claims" : "Findings"));                     // Findings and Claims are tabs of Analysis (sections.json)
+  root.append(h("h2", {}, tab === "claims" ? "Claims" : "Findings"),
+    h("p", { class: "small" }, tab === "claims"
+      ? "A claim is a statement you have heard or mean to rely on, such as a tip. It starts as a draft and is marked supported only when it has a basis and evidence."
+      : "A finding is something the evidence shows about a person or organization that matters to the case: a gap, a conflict, a discipline record, or a check that cleared someone. Each one says who it is about, what was found and which evidence supports it. A finding is a point to act on or check, not proof of wrongdoing."));                     // Findings and Claims are tabs of Analysis (sections.json)
   if (one) root.append(h("p", { class: "notice" }, `Showing one ${tab === "claims" ? "claim" : "finding"}. `, h("a", { href: tab === "claims" ? "#findings/claims" : "#findings" }, "Show all")));
   return tab === "claims" ? claims(root, api, one) : findings(root, api, one);
 }

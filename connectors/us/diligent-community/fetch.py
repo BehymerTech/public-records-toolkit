@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Diligent Community connector (v0.1). stdin: {"base_url", "from", "to", "fixture"?}; stdout: connector JSON.
+"""Diligent Community connector (v0.1). stdin: {"base_url", "from", "to", "pay"?, "fixture"?}; stdout: connector JSON.
 Collects the public meeting list and each meeting's document list, and emits one board note per meeting that says
 what is posted (agenda, minutes, packet). Standard library only; requests are spaced 1 s apart.
 Live endpoints used (public, unauthenticated): /Services/MeetingsService.svc/meetings?from=&to= and
@@ -11,8 +11,9 @@ import base64, datetime as dt, hashlib, html, json, re, sys, time, urllib.parse,
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 try:
-    from datastore import doctext                        # the toolkit's text reader (PDF, Word, Excel, PowerPoint, CSV, HTML)
+    from datastore import doctext, payrows               # the toolkit's text reader (PDF, Word, Excel, PowerPoint, CSV, HTML) and its reader of pay lines
 except ImportError:                                      # a copy of this connector outside the toolkit: files are saved without their text
+    payrows = None
     class doctext:
         @staticmethod
         def html_text(h):
@@ -101,7 +102,7 @@ def collect(args):
                     got.append(dict(l, error=str(e)[:200])); continue
                 got.append(dict(l, error="file over 60 MB, not saved") if len(data) > MAX_FILE else dict(l, b64=base64.b64encode(data).decode()))
             files[k] = {"files": got, "not_fetched": max(0, len(links) - max_files)}
-    return {"base_url": base, "from": args["from"], "to": args["to"], "meetings": meetings, "documents": docs, "files": files, "fingerprints": prints, "skipped": skipped}
+    return {"base_url": base, "from": args["from"], "to": args["to"], "meetings": meetings, "documents": docs, "files": files, "fingerprints": prints, "skipped": skipped, "pay": str(args.get("pay") or "known").lower()}
 
 DOC_TYPES = {"1": "Agenda"}   # verified against a live portal; other numeric types are reported as "type N"
 
@@ -123,6 +124,7 @@ def safe(name):
 EXT = {"csv": ".csv", "docx": ".docx", "download": ""}
 
 def build(c, collected):
+    pay = []
     notes, table, originals, texts, listed = [], ["| Date | Meeting | Published | Documents | Minutes posted | Attachments saved |", "|---|---|---|---|---|---|"], [], [], []
     skipped = set(c.get("skipped") or [])
     for m in sorted(c["meetings"], key=lambda x: x.get("MeetingDate", "")):
@@ -137,6 +139,7 @@ def build(c, collected):
         if agenda.strip():
             originals.append({"filename": f"agenda-{day}-{k}.html", "text": agenda})
             texts.append({"filename": f"agenda-{day}-{k}.txt", "text": doctext.html_text(agenda)})
+        readable = [(f"agenda-{day}-{k}.html", "html", agenda, c["base_url"])] if agenda.strip() else []
         att = (c.get("files") or {}).get(k) or {}
         saved, failed = 0, []
         for f in att.get("files", []):
@@ -150,8 +153,11 @@ def build(c, collected):
             t, mode = doctext.text(data, name)
             if t.strip():
                 texts.append({"filename": name + ".txt", "text": t})
+                readable.append((name, "csv", data.decode("utf-8", "replace"), f["url"]) if ext == ".csv" else (name, "text", t, f["url"]))
             listed.append({"meeting": k, "date": day, "file": name, "title": f["title"], "url": f["url"], "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data), "text": mode})
             saved += 1
+        found = payrows.collect(readable, day) if payrows and c.get("pay") in ("known", "all") else []
+        pay += found
         lines = [f"- Location: {m.get('MeetingLocation') or 'n/a'}; time: {m.get('MeetingTime') or 'n/a'}",
                  f"- Published on the portal: {'yes' if m.get('Published') else 'no'}",
                  f"- Documents posted: {len(rows)}" + ("" if not rows else " (" + "; ".join(f"{r['name']} [{r['type']}]" for r in rows) + ")"),
@@ -167,13 +173,16 @@ def build(c, collected):
     md = f"# Meeting schedule {c['from']} to {c['to']}\n\nSource: {c['base_url']} (public meeting feed). Collected {collected}.\n\n" + "\n".join(table) + "\n"
     if listed:
         md += "\n## Attachments\n\n| Date | File | Title | Text | SHA-256 |\n|---|---|---|---|---|\n" + "\n".join(f"| {x['date']} | {x['file']} | {x['title']} | {x['text']} | {x['sha256'][:16]}… |" for x in listed) + "\n"
-    keep = {k: v for k, v in c.items() if k != "files"}
+    if pay:
+        texts.append({"filename": "pay-lines.csv", "text": payrows.sheet(pay)})
+        md += f"\n{len(pay)} pay line(s) read from the personnel lists (all in pay-lines.csv). These are amounts the board's lists print, not proof of payment.\n"
+    keep = {k: v for k, v in c.items() if k not in ("files", "pay")}
     originals.insert(0, {"filename": "meetings.json", "text": json.dumps({**keep, "files": listed, "filed": [str(m["Id"]) for m in c["meetings"] if str(m["Id"]) not in skipped]}, indent=1, sort_keys=True)})
     title = f"Diligent Community meeting schedule {c['from']} to {c['to']}" if c["from"] != c["to"] else f"Diligent Community meeting {c['from']}: " + ", ".join(n["title"] for n in notes)[:120]
     ev = {"title": title, "type": "document", "tier": "T1", "source_location": c["base_url"], "collected": collected, "content_md": md, "originals": originals}
     if texts:
         ev["text"] = texts
-    return {"evidence": ev, "facts": [], "board_notes": notes}
+    return {"evidence": ev, "facts": payrows.facts(pay, "diligent", c["pay"]) if pay else [], "board_notes": notes}
 
 def fake_http(pages):
     """Offline: answer requests from a fixture's {url: JSON value, text, or {"b64": ...}} map (tests run the real collect path)."""

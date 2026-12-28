@@ -14,4 +14,4 @@ inputs:
 emits:
   files: [pay_events.json]
 rate_limit: none (local processing)
-terms_note: "Runs on this machine only. A line counts as a pay record when it has a name written 'Last, First', a dollar amount and a personnel word (hire, salary, supplemental, step, stipend, contract, ...). OCR errors and lists that merely mention a name and a price can still produce wrong rows: every row keeps the original line so it can be checked against the document."
+terms_note: "Runs on this machine only. A line counts as a pay record when it has a name written 'Last, First', a dollar amount and either a list heading with a NAME column or a personnel word (hire, salary, supplemental, step, stipend, contract, ...). Columns are kept apart, so a name wrapped inside its cell is read whole and budget columns are left out; a line whose name or amount cannot be told is skipped (datastore/payrows.py). OCR errors and lists that merely mention a name and a price can still produce wrong rows: every row keeps the original line so it can be checked against the document."

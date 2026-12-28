@@ -33,7 +33,7 @@ class Remove(unittest.TestCase):
         with self.assertRaises(LookupError):
             evidence_remove.remove(con, case, "EV-9999", "no")
 
-    def test_a_review_task_with_a_person_comment_blocks_unless_removal_says_to_drop_it(self):
+    def test_a_review_task_with_a_person_comment_stays_unless_removal_says_to_drop_it(self):
         tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp)
         case = tmp / "case"; shutil.copytree(ROOT / "examples" / "sample-case", case)
         ingest.build(case, case / "datastore" / "case.db")
@@ -43,8 +43,9 @@ class Remove(unittest.TestCase):
         from datastore import aiqueue
         t = aiqueue.add_task(con, "Review EV-9001", source_evidence="EV-9001", ref="DOC-EV-9001")
         con.execute("INSERT INTO comments(id,target_type,target_id,body,author,created) VALUES ('c1','action',?,'failed pull','joe','2026-01-01')", (t,)); con.commit()
-        with self.assertRaises(ValueError):
-            evidence_remove.remove(con, case, "EV-9001", "bad")
+        evidence_remove.remove(con, case, "EV-9001", "bad"); con.commit()
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM comments WHERE id='c1'").fetchone()[0], 1)          # someone wrote on it: kept
+        con.execute("INSERT INTO evidence(ev_id,title,folder,content_md) VALUES ('EV-9001','x',?, '')", (folder,))
         evidence_remove.remove(con, case, "EV-9001", "bad", with_review_task=True); con.commit()
         self.assertEqual(con.execute("SELECT COUNT(*) FROM actions WHERE ref='DOC-EV-9001'").fetchone()[0], 0)
         self.assertEqual(con.execute("SELECT COUNT(*) FROM comments WHERE id='c1'").fetchone()[0], 0)
@@ -58,11 +59,17 @@ class Remove(unittest.TestCase):
         con.execute("INSERT INTO evidence(ev_id,title,folder,content_md) VALUES ('EV-9002','x',?, '')", (folder,))
         from datastore import aiqueue
         aiqueue.add_task(con, "Review EV-9002", source_evidence="EV-9002", ref="DOC-EV-9002")
-        con.execute("INSERT INTO actions(id,ref,kind,title,source_evidence,status) VALUES ('b1','BIZ-1','follow_up','a check','EV-9002','complete')"); con.commit()
-        with self.assertRaises(ValueError):                                                            # another task cites it
+        con.execute("INSERT INTO actions(id,ref,kind,title,source_evidence,status) VALUES ('b1','BIZ-1','follow_up','a check','EV-9002','complete')")
+        con.execute("INSERT INTO findings(id,issue,record_ref,source_evidence) VALUES ('fi1','x','r9','EV-0001; EV-9002')"); con.commit()
+        with self.assertRaises(ValueError):                                                            # a finding rests on it
             evidence_remove.remove(con, case, "EV-9002", "bad", with_review_task=True)
         self.assertEqual(con.execute("SELECT COUNT(*) FROM actions WHERE ref='DOC-EV-9002'").fetchone()[0], 1)
         self.assertTrue((case / folder).exists())
+        out = evidence_remove.remove(con, case, "EV-9002", "bad", force=True); con.commit()             # forced: the finding stays and stops citing it; the task is history
+        self.assertEqual(out["uncited"], {"findings": 1})
+        self.assertEqual(con.execute("SELECT source_evidence FROM findings WHERE id='fi1'").fetchone()[0], "EV-0001")
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM actions WHERE ref='BIZ-1'").fetchone()[0], 1)
+        self.assertIn("no_longer_cited_by", (Path(out["moved_to"]) / "REMOVED.json").read_text())
 
 if __name__ == "__main__":
     unittest.main()

@@ -151,13 +151,18 @@ function matchBlock(api, id, e) {
 function removeBlock(api, id) {
   const reason = h("input", { type: "text", size: 40, placeholder: "why (a login page, empty, duplicate...)", "aria-label": "Reason for removing" });
   const task = h("input", { type: "checkbox", id: "rm-task" });
-  const go = h("button", { class: "no", type: "button" }, "Remove this evidence…"), msg = h("p", { class: "small", role: "status" });
+  const go = h("button", { class: "no", type: "button" }, "Remove this evidence…"), msg = h("p", { class: "msg", role: "status" });
+  const say = (t, cls) => { msg.className = "msg " + (cls || ""); msg.textContent = t; };
   go.addEventListener("click", async () => {
-    if (!await ask(`Remove ${id} from the case?`, { text: "Its files are moved to investigation/evidence/removed and can be put back by hand.", ok: "Remove", tone: "no" })) return;
-    try { await api.post(`/api/evidence/${id}/remove`, { reason: reason.value, with_review_task: task.checked }); location.hash = "#evidence"; }
-    catch (e) { msg.textContent = e.message || String(e); }
+    try {
+      const { blockers } = await api.get(`/api/evidence/${id}/citing`), n = blockers.map(([w, c]) => `${c} ${c === 1 ? w.replace(/s\b/, "") : w}`).join(", ");
+      const check = n ? { label: "Force remove", hint: `Keeps ${n}, but they will no longer cite ${id}. Proposed changes still waiting on it are dismissed.` } : null;
+      if (!await ask(`Remove ${id} from the case?`, { text: (n ? `Still relied on by ${n}. ` : "") + "Its files are moved to investigation/evidence/removed and can be put back by hand.", check, ok: "Remove", tone: "no" })) return;
+      go.disabled = true; say("Removing… this can take a few seconds.");
+      await api.post(`/api/evidence/${id}/remove`, { reason: reason.value, with_review_task: task.checked, force: !!n }); location.hash = "#evidence";
+    } catch (e) { go.disabled = false; say(e.message || String(e), "err"); }
   });
-  return h("div", {}, h("h2", { class: "gap" }, "Remove"), h("p", { class: "small" }, "Refused while a finding, claim, link, action or board note relies on it."), h("p", {}, reason, " ", go), h("p", { class: "small" }, task, h("label", { for: "rm-task" }, " Also delete this item's review task in Triage, with any comments on it")), msg);
+  return h("div", {}, h("h2", { class: "gap" }, "Remove"), h("p", { class: "small" }, "If a finding, claim, connection, fact or board note relies on it, you are told which and can force the removal. Tasks that mention it stay as they are."), h("p", {}, reason, " ", go), h("label", { for: "rm-task", class: "check" }, task, " Also delete this item's review task in Triage, with any comments on it"), msg);
 }
 
 // Send to triage: the AI pass reads the item and writes a summary, the facts, findings and connections it supports (each quoted), what conflicts with the case, and next
