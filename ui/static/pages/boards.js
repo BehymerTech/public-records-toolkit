@@ -1,6 +1,7 @@
 // Boards: who votes with whom on a governing body. A pairwise heat map, a trend line for one member, per-member profiles, and the motions behind every number.
 // Data: /api/boards and /api/boards/<id>/votes/<analysis> (datastore/boardvotes.py), read from the board notes already in the case. Counts are by motion on split votes only.
 import { h, qs } from "/app.js";
+import { addPanel } from "/add.js";
 import { render as renderNotes } from "/pages/board-notes.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -142,6 +143,6 @@ function addBoard(api, unassigned, refresh) {
       msg.className = "msg ok"; msg.textContent = `Saved${n ? `; ${n} notes assigned` : ""}.`; refresh();
     } catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
   });
-  return h("details", { class: "gap" }, h("summary", {}, "Add or update a board"), h("p", { class: "small" }, "A board is an entity tied to the body it belongs to, so a case can hold several boards and several sources for each. Connectors that name a board file their votes under it; use this to assign votes loaded without one."),
+  return addPanel("Add or update a board", h("p", { class: "small" }, "A board is an entity tied to the body it belongs to, so a case can hold several boards and several sources for each. Connectors that name a board file their votes under it; use this to assign votes loaded without one."),
     h("div", { class: "form" }, h("label", {}, "Board "), name, h("label", {}, " Parent "), parent, h("label", {}, " Assign "), src, " ", go, msg));
 }

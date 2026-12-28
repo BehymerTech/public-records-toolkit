@@ -46,7 +46,8 @@ def import_ledger(con, path, loaded_from=None):
         supported = bool(r.get("command") and r.get("result"))
         con.execute("""INSERT INTO claims(id,ref,claim,status,confidence,source_evidence,basis,result,created,updated,loaded_from)
                        VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(loaded_from,ref) DO UPDATE SET claim=excluded.claim,
-                       basis=excluded.basis,result=excluded.result,updated=excluded.updated""",
+                       basis=excluded.basis,result=excluded.result,updated=excluded.updated
+                       WHERE claims.id NOT IN (SELECT claim_id FROM claim_history)""",         # one a person has edited is not overwritten
                     (store.new_id(), str(r.get("claim_id") or hashlib.sha1(r["claim"].encode()).hexdigest()[:8]), r["claim"],
                      "supported" if supported else "draft", "unrated", str(r.get("source", "")), str(r.get("command", "")), str(r.get("result", "")),
                      str(r.get("verified_at", ""))[:10] or store.today(), store.today(), loaded_from))

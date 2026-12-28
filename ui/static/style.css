@@ -596,3 +596,21 @@ textarea { box-sizing:border-box; padding:9px 12px; border:1px solid var(--line)
 .synhead { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; } .synhead h2 { margin:0; } .synacts { display:flex; gap:10px; align-items:center; }
 .synbody { max-width:90ch; overflow-wrap:anywhere; } .synbody h1, .synbody h2, .synbody h3 { font-size:1.05rem; margin:16px 0 6px; }
 #syn-text { width:100%; box-sizing:border-box; font-size:16px; }
+
+/* adding (add.js): the plus sign marks everything that adds, everywhere */
+.addbtn > svg { flex:none; transition:transform .15s; }
+button.addbtn { display:inline-flex; align-items:center; justify-content:center; gap:6px; } button.link.addbtn { gap:3px; } button.link.addbtn > svg { width:16px; height:16px; }
+button.addbtn[hidden] { display:none; }
+details.addpanel { margin:12px 0; }
+details.addpanel > summary.addbtn { box-sizing:border-box; display:inline-flex; align-items:center; gap:6px; min-height:38px; margin:0; padding:7px 16px 7px 12px; border:1px solid var(--accent); border-radius:8px; background:var(--surface-2); color:var(--fg); line-height:1.4; list-style:none; cursor:pointer; }
+details.addpanel > summary.addbtn::-webkit-details-marker { display:none; }
+details.addpanel > summary.addbtn > svg { color:var(--accent); } details.addpanel[open] > summary.addbtn > svg { transform:rotate(45deg); }
+details.addpanel > summary.addbtn:hover { filter:brightness(1.08); } details.addpanel > summary.addbtn:focus-visible { outline:2px solid var(--accent); }
+.addbody { padding:10px 0 4px; }
+.entpick { max-width:520px; } .entpick input[type=search] { width:100%; margin-top:4px; }
+.pickhits { list-style:none; margin:4px 0 0; padding:4px; border:1px solid var(--line); border-radius:8px; background:var(--surface); max-height:280px; overflow-y:auto; }
+.pickhits button { all:unset; box-sizing:border-box; display:flex; justify-content:space-between; gap:10px; width:100%; min-height:36px; align-items:center; padding:6px 8px; border-radius:6px; cursor:pointer; }
+.pickhits button:hover, .pickhits button:focus-visible { background:var(--surface-2); outline:2px solid transparent; } .pickhits button:focus-visible { outline-color:var(--accent); }
+.claimform textarea { min-height:4.5em; }
+@media (max-width: 820px) { details.addpanel > summary.addbtn, .pickhits button { min-height:44px; } }
+@media (prefers-reduced-motion: reduce) { .addbtn > svg { transition:none; } }

@@ -1,6 +1,7 @@
 // Release > Packet from findings: choose findings and get a report for counsel, a reporter or an agency: each finding with its sources, then every cited
 // evidence item with its fingerprints and chain of custody, as Markdown, HTML and PDF, with the originals if wanted. Case rules apply. See datastore/packet.py.
 import { h, qs } from "/app.js";
+import { addBtn } from "/add.js";
 
 export async function render(root, api) {
   const picked = new Map();                                 // finding id -> row
@@ -26,7 +27,7 @@ export async function render(root, api) {
       const v = find.value.trim();
       if (v.length < 2) { hits.replaceChildren(); return; }
       const d = await api.get("/api/findings" + qs({ q: v, limit: 25 }));
-      const all = h("button", { class: "link", type: "button" }, `add all ${d.rows.length}`);
+      const all = addBtn(`Add all ${d.rows.length}`, "link");
       all.addEventListener("click", () => { d.rows.forEach((f) => picked.set(f.id, f)); drawChosen(); });
       hits.replaceChildren(h("p", { class: "small" }, `${d.total} found`, d.rows.length > 1 ? [" · ", all] : ""), h("ul", { class: "runs" }, d.rows.map((f) => {
         const b = h("button", { class: "link", type: "button" }, f.issue || "(untitled)"); b.addEventListener("click", () => { picked.set(f.id, f); drawChosen(); });

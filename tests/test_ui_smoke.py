@@ -203,6 +203,25 @@ class Smoke(unittest.TestCase):
         self.assertEqual([x[0] for x in a["row"]], ["Save", "Preview", "Cancel"]); self.assertEqual(len({x[1] for x in a["row"]}), 1, a["row"])      # same size, level
         self.assertEqual((a["bold"], a["heads"], a["search"]), ("sample", 3, False))
 
+    def test_a_claim_is_added_with_an_entity_then_edited(self):
+        js = """const wait = (ms) => new Promise((r) => setTimeout(r, ms)), btn = (root, t) => [...root.querySelectorAll('button')].find((b) => b.textContent === t);
+                const p = document.querySelector('details.addpanel'); p.open = true; p.querySelector('.claimform textarea').value = 'A smoke claim.'; btn(p, 'Add claim').click(); await wait(700);
+                const row = () => [...document.querySelectorAll('tbody tr')].find((r) => /smoke claim/.test(r.textContent) || r.querySelector('.claimform'));
+                btn(row(), 'Add').click(); await wait(100); const q = row().querySelector('.entpick input'); q.value = 'Jordan'; q.dispatchEvent(new Event('input')); await wait(900);
+                const hit = row().querySelector('.pickhits button'); const name = hit.firstChild.textContent; hit.click(); await wait(600);
+                const about = row().textContent.includes(name);
+                btn(row(), 'Edit').click(); await wait(100); const t = row().querySelector('.claimform textarea'), kept = t.value; t.value = 'A smoke claim, corrected.'; btn(row(), 'Save').click(); await wait(900);
+                return {kept, about, after: row().querySelector('.cell-title').textContent.startsWith('A smoke claim, corrected.'), still: row().textContent.includes(name), icons: document.querySelectorAll('.addbtn > svg').length};"""
+        r = self.visit([["#findings/claims", ["details.addpanel > summary.addbtn svg"], js]])["#findings/claims"]
+        self.assertEqual(r["errors"], []); a = r["after"]
+        self.assertEqual((a["kept"], a["about"], a["after"], a["still"]), ("A smoke claim.", True, True, True)); self.assertGreater(a["icons"], 1)
+
+    def test_every_add_button_uses_the_shared_piece(self):
+        import re
+        for f in (ROOT / "ui" / "static").rglob("*.js"):
+            for m in re.finditer(r'h\("(?:button|summary)", \{[^}]*\}, ["`](?:\+|[Aa]dd |New |Create )[^"`]*', f.read_text()):
+                self.assertIn("first account", m.group(0), f"{f.name}: use addBtn or addPanel (docs/contracts/ui-conventions.md)")
+
     def test_the_menu_is_five_sections_with_tabs(self):
         js = """return {menu: [...document.querySelectorAll('#nav a')].map((a) => a.textContent.trim() + '=' + a.getAttribute('href')),
                         tabs: [...document.querySelectorAll('#sectionbar nav.tabs a')].map((a) => a.textContent + (a.getAttribute('aria-current') === 'page' ? '*' : '')),

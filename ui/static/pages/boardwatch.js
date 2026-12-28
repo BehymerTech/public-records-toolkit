@@ -1,6 +1,7 @@
 // Collect > Board watch: public meeting portals checked for new or amended meetings. Each meeting's agenda and attached files are filed as
 // evidence; the case's saved name searches run over their text and every mention goes to Triage. See datastore/boardwatch.py.
 import { h } from "/app.js";
+import { addBtn, addPanel } from "/add.js";
 
 const PLATFORM = { boarddocs: "BoardDocs", diligent: "Diligent Community" };
 
@@ -21,7 +22,7 @@ export async function render(root, api, name = "") {
   }
   function drawTerms(ts) {
     const term = h("input", { id: "bw-term", size: 30, placeholder: "Orla Quennell, or Quennell, Orla" }), kind = h("select", { id: "bw-kind" }, h("option", { value: "name" }, "a name"), h("option", { value: "words" }, "words"));
-    const note = h("input", { id: "bw-note", size: 30, placeholder: "why (optional)" }), add = h("button", { class: "primary", type: "button" }, "Add search");
+    const note = h("input", { id: "bw-note", size: 30, placeholder: "why (optional)" }), add = addBtn("Add search", "primary");
     add.addEventListener("click", async () => { try { await api.post("/api/boardwatch/terms", { term: term.value, kind: kind.value, note: note.value }); say(`Saved: ${term.value}.`); load(); } catch (e) { fail(e); } });
     terms.replaceChildren(
       ts.length ? h("table", {}, h("thead", {}, h("tr", {}, ["Search", "Kind", "Why", ""].map((c) => h("th", {}, c)))), h("tbody", {}, ts.map((t) => {
@@ -38,13 +39,13 @@ export async function render(root, api, name = "") {
     platform: h("select", { id: "bw-platform" }, Object.entries(PLATFORM).map(([v, t]) => h("option", { value: v }, t))), site: h("input", { id: "bw-site", size: 60, placeholder: "https://go.boarddocs.com/<state>/<district>/Board.nsf" }),
     committee: h("input", { id: "bw-committee", size: 20, placeholder: "BoardDocs committee id" }), start: h("input", { id: "bw-start", type: "date" }) };
   f.platform.addEventListener("change", () => { const bd = f.platform.value === "boarddocs"; f.committee.disabled = !bd; f.site.placeholder = bd ? "https://go.boarddocs.com/<state>/<district>/Board.nsf" : "https://<org>.community.diligentoneplatform.com"; });
-  const make = h("button", { class: "primary", type: "button" }, "Create watch");
+  const make = addBtn("Add watch", "primary");
   make.addEventListener("click", async () => {
     try { const r = await api.post("/api/boardwatch", Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value]))); location.hash = "#workflows/boardwatch/" + r.name; } catch (e) { fail(e); }
   });
   root.append(h("p", { class: "small" }, "A watch checks a public meeting portal for new or amended meetings. Each one is filed as evidence with its agenda and every file the agenda links to (HR lists, contracts, exhibits), with their text; the saved searches below run over that text, and a meeting that mentions one opens a Triage sub-task with each line and page. Nothing is read by AI: a person reads the mentions."),
     msg, list, h("h3", {}, "Saved searches"), h("p", { class: "small" }, "Used by every watch. A name is found as First Last (with middle names or initials), Last, First and Last First, with a hyphen or a space in a double surname, and under the name variants recorded on the Sweeps tab. Words are found as written; case is ignored."),
-    terms, h("details", {}, h("summary", {}, "New watch"),
+    terms, addPanel("Add a watch",
       h("div", { class: "form" }, h("label", { for: "bw-name" }, "Short name"), f.name, h("label", { for: "bw-title" }, "Title"), f.title, h("label", { for: "bw-platform" }, "Portal"), f.platform,
         h("label", { for: "bw-site" }, "Site"), f.site, h("label", { for: "bw-committee" }, "Committee"), f.committee, h("label", { for: "bw-start" }, "First meeting date"), f.start),
       h("p", { class: "small" }, "The first check reads every meeting from the first meeting date (default: 60 days ago), up to six a run; later checks look 45 days back and 60 days ahead, and file a meeting again only when its agenda or file list changes."), make));

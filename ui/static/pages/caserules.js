@@ -1,6 +1,7 @@
 // Case rules: the investigator's standing handling rules for particular records (internal only, counsel first, ask first, rumor, withheld words and
 // kinds of fact). They are kept in the case database and enforced when anything leaves the case (Share, packets). See datastore/caserules.py.
 import { h, qs } from "/app.js";
+import { addBtn, addPanel } from "/add.js";
 
 const KIND = { internal_only: "Internal only", counsel_first: "Counsel first", ask_first: "Ask first", rumor: "Rumor", withhold_term: "Withhold words", withhold_field: "Withhold a kind of fact", reference_only: "Reference only" };
 const TARGET_FOR = { internal_only: ["entity", "evidence", "link", "finding", "table"], counsel_first: ["entity", "evidence", "link", "finding", "field"], ask_first: ["entity", "evidence", "link", "finding", "field"],
@@ -108,7 +109,7 @@ export async function render(root, api) {
       }));
     }, 250);
   });
-  const add = h("button", { class: "primary", type: "button" }, "Add rule");
+  const add = addBtn("Add rule", "primary");
   add.addEventListener("click", async () => {
     const t = ttype.value, id = ["entity", "link", "finding"].includes(t) ? chosen : target.value.trim();
     if (!id) { fail(new Error(t === "link" ? "choose the connection from the list" : `choose ${TNAME[t]} from the list`)); return; }
@@ -121,8 +122,8 @@ export async function render(root, api) {
     h("p", { class: "small" }, "Standing handling rules for particular records. They show on the record's page and are enforced whenever anything leaves the case: a share or packet holding an internal-only record is refused; counsel-first and ask-first records go only with a sign-off a person types (logged here and printed in the share); rumors are labelled every time; withheld words become [withheld], and an original whose text holds them stays behind; withheld kinds of fact are left out."),
     h("div", { class: "filters" }, h("div", {}, h("label", { for: "cr-find" }, "Find"), find), h("div", {}, h("label", { for: "cr-only" }, "Rule"), only),
       h("label", { class: "check", for: "cr-all" }, showAll, "show rules that are turned off")), count, list, msg,
-    h("details", { class: "gap", open: true }, h("summary", {}, "Add a rule"),
+    addPanel("Add a rule",
       h("div", { class: "form" }, h("label", { for: "cr-kind" }, "Rule"), kind, h("label", { for: "cr-type" }, "About"), ttype, h("label", { for: "cr-target" }, "Which"), h("div", {}, target, pick),
-        h("label", { for: "cr-label" }, "Label"), label, h("label", { for: "cr-note" }, "Why"), note), h("div", {}, add)));
+        h("label", { for: "cr-label" }, "Label"), label, h("label", { for: "cr-note" }, "Why"), note), h("div", { class: "btnrow" }, add)));
   await draw();
 }

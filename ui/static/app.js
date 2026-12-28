@@ -75,9 +75,9 @@ export function commentsPanel(api, type, id, tail) {
   const box = h("section", { class: "comments" }), list = h("ul", { class: "runs" });
   const text = richPaste(h("textarea", { rows: 6, class: "commentbox", "aria-label": "New comment", placeholder: "Add a comment (Markdown works; formatted text is pasted as Markdown). Paste or drop an image to add it with its text read by OCR." }));
   const who = h("input", { size: 14, "aria-label": "Your name (optional)", placeholder: "your name (optional)", value: localStorage.getItem("prt-author") || "", hidden: !!window.PRT_USER });
-  const msg = h("p", { class: "msg", role: "status" }), add = h("button", { class: "primary" }, "Add comment");
+  const msg = h("p", { class: "msg", role: "status" }), add = addBtn("Add comment", "primary");
   const pick = h("input", { type: "file", accept: "image/jpeg,image/png,image/gif,image/webp", hidden: true, "aria-label": "Add an image" });
-  const addImg = h("button", { class: "secondary", type: "button" }, icon("camera"), " Add image");
+  const addImg = addBtn("Add image");
   const title = h("h2", { class: "gap" }, "Comments");
   // The image and the text read from it: the text is the image's alt text, shown under it with a camera icon, and can be corrected.
   function imageBlock(c) {
@@ -413,6 +413,7 @@ function headerSearch() {
   slot.replaceChildren(form);
 }
 import { icon } from "/icons.js";
+import { addBtn, addPanel } from "/add.js";                                 // circular with add.js, safe for the same reason
 
 async function gate() {
   // Who is signed in? With no accounts the app is open (and offers to set one up); with accounts, nothing loads until someone signs in.
@@ -496,11 +497,11 @@ export function rulesBanner(api, type, id) {
   const NAMES = { internal_only: "internal only", reference_only: "reference only", counsel_first: "counsel first", ask_first: "ask first", rumor: "rumor" };
   async function draw() {
     const d = await api.get("/api/caserules/for" + qs({ type, id })).catch(() => ({ rules: [] }));
-    const add = h("details", { class: "small" }, h("summary", {}, "add a case rule"));
+    const add = addPanel("Add a case rule");
     const kind = h("select", { "aria-label": "Rule" }, KINDS.map((k) => h("option", { value: k }, NAMES[k]))), label = h("input", { size: 24, placeholder: "short label, e.g. possibly sealed", "aria-label": "Label" }),
-      note = h("input", { size: 36, placeholder: "why, and who decided", "aria-label": "Why" }), go = h("button", { class: "secondary", type: "button" }, "Add rule"), msg = h("span", { class: "small", role: "status" });
+      note = h("input", { size: 36, placeholder: "why, and who decided", "aria-label": "Why" }), go = addBtn("Add rule"), msg = h("span", { class: "small", role: "status" });
     go.addEventListener("click", async () => { try { await api.post("/api/caserules", { kind: kind.value, target_type: type, target_id: id, label: label.value, note: note.value }); draw(); } catch (e) { msg.textContent = e.message; } });
-    add.append(h("div", { class: "bulkbar" }, kind, label, note, go, msg));
+    add.lastChild.append(h("div", { class: "bulkbar" }, kind, label, note, go, msg));
     box.replaceChildren(...d.rules.map((r) => h("p", { class: "notice rule-" + r.kind }, h("strong", {}, "Case rule: " + (r.label || NAMES[r.kind] || r.kind)), ` (${r.text}${r.via === "link" ? ", on a connection of this record" : ""})`, r.note ? h("span", { class: "small" }, " · " + r.note) : "", " ", h("a", { class: "small", href: "#caserules" }, "manage"))), KINDS.length ? add : "");
   }
   draw();

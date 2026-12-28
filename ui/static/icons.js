@@ -18,6 +18,7 @@ export const ICON = {
   event: "M3 5h18v16H3zM3 10h18M8 2.5v4.5M16 2.5v4.5",
   building: "M5 21V4h14v17M9 8h2M13 8h2M9 12h2M13 12h2M9 16h2M13 16h2M3 21h18",
 
+  plus: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8v8M8 12h8",
   bell: "M6 9.5a6 6 0 0 1 12 0c0 5.5 2.5 7 2.5 7h-17S6 15 6 9.5M10 20a2.2 2.2 0 0 0 4 0",
 
   // app sections

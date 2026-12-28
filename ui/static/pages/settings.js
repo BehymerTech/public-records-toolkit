@@ -1,5 +1,6 @@
 // Settings: what is running, and a restart button that needs no terminal and no root password.
 import { h, tabs } from "/app.js";
+import { addBtn } from "/add.js";
 import { mountGoghBrowser } from "/theme.js";
 import { EFFECTS, removeEffect, setRemoveEffect, leave, WIDTHS, cardWidth, setCardWidth, CRT_MS, crtMs, setCrtMs } from "/effects.js";
 
@@ -150,7 +151,7 @@ async function usersTab(root, api) {
     }))));
   }
   const un = h("input", { id: "nu-name" }), dn = h("input", { id: "nu-disp" }), pw = h("input", { id: "nu-pw", type: "password", autocomplete: "new-password" });
-  const rl = h("select", { id: "nu-role" }, ["investigator", "admin", "viewer"].map((r) => h("option", { value: r }, r))), add = h("button", { class: "primary" }, "Add user");
+  const rl = h("select", { id: "nu-role" }, ["investigator", "admin", "viewer"].map((r) => h("option", { value: r }, r))), add = addBtn("Add user", "primary");
   add.addEventListener("click", async () => { try { await api.post("/api/users", { username: un.value, display: dn.value, password: pw.value, role: rl.value }); un.value = dn.value = pw.value = ""; say("Added.", true); load(); } catch (e) { say(e.message); } });
   root.append(list, h("div", { class: "card gap" }, h("h2", {}, "Add a user"), h("label", { for: "nu-name" }, "Username"), un, h("label", { for: "nu-disp" }, "Name shown"), dn, h("label", { for: "nu-pw" }, "Password (10+ characters)"), pw, h("label", { for: "nu-role" }, "Role"), rl,
     h("p", { class: "small" }, "Administrators manage accounts; investigators read and change the case; viewers can only read."), add));

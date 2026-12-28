@@ -1,6 +1,7 @@
 // Connections: a weighted connection tracker. Nodes are people and organizations grouped in clusters; lines are connections whose
 // thickness and style show how well each is documented. Click a node to see its connections; open its page in one click.
 import { h, qs, evLinks, sortHead, commentsPanel } from "/app.js";
+import { addBtn, addPanel } from "/add.js";
 import { ICON } from "/icons.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -299,9 +300,9 @@ export async function render(root, api, arg = "") {
     const to = h("select", { id: "l-to" }, others.map((o) => h("option", { value: o.id }, o.name)));
     const kind = h("input", { id: "l-kind", size: 28, placeholder: "e.g. Band teacher, hired 2022" }), st = h("select", { id: "l-st" }, Object.entries(STATUS).map(([k, v]) => h("option", { value: k }, `${v.label} (${SW[k]})`)));
     const basis = h("textarea", { id: "l-basis", rows: 3, placeholder: "what supports it" }), urls = h("textarea", { id: "l-urls", rows: 2, placeholder: "source pages, one per line" }), ev = h("input", { id: "l-ev", size: 22, placeholder: "EV-0001; EV-0002" });
-    const msg = h("p", { class: "msg", role: "status" }), save = h("button", { class: "primary" }, "Record connection"); save.disabled = !others.length;
+    const msg = h("p", { class: "msg", role: "status" }), save = addBtn("Add connection", "primary"); save.disabled = !others.length;
     save.addEventListener("click", async () => { try { await api.post("/api/links", { a: n.id, b: to.value, kind: kind.value, status: st.value, basis: basis.value, urls: urls.value, source_evidence: ev.value }); await load(); sel = n.id; paint(); panel(); } catch (e) { msg.className = "msg err"; msg.textContent = e.message; } });
-    return h("details", {}, h("summary", {}, "Record a connection from here"), h("div", { class: "form" }, h("label", { for: "l-to" }, "To"), to, h("label", { for: "l-kind" }, "What it is"), kind, h("label", { for: "l-st" }, "How well documented"), st, h("label", { for: "l-basis" }, "Basis"), basis, h("label", { for: "l-urls" }, "Sources"), urls, h("label", { for: "l-ev" }, "Evidence"), ev), save, msg);
+    return addPanel("Add a connection from here", h("div", { class: "form" }, h("label", { for: "l-to" }, "To"), to, h("label", { for: "l-kind" }, "What it is"), kind, h("label", { for: "l-st" }, "How well documented"), st, h("label", { for: "l-basis" }, "Basis"), basis, h("label", { for: "l-urls" }, "Sources"), urls, h("label", { for: "l-ev" }, "Evidence"), ev), save, msg);
   }
 
   // controls

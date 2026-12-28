@@ -2,6 +2,7 @@
 // identified and what the record shows are kept in the case database (datastore/sweeps.py); this page adds the roster, runs the check, and is where a
 // person settles who someone is and records a review. A CSV export is there when one is wanted.
 import { h, qs, pager, sortHead } from "/app.js";
+import { addBtn, addPanel } from "/add.js";
 
 const PAGE = 50;
 const MATCH = { pending: "not identified yet", matched: "identified", ambiguous: "several possible", no_record: "no record", excluded: "left out" };
@@ -18,7 +19,7 @@ async function upload(file, url) {
 
 function filePick(label, onFile) {
   const inp = h("input", { type: "file", accept: ".csv,.html,.htm,.txt", "aria-label": label, hidden: true });
-  const b = h("button", { class: "secondary", type: "button" }, label);
+  const b = /^Add /.test(label) ? addBtn(label) : h("button", { class: "secondary", type: "button" }, label);
   b.addEventListener("click", () => inp.click());
   inp.addEventListener("change", () => { if (inp.files[0]) onFile(inp.files[0]); inp.value = ""; });
   return h("span", {}, b, inp);
@@ -37,14 +38,14 @@ export async function render(root, api, arg = "") {
             return h("tr", {}, h("td", { class: "cell-title" }, h("a", { href: "#workflows/sweeps/" + s.name }, s.title || s.name), s.description ? h("div", { class: "small" }, s.description) : ""),
               h("td", { class: "num" }, c.total), h("td", { class: "num" }, c.matched), h("td", { class: "num" }, c.ambiguous), h("td", { class: "num" }, c.no_record), h("td", { class: "num" }, fl), h("td", { class: "num" }, c.reviewed),
               h("td", { class: "small nowrap" }, (s.checked || "").slice(0, 10) || "never"), h("td", { class: "small" }, s.watch && s.watch !== "manual" ? s.watch : "off")); }))))
-      : h("p", { class: "small" }, "No sweeps yet. Create one below, then add its roster."));
+      : h("p", { class: "small" }, "No sweeps yet. Add one below, then add its roster."));
   }
 
   // ---- new sweep ----
   const f = { name: h("input", { id: "sw-name", size: 18, placeholder: "e.g. nurses-2026" }), title: h("input", { id: "sw-title", size: 34, placeholder: "School nurses and therapists" }),
     title_filter: h("input", { id: "sw-inc", size: 30, placeholder: "e.g. NURSE|THERAPIST (blank: everyone)" }), exclude_filter: h("input", { id: "sw-exc", size: 24, placeholder: "e.g. SUBSTITUTE" }),
     description: h("input", { id: "sw-desc", size: 50, placeholder: "what the list is and where it came from" }) };
-  const make = h("button", { class: "primary", type: "button" }, "Create sweep");
+  const make = addBtn("Add sweep", "primary");
   make.addEventListener("click", async () => {
     try { const body = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.value.trim()])); await api.post("/api/sweeps", body); location.hash = "#workflows/sweeps/" + body.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""); }
     catch (e) { fail(e); }
@@ -54,10 +55,10 @@ export async function render(root, api, arg = "") {
   async function drawLists() {
     const d = await api.get("/api/sweeps/lists");
     const alias = h("input", { size: 24, placeholder: "Quillon-Ashdown, Quentin", "aria-label": "Name as a list writes it" }), canon = h("input", { size: 24, placeholder: "Ashdown-Quillon, Quentin", "aria-label": "Name as the record has it" }), vnote = h("input", { size: 24, placeholder: "note", "aria-label": "Note" });
-    const addV = h("button", { class: "secondary", type: "button" }, "Add variant");
+    const addV = addBtn("Add variant");
     addV.addEventListener("click", async () => { try { await api.put("/api/sweeps/variants", { alias: alias.value, canonical: canon.value, note: vnote.value }); drawLists(); } catch (e) { fail(e); } });
     const tp = h("input", { size: 22, placeholder: "job title pattern", "aria-label": "Job title pattern" }), cp = h("input", { size: 28, placeholder: "credential pattern", "aria-label": "Credential pattern" }), rnote = h("input", { size: 24, placeholder: "note", "aria-label": "Rule note" });
-    const addR = h("button", { class: "secondary", type: "button" }, "Add rule");
+    const addR = addBtn("Add rule");
     addR.addEventListener("click", async () => { try { await api.put("/api/sweeps/rules", { title_pattern: tp.value, credential_pattern: cp.value, note: rnote.value }); drawLists(); } catch (e) { fail(e); } });
     const delBtn = (fn) => { const b = h("button", { class: "link", type: "button" }, "remove"); b.addEventListener("click", async () => { try { await fn(); drawLists(); } catch (e) { fail(e); } }); return b; };
     lists.replaceChildren(
@@ -73,7 +74,7 @@ export async function render(root, api, arg = "") {
 
   root.append(h("p", { class: "small" }, "A sweep checks everyone on a list against the state's educator licensing records: who each person is (by state ID), their current credentials, public discipline, school years worked without a valid credential, and whether they hold the credential their job title normally needs. It is kept in the case database; a re-check on a schedule watches for changes and opens a Triage task when someone's record changes."),
     list, msg,
-    h("details", { class: "gap" }, h("summary", {}, "New sweep"),
+    addPanel("Add a sweep",
       h("div", { class: "form" }, h("label", { for: "sw-name" }, "Short name"), f.name, h("label", { for: "sw-title" }, "Title"), f.title,
         h("label", { for: "sw-inc" }, "Only job titles matching"), f.title_filter, h("label", { for: "sw-exc" }, "Except job titles matching"), f.exclude_filter,
         h("label", { for: "sw-desc" }, "Description"), f.description), h("div", {}, make)),

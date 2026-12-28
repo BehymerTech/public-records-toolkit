@@ -1,5 +1,6 @@
 // Entities page (route #entities): search people, businesses and addresses; open one for its facts grouped by field, with sources.
 import { h, qs, evLinks, pager, sortHead, commentsPanel, tabs, rulesBanner } from "/app.js";
+import { addBtn, addPanel, entityPicker } from "/add.js";
 import { captureForm } from "/capture.js";
 import { speakButton } from "/speak.js";
 import { candidatesBlock } from "/exemptpick.js";
@@ -15,25 +16,11 @@ export function tagChip(t, extra) {
   return h("span", { class: `tag c-${t.color || "none"}${t.important ? " important" : ""}`, title: (t.basis || "") + (t.source === "manual" ? " (added by hand)" : "") }, t.label, extra || "");
 }
 
-// A person or business to attach an account to: search box with results. Returns {el, get()} where get() is the chosen {id, name} or null.
+// A person or business to attach an account to; `fixed` is the owner when the form is on that record's own page.
 function ownerPicker(api, fixed) {
-  let chosen = fixed || null;
-  const label = h("span", {}, chosen ? chosen.name : "nobody yet");
-  const q = h("input", { type: "search", size: 26, placeholder: "owner: search a person or business", "aria-label": "Search for the owner", autocomplete: "off" }), hits = h("ul", { class: "runs" });
-  let timer;
-  q.addEventListener("input", () => {
-    clearTimeout(timer);
-    timer = setTimeout(async () => {
-      if (!q.value.trim()) { hits.replaceChildren(); return; }
-      const d = await api.get("/api/entities" + qs({ q: q.value.trim(), limit: 12 }));
-      hits.replaceChildren(...d.rows.filter((r) => r.type === "Person" || r.type === "Business").slice(0, 8).map((r) => {
-        const b = h("button", { class: "link", type: "button" }, "choose");
-        b.addEventListener("click", () => { chosen = { id: r.id, name: r.name }; label.textContent = r.name; hits.replaceChildren(); q.value = ""; });
-        return h("li", {}, `${r.name} (${r.type}) `, b);
-      }));
-    }, 250);
-  });
-  return { el: fixed ? h("span", {}, label) : h("div", {}, h("div", { class: "small" }, "Owner: ", label), q, hits), get: () => chosen };
+  if (fixed) return { el: h("span", {}, fixed.name), get: () => fixed };
+  const p = entityPicker(api, { label: "Owner", types: ["Person", "Business"] });
+  return { el: h("div", {}, h("label", {}, "Owner"), p.el), get: p.get };
 }
 
 // Manage the tag list: see every tag with how many entities carry it, add one, rename it (label, description, colour, "important"), or delete it.
@@ -46,7 +33,7 @@ function manageTags(api, done) {
   async function load() {
     const { tags } = await api.get("/api/tags");
     const nl = h("input", { id: "tg-label", size: 22, placeholder: "e.g. Needs review", "aria-label": "New tag name" }), nd = h("input", { size: 34, placeholder: "what it means (optional)", "aria-label": "Description" });
-    const nc = colorSel(""), ni = h("input", { type: "checkbox", "aria-label": "Important" }), add = h("button", { class: "primary", type: "button" }, "Add tag");
+    const nc = colorSel(""), ni = h("input", { type: "checkbox", "aria-label": "Important" }), add = addBtn("Add tag", "primary");
     add.addEventListener("click", async () => {
       try { await api.post("/api/tags", { id: slug(nl.value), label: nl.value.trim(), description: nd.value, color: nc.value, important: ni.checked }); msg.className = "msg"; msg.textContent = `Added ${nl.value.trim()}.`; await load(); done && done(); }
       catch (e) { fail(e); }
@@ -73,7 +60,7 @@ function manageTags(api, done) {
 }
 
 // Add an entity of any type, with the fields that type needs (a * marks what is required). A match that already exists is shown, not duplicated.
-function addEntityForm(api, done) {
+export function addEntityForm(api, done) {
   const SPEC = {
     Person: [["first", "First name", 1], ["middle", "Middle name"], ["last", "Last name", 1], ["state_id", "State ID"], ["birth_year", "Birth year"], ["description", "Description"]],
     Business: [["name", "Business name", 1], ["entity_no", "Entity number"], ["ein", "EIN"], ["description", "Description"]],
@@ -86,7 +73,7 @@ function addEntityForm(api, done) {
     msg.textContent = ""; msg.className = "msg";
     if (type.value === "Social") { body.replaceChildren(socialForm(api, null, (r) => { msg.textContent = r.created ? `Added ${r.name}.` : `${r.name} was already recorded.`; done && done(r); })); return; }
     inputs = {};
-    const go = h("button", { class: "primary", type: "button" }, "Add entity");
+    const go = addBtn("Add entity", "primary");
     const rows = SPEC[type.value].map(([k, label, req]) => {
       const i = h("input", { id: "ae-" + k, size: k === "description" ? 40 : 22, "aria-required": req ? "true" : null, autocomplete: "off" }); inputs[k] = i;
       return [h("label", { for: "ae-" + k }, label + (req ? " *" : "")), i];
@@ -104,7 +91,7 @@ function addEntityForm(api, done) {
         if (ex && ex.length) {
           msg.textContent = `Already recorded (${e.data.reason}): `;
           ex.forEach((x) => msg.append(h("a", { href: "#entities/" + x.id }, x.name), " "));
-          if (type.value === "Person") { const again = h("button", { class: "link", type: "button" }, "Add as a separate person anyway"); again.addEventListener("click", () => save(true)); msg.append(again); }
+          if (type.value === "Person") { const again = addBtn("Add as a separate person anyway", "link"); again.addEventListener("click", () => save(true)); msg.append(again); }
         }
       }
     };
@@ -120,7 +107,7 @@ function socialForm(api, owner, done) {
   const platform = h("select", { id: "so-platform", "aria-label": "Platform" }), handle = h("input", { id: "so-handle", size: 28, placeholder: "@handle or a profile address", autocomplete: "off" });
   const status = h("select", { id: "so-status", "aria-label": "How well is the owner known" }, [["unverified", "unverified (a lead)"], ["self_reported", "self-reported"], ["confirmed", "confirmed (a record shows it)"]].map(([v, t]) => h("option", { value: v }, t)));
   const basis = h("input", { id: "so-basis", size: 40, placeholder: "what shows it (optional)", autocomplete: "off" });
-  const pick = ownerPicker(api, owner), msg = h("p", { class: "msg", role: "status" }), go = h("button", { class: "primary", type: "button" }, "Save handle");
+  const pick = ownerPicker(api, owner), msg = h("p", { class: "msg", role: "status" }), go = addBtn("Add handle", "primary");
   api.get("/api/social/platforms").then((d) => platform.replaceChildren(h("option", { value: "" }, "(from the address)"), ...d.platforms.map((p) => h("option", { value: p }, p))));
   go.addEventListener("click", async () => {
     msg.className = "msg"; msg.textContent = "";
@@ -173,7 +160,7 @@ export async function render(root, api, arg = "") {
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { f.q = search.value.trim(); go(); }, 250); });
   const hist = h("div");
   root.append(h("h2", {}, "Entities"), h("p", { class: "small" }, h("a", { href: "#entities/duplicates" }, "Manage possible duplicates →")), summary,
-    h("details", { class: "gap" }, h("summary", {}, "Add Entity"), h("p", { class: "small" }, "Choose a type and fill in what it needs (* is required). Something already recorded is shown instead of added twice. A social handle is an entity of type Social: tie it to the person or business that runs it and say how well that is known."), addEntityForm(api, () => load())),
+    addPanel("Add an entity", h("p", { class: "small" }, "Choose a type and fill in what it needs (* is required). Something already recorded is shown instead of added twice. A social handle is an entity of type Social: tie it to the person or business that runs it and say how well that is known."), addEntityForm(api, () => load())),
     h("details", { class: "gap" }, h("summary", {}, "Manage tags"), h("p", { class: "small" }, "Add, rename or delete the tags you can put on entities. To put a tag on one entity, open it and use its tag box. Tags that come from rules in config/tags.yaml can be renamed and recoloured here; what they match is set in that file."), manageTags(api, () => load())),
     h("div", { class: "filters" }, h("div", {}, h("label", { for: "p-type" }, "Type"), type), h("div", {}, h("label", { for: "p-flag" }, "Show"), flag), h("div", {}, h("label", { for: "p-q" }, "Search or query"), search)), qmsg, tagBar, help,
     bar, panel,
@@ -435,12 +422,12 @@ function factButtons(api, e, field, r, refresh) {
 function addFactForm(api, e, refresh) {
   const field = h("input", { size: 16, placeholder: "field, e.g. role", "aria-label": "Field" }), value = h("input", { size: 30, placeholder: "value", "aria-label": "Value" });
   const note = h("input", { size: 26, placeholder: "note (optional)", "aria-label": "Note" }), date = h("input", { size: 10, placeholder: "YYYY-MM-DD", "aria-label": "Date" });
-  const go = h("button", { class: "secondary", type: "button" }, "Add fact"), msg = h("p", { class: "msg", role: "status" });
+  const go = addBtn("Add fact"), msg = h("p", { class: "msg", role: "status" });
   go.addEventListener("click", async () => {
     try { await api.post(`/api/entities/${e.id}/facts`, { field: field.value, value: value.value, note: note.value, date: date.value }); refresh(); }
     catch (x) { msg.className = "msg err"; msg.textContent = x.message; }
   });
-  return h("details", { class: "gap" }, h("summary", {}, "Add a fact by hand"), h("div", { class: "form" }, field, " ", value, " ", note, " ", date, " ", go, msg));
+  return addPanel("Add a fact by hand", h("div", { class: "form" }, field, " ", value, " ", note, " ", date, " ", go, msg));
 }
 
 // The edit log for this entity, loaded when opened.
@@ -468,7 +455,7 @@ function ownersBlock(api, id, owners, refresh) {
     return h("li", {}, h("a", { href: "#entities/" + o.id }, o.name), ` (${o.type}, ${STATUS_TEXT[o.status]}) `, o.basis ? h("span", { class: "small" }, o.basis + " ") : "", rm);
   })) : h("p", { class: "small" }, "No owner recorded yet."));
   const pick = ownerPicker(api, null), status = h("select", { "aria-label": "How well is the owner known" }, Object.entries(STATUS_TEXT).filter(([v]) => v !== "rumored").reverse().map(([v, t]) => h("option", { value: v }, t)));
-  const basis = h("input", { size: 36, placeholder: "what shows it (optional)", "aria-label": "Basis" }), add = h("button", { class: "secondary", type: "button" }, "Add owner"), msg = h("p", { class: "msg", role: "status" });
+  const basis = h("input", { size: 36, placeholder: "what shows it (optional)", "aria-label": "Basis" }), add = addBtn("Add owner"), msg = h("p", { class: "msg", role: "status" });
   add.addEventListener("click", async () => {
     try { const o = pick.get(); if (!o) throw new Error("search and choose an owner first"); await api.post(`/api/social/${id}/owners`, { owner_id: o.id, status: status.value, basis: basis.value }); refresh(); }
     catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
@@ -517,7 +504,7 @@ function aliasBlock(api, e, aliases, refresh) {
   });
   if (!aliases.length) box.append("none recorded. ");
   if (editable) {
-    const inp = h("input", { size: 26, placeholder: e.type === "Business" ? "e.g. RCS, Riverton City Schools" : "another name", "aria-label": "Add an alias" }), add = h("button", { type: "button" }, "Add alias"), msg = h("span", { class: "msg", role: "status" });
+    const inp = h("input", { size: 26, placeholder: e.type === "Business" ? "e.g. RCS, Riverton City Schools" : "another name", "aria-label": "Add an alias" }), add = addBtn("Add alias"), msg = h("span", { class: "msg", role: "status" });
     add.addEventListener("click", async () => {
       if (!inp.value.trim()) return;
       try { await api.post(`/api/entities/${e.id}/aliases`, { alias: inp.value.trim() }); refresh(); } catch (x) { msg.className = "msg err"; msg.textContent = x.message; }
@@ -617,7 +604,7 @@ function parcelsBlock(api, e) {
       const r = await api.get(`/api/entities/${e.id}/parcels`);
       msg.textContent = r.note || (r.rows.length ? `${r.rows.length} parcel(s) list an owner with every word of this name. A common name matches strangers: check before relying on it.` : "No parcel in the county lists indexed here has an owner with this name.");
       list.replaceChildren(...r.rows.map((p) => {
-        const add = h("button", { class: "link", type: "button" }, "add this address to the case");
+        const add = addBtn("Add this address to the case", "link");
         add.addEventListener("click", async () => {
           try { await api.post("/api/entities", { type: "Address", fields: { street: p.location, city: p.city, state: p.state, zip: p.zip } }); add.replaceWith(h("span", { class: "small" }, "added")); }
           catch (x) { add.replaceWith(h("span", { class: "msg err" }, x.message)); }
@@ -636,8 +623,8 @@ function accountsBlock(api, e, accounts, refresh) {
   const box = h("div", { class: "fieldblock" }, h("h2", {}, `Social accounts (${accounts.length})`));
   if (accounts.length) box.append(h("ul", { class: "runs" }, accounts.map((a) => h("li", {}, platformBadge(platformOf(a.name), 20), h("a", { href: "#entities/" + a.id }, a.name), ` (${STATUS_TEXT[a.status]}) `,
     a.url ? h("a", { href: a.url, target: "_blank", rel: "noopener noreferrer" }, "profile") : "", a.basis ? h("span", { class: "small" }, " " + a.basis) : ""))));
-  box.append(h("details", {}, h("summary", {}, "Add a social handle for " + e.name), socialForm(api, { id: e.id, name: e.name }, refresh)));
-  box.append(h("details", {}, h("summary", {}, "Link an account that is already in the case to " + e.name), existingAccountForm(api, e, refresh)));
+  box.append(addPanel("Add a social handle for " + e.name, socialForm(api, { id: e.id, name: e.name }, refresh)));
+  box.append(addPanel("Add an account that is already in the case to " + e.name, existingAccountForm(api, e, refresh)));
   return box;
 }
 
@@ -652,14 +639,15 @@ function tagsBlock(api, e, mine, refresh) {
   box.append(...mine.filter((t) => t.important).map((t) => h("div", { class: `callout c-${t.color || "none"}` }, chip(t), t.basis ? h("span", { class: "small" }, " " + t.basis) : "")));
   const rest = mine.filter((t) => !t.important);
   if (rest.length) box.append(h("div", {}, ...rest.map((t) => [chip(t), " "]).flat()));
-  const sel = h("select", { "aria-label": "Add a tag" }, h("option", { value: "" }, "add a tag…")), why = h("input", { size: 24, placeholder: "why (optional)", "aria-label": "Why" });
+  const sel = h("select", { "aria-label": "Add a tag" }, h("option", { value: "" }, "choose a tag…")), why = h("input", { size: 24, placeholder: "why (optional)", "aria-label": "Why" });
   api.get("/api/tags").then(({ tags }) => {
     const have = new Set(mine.map((t) => t.id));
     sel.append(...tags.filter((t) => !have.has(t.id)).map((t) => h("option", { value: t.id }, t.label)));
-    if (sel.options.length === 1) sel.hidden = why.hidden = true;
+    if (sel.options.length === 1) sel.hidden = why.hidden = addT.hidden = true;
   });
-  sel.addEventListener("change", async () => { if (sel.value) { await api.post(`/api/entities/${e.id}/tags`, { tag: sel.value, basis: why.value }); refresh(); } });
-  box.append(h("div", { class: "small" }, sel, " ", why));
+  const addT = addBtn("Add tag");
+  addT.addEventListener("click", async () => { if (sel.value) { await api.post(`/api/entities/${e.id}/tags`, { tag: sel.value, basis: why.value }); refresh(); } });
+  box.append(h("div", { class: "bulkbar" }, sel, why, addT));
   return box;
 }
 

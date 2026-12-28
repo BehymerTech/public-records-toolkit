@@ -1,5 +1,6 @@
 // Findings and claims: what has been found about whom, and the statements the work rests on.
 import { h, qs, evLinks, pager, sortHead, commentsToggle, md } from "/app.js";
+import { addBtn, addPanel, entityPicker } from "/add.js";
 
 const PAGE = 50;
 const STATUS = ["draft", "supported", "disputed", "retracted"], CONF = ["unrated", "low", "medium", "high"];
@@ -21,7 +22,7 @@ function findingPicker(api, initial = [], onChange = () => {}) {
       if (!q.value.trim()) { hits.replaceChildren(); return; }
       const d = await api.get("/api/findings" + qs({ q: q.value.trim(), limit: 8 }));
       hits.replaceChildren(...d.rows.filter((r) => !chosen.has(r.id)).map((r) => {
-        const label = (r.name ? r.name + ": " : "") + r.issue, b = h("button", { class: "link" }, "add");
+        const label = (r.name ? r.name + ": " : "") + r.issue, b = addBtn("Add", "link");
         b.addEventListener("click", () => { chosen.set(r.id, label); hits.replaceChildren(); q.value = ""; drawChips(); onChange(); });
         return h("li", {}, label, " ", b);
       }));
@@ -117,20 +118,16 @@ async function claims(root, api, one = "") {
   cf.addEventListener("change", () => { f.confidence = cf.value; go(); });
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { f.q = search.value.trim(); go(); }, 250); });
 
-  const text = h("textarea", { id: "n-claim", rows: 2, placeholder: "The statement, as precisely as you can state it" });
-  const nst = h("select", { id: "n-st" }, opt(STATUS, false)), ncf = h("select", { id: "n-cf" }, opt(CONF, false));
-  const basis = h("input", { id: "n-basis", size: 50, placeholder: "how it is known: the document, or the command that was run" });
-  const nev = h("input", { id: "n-ev", size: 24, placeholder: "EV-0001; EV-0002" });
-  const nfind = findingPicker(api);
-  const msg = h("p", { class: "msg", role: "status" });
-  const add = h("button", { class: "primary" }, "Add claim");
+  const form = claimForm(api, null);
+  const msg = h("p", { class: "msg", role: "status" }), add = addBtn("Add claim", "primary"), panel = addPanel("Add a claim");
   add.addEventListener("click", async () => {
-    try { await api.post("/api/claims", { claim: text.value, status: nst.value, confidence: ncf.value, basis: basis.value, source_evidence: nev.value, finding_ids: nfind.ids() }); text.value = basis.value = nev.value = ""; nfind.el.replaceWith(Object.assign(nfind, findingPicker(api)).el); msg.className = "msg ok"; msg.textContent = "Added."; go(); }
+    add.disabled = true;
+    try { await api.post("/api/claims", form.value()); form.reset(); msg.className = "msg ok"; msg.textContent = "Added."; go(); }
     catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
+    add.disabled = false;
   });
-  root.append(summary,
-    h("details", { class: "gap" }, h("summary", {}, "Add a claim"), h("p", { class: "small" }, "A claim can be marked supported only with a basis and the evidence it rests on; otherwise leave it as a draft."),
-      h("div", { class: "form" }, h("label", { for: "n-claim" }, "Claim"), text, h("label", { for: "n-st" }, "Status"), nst, h("label", { for: "n-cf" }, "Confidence"), ncf, h("label", { for: "n-basis" }, "Basis"), basis, h("label", { for: "n-ev" }, "Evidence"), nev, h("label", {}, "Findings it rests on"), nfind.el), add, msg),
+  panel.lastChild.append(h("p", { class: "small" }, "A claim can be marked supported only with a basis and the evidence it rests on; otherwise leave it as a draft."), form.el, h("div", { class: "btnrow" }, add), msg);
+  root.append(summary, panel,
     h("div", { class: "filters" }, h("div", {}, h("label", { for: "c-st" }, "Status"), st), h("div", {}, h("label", { for: "c-cf" }, "Confidence"), cf), h("div", {}, h("label", { for: "c-q" }, "Search"), search)),
     h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: "Ref", key: "ref" }, { label: "Claim", key: "claim" }, { label: "Status", key: "status" }, { label: "Confidence", key: "confidence" }, { label: "About", key: "subject" }, { label: "Evidence" }, { label: "Date", key: "updated" }], f, load), body)), pg);
 
@@ -141,21 +138,88 @@ async function claims(root, api, one = "") {
     body.replaceChildren(...(d.rows.length ? d.rows.map((r) => {
       const s = h("select", { "aria-label": "Status of " + r.ref }, STATUS.map((v) => h("option", { value: v, selected: v === r.status }, v)));
       const c = h("select", { "aria-label": "Confidence of " + r.ref }, CONF.map((v) => h("option", { value: v, selected: v === r.confidence }, v)));
-      const note = h("div", { class: "small" });
-      const save = async (body) => { try { await api.put("/api/claims/" + r.id, body); note.textContent = "saved"; } catch (e) { note.textContent = e.message; note.className = "small warnflag"; load(); } };
-      s.addEventListener("change", () => save({ status: s.value })); c.addEventListener("change", () => save({ confidence: c.value }));
-      return h("tr", {}, h("td", {}, r.ref),
+      const note = h("div", { class: "small", role: "status" });
+      const save = async (body) => { try { await api.put("/api/claims/" + r.id, body); note.textContent = "saved"; } catch (e) { note.textContent = e.message; note.className = "small warnflag"; s.value = r.status; c.value = r.confidence; return false; } return true; };
+      s.addEventListener("change", async () => { if (await save({ status: s.value })) r.status = s.value; }); c.addEventListener("change", async () => { if (await save({ confidence: c.value })) r.confidence = c.value; });
+      const edit = h("button", { class: "secondary", type: "button", "aria-label": "Edit " + r.ref }, "Edit");
+      const row = h("tr", {}, h("td", {}, r.ref),
         h("td", { class: "cell-title" }, r.claim, h("details", {}, h("summary", {}, "basis"), r.basis ? md(r.basis, "small") : h("div", { class: "guess" }, "no basis recorded"), r.result ? md("**Result:** " + r.result, "small") : ""),
-          h("details", {}, h("summary", {}, `findings (${r.findings.length})`), (() => {
-            const fm = h("div", { class: "small", role: "status" });
-            const pick = findingPicker(api, r.findings, async () => {
-              try { await api.put(`/api/claims/${r.id}/findings`, { finding_ids: pick.ids() }); fm.textContent = "saved"; } catch (e) { fm.textContent = e.message; }
-            });
-            return h("div", {}, pick.el, fm);
-          })()), commentsToggle(api, "claim", r.id)),
-        h("td", {}, s, note), h("td", {}, c), h("td", {}, r.subject_entity_id ? h("a", { href: "#entities/" + r.subject_entity_id }, r.subject) : ""), h("td", {}, evLinks(r.source_evidence)), h("td", { class: "small", title: r.created ? "created " + r.created : "" }, r.updated || r.created || ""));
+          h("details", {}, h("summary", {}, `findings (${r.findings.length})`), r.findings.length ? h("ul", { class: "runs" }, r.findings.map((x) => h("li", {}, h("a", { href: "#findings/" + x.id }, x.label || "(finding)")))) : h("p", { class: "small" }, "None linked. Use Edit to link the findings it rests on.")),
+          claimHistory(api, r.id), commentsToggle(api, "claim", r.id)),
+        h("td", {}, s, note), h("td", {}, c), aboutCell(r), h("td", {}, evLinks(r.source_evidence)), h("td", { class: "small", title: r.created ? "created " + r.created : "" }, r.updated || r.created || "", h("div", {}, edit)));
+      edit.addEventListener("click", () => row.replaceWith(editRow(r, row)));
+      return row;
     }) : [h("tr", {}, h("td", { colspan: 7, class: "empty" }, "No claims yet. Add one above, or import an evidence ledger."))]));
     pager(pg, f, d.total, PAGE, load);
   }
+  // The entity a claim is about, set right in the table: a link with "change", or an Add button when there is none.
+  function aboutCell(r) {
+    const cell = h("td", {}), err = h("div", { class: "msg err", role: "status" });
+    const draw = () => {
+      const open = r.subject_entity_id ? h("button", { class: "link", type: "button", "aria-label": "Change who " + r.ref + " is about" }, "change") : addBtn("Add", "link", { "aria-label": "Add who " + r.ref + " is about" });
+      open.addEventListener("click", () => {
+        const pick = entityPicker(api, { label: "About", create: true, initial: r.subject_entity_id ? { id: r.subject_entity_id, name: r.subject } : null, onChange: async (x) => {
+          try { await api.put("/api/claims/" + r.id, { subject_entity_id: x ? x.id : "" }); r.subject_entity_id = x ? x.id : null; r.subject = x ? x.name : ""; draw(); }
+          catch (e) { err.textContent = e.message; }
+        } });
+        const cancel = h("button", { class: "link", type: "button" }, "cancel"); cancel.addEventListener("click", draw);
+        cell.replaceChildren(pick.el, cancel, err); pick.el.querySelector("input").focus();
+      });
+      err.textContent = "";
+      cell.replaceChildren(r.subject_entity_id ? h("a", { href: "#entities/" + r.subject_entity_id }, r.subject) : "", " ", open);
+    };
+    draw();
+    return cell;
+  }
+  // Every part of a claim in one form, across the row it replaces.
+  function editRow(r, row) {
+    const form = claimForm(api, r), msg = h("p", { class: "msg", role: "status" });
+    const save = h("button", { class: "primary", type: "button" }, "Save"), cancel = h("button", { class: "secondary", type: "button" }, "Cancel");
+    const tr = h("tr", { class: "full" }, h("td", { colspan: 7 }, h("h3", {}, "Edit " + r.ref),
+      r.status === "supported" ? h("p", { class: "small" }, "This claim is marked supported. If you change what it says, check that the basis and evidence still show it, or set it back to draft.") : "", form.el, h("div", { class: "btnrow" }, save, cancel), msg));
+    cancel.addEventListener("click", () => { if (!form.changed() || confirm("Discard your changes to " + r.ref + "?")) tr.replaceWith(row); });
+    save.addEventListener("click", async () => {
+      save.disabled = true;
+      try { await api.put("/api/claims/" + r.id, form.value()); await load(); }
+      catch (e) { save.disabled = false; msg.className = "msg err"; msg.textContent = e.message; }
+    });
+    return tr;
+  }
   await load();
+}
+
+// The fields of a claim, for adding one (r null) and for editing: {el, value(), changed(), reset()}.
+let forms = 0;
+function claimForm(api, r) {
+  const id = "cl" + ++forms + "-", opt = (list, v) => list.map((x) => h("option", { value: x, selected: x === v }, x));
+  const text = h("textarea", { id: id + "claim", rows: 3, placeholder: "The statement, as precisely as you can state it" }, r?.claim || "");
+  const st = h("select", { id: id + "st" }, opt(STATUS, r?.status)), cf = h("select", { id: id + "cf" }, opt(CONF, r?.confidence));
+  const basis = h("textarea", { id: id + "basis", rows: 3, placeholder: "how it is known: the document, or the command that was run" }, r?.basis || "");
+  const result = h("textarea", { id: id + "result", rows: 2, placeholder: "what that showed (optional)" }, r?.result || "");
+  const ev = h("input", { id: id + "ev", placeholder: "EV-0001; EV-0002", value: r?.source_evidence || "" });
+  const slotA = h("div"), slotF = h("div");
+  let about, finds;
+  const pickers = () => {
+    about = entityPicker(api, { label: "About", create: true, initial: r?.subject_entity_id ? { id: r.subject_entity_id, name: r.subject } : null }); slotA.replaceChildren(about.el);
+    finds = findingPicker(api, r?.findings || []); slotF.replaceChildren(finds.el);
+  };
+  pickers();
+  const value = () => ({ claim: text.value.trim(), subject_entity_id: about.get()?.id || "", status: st.value, confidence: cf.value, basis: basis.value.trim(), result: result.value.trim(), source_evidence: ev.value.trim(), finding_ids: finds.ids() });
+  const start = JSON.stringify(value());
+  const el = h("div", { class: "form claimform" }, h("label", { for: id + "claim" }, "Claim"), text, h("label", {}, "About"), slotA, h("label", { for: id + "st" }, "Status"), st, h("label", { for: id + "cf" }, "Confidence"), cf,
+    h("label", { for: id + "basis" }, "Basis"), basis, h("label", { for: id + "result" }, "Result"), result, h("label", { for: id + "ev" }, "Evidence"), ev, h("label", {}, "Findings it rests on"), slotF);
+  return { el, value, changed: () => JSON.stringify(value()) !== start, reset: () => { text.value = basis.value = result.value = ev.value = ""; st.selectedIndex = cf.selectedIndex = 0; pickers(); } };
+}
+
+// What people changed on a claim, newest first; loaded when opened.
+function claimHistory(api, id) {
+  const list = h("ul", { class: "runs" }), d = h("details", {}, h("summary", {}, "edit history"), list);
+  const cut = (t) => { t = String(t || "(empty)"); return t.length > 220 ? t.slice(0, 220) + "…" : t; };
+  d.addEventListener("toggle", async () => {
+    if (!d.open) return;
+    const { rows } = await api.get(`/api/claims/${id}/history`);
+    list.replaceChildren(...(rows.length ? rows.map((x) => h("li", {}, h("span", { class: "small" }, x.at + (x.actor ? " · " + x.actor : "")), Object.entries(x.changes).map(([k, [a, b]]) => h("div", {}, h("strong", {}, k.replace("source_", "") + ": "), cut(a), " → ", cut(b)))))
+      : [h("li", { class: "small" }, "No edits made here yet.")]));
+  });
+  return d;
 }

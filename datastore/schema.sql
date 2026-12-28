@@ -643,3 +643,13 @@ CREATE TABLE IF NOT EXISTS case_synopsis (
   author  TEXT NOT NULL DEFAULT '',
   at      TEXT NOT NULL
 );
+
+-- Every change a person made to a claim: what the fields said before and after.
+CREATE TABLE IF NOT EXISTS claim_history (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  claim_id    TEXT NOT NULL REFERENCES claims(id) ON DELETE CASCADE,
+  changed_at  TEXT NOT NULL,
+  actor       TEXT NOT NULL DEFAULT '',
+  changes     TEXT NOT NULL                                   -- JSON: {field: [before, after]}; the entity is written by name
+);
+CREATE INDEX IF NOT EXISTS idx_claim_history ON claim_history(claim_id, id);

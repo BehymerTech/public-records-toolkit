@@ -15,6 +15,19 @@ What every page of the web UI uses, so they look and behave alike. The styles ar
 - Give every button `type: "button"` unless it submits a form.
 - Disable a button while its request runs, and enable it again if the request fails.
 
+## Adding things
+Anything that adds a record, a row, a person or a file carries the circled plus (+), so it can be found at a glance. The three pieces are in `ui/static/add.js`; never build an Add button by hand.
+
+| Piece | Use |
+|---|---|
+| `addPanel("Add a claim", form)` | The fold-out that holds a form for adding. It looks like a button; the plus turns into a cross while it is open. It sits above the list it adds to. |
+| `addBtn("Add claim", "primary")` | The button that does the adding. `primary` in its own form, `secondary` (the default) beside fields, `link` inside a table row or text. |
+| `entityPicker(api, { label, types, initial, create, onChange })` | Choosing a person, business, address or account. `create: true` also offers **Add a new entity**, for when the case does not hold it yet. |
+
+- The words are always "Add" and what: *Add a rule* on the fold-out, *Add rule* on the button. Not *New*, *Create*, *Record* or a bare *+*.
+- After adding, the form empties, the list shows the new item, and a message says it was added.
+- Editing uses a button that says **Edit**, and **Save** and **Cancel** in the form. An empty value that can be set shows **Add**; one that is set shows **change**.
+
 ## Rows of buttons
 - Buttons that belong together go in `h("div", { class: "btnrow" }, save, preview, cancel)`. The row spaces them, keeps them level, gives them the same least width and wraps on a phone. Do not put `" "` between them.
 - Order: the main action first, then the others, then **Cancel** or **Delete** last.

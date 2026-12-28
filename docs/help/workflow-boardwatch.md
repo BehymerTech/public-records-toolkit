@@ -5,7 +5,7 @@
 ## Steps
 1. Open **Collect > Board watch**.
 2. Under **Saved searches**, add the names and words to look for. A name ("Orla Quennell" or "Quennell, Orla") is also found as *Quennell, Orla*, *Quennell Orla* and *Orla J. Quennell*, with a hyphen or a space in a double surname, and under the name variants recorded on the Sweeps tab. Words ("settlement agreement") are found as written. Case is ignored. Searches are shared by every watch; **pause** one to stop looking for it.
-3. Open **New watch**: a short name, the portal, the site and (BoardDocs) the committee id, and the first meeting date to read (default: 60 days ago). **Create watch.**
+3. Open **Add a watch**: a short name, the portal, the site and (BoardDocs) the committee id, and the first meeting date to read (default: 60 days ago). **Add watch.**
 4. **Check now.** Each new meeting is filed as evidence: its agenda and every file the agenda links to (HR lists, contracts, exhibits; on Diligent, the Google Sheets the agenda links to), each with its text and SHA-256. The saved searches run over that text.
 5. A meeting that mentions a saved search opens a sub-task under the watch's Triage task (`WATCH-<name>`), listing each mention: the search, the file, the page, the line and a link to the source.
 6. Set **Check** to *daily* or *weekly* to keep watching.

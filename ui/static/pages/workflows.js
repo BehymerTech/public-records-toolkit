@@ -2,6 +2,7 @@
 // every workflow in the case. The pictures come from /api/workflows, built from the saved connector configs, the pipeline definitions and the
 // run history, so nothing here is drawn by hand: a new config or pipeline appears on its own.
 import { h, evLinks, tabs } from "/app.js";
+import { addBtn, addPanel } from "/add.js";
 import { icon } from "/icons.js";
 import { captureForm } from "/capture.js";
 
@@ -21,7 +22,7 @@ async function workflowEditor(api, saved) {
   const starter = (cid) => { const c = info.connectors.find((x) => x.id === cid); return inputsText(Object.fromEntries((c ? c.inputs : []).filter((i) => i.required && DEFAULTS[i.name]).map((i) => [i.name, DEFAULTS[i.name]]))); };
   async function load(pick) {
     info = await api.get("/api/pipelines");
-    const sel = h("select", { "aria-label": "Workflow to edit" }, info.pipelines.map((p) => h("option", { value: p.name, selected: p.name === pick }, p.title + " (" + p.name + ")")), h("option", { value: "", selected: pick === "" }, "+ New workflow"));
+    const sel = h("select", { "aria-label": "Workflow to edit" }, info.pipelines.map((p) => h("option", { value: p.name, selected: p.name === pick }, p.title + " (" + p.name + ")")), h("option", { value: "", selected: pick === "" }, "+ Add a workflow"));
     sel.addEventListener("change", () => { msg.textContent = ""; load(sel.value); });
     cur = pick === "" ? { name: "", title: "", match: ["*.pdf"], stages: [{ id: "text", connector: "tool-pdf-ocr", inputs: { file: "{file}", work_dir: "{work_dir}" } }, { id: "evidence", connector: "tool-file-evidence", inputs: { file: "{file}", work_dir: "{work_dir}", provided_by: "{provided_by}", source_url: "{source_url}" } }] }
       : structuredClone(info.pipelines.find((p) => p.name === (pick || info.pipelines[0].name)));
@@ -45,9 +46,9 @@ async function workflowEditor(api, saved) {
       return h("tr", {}, h("td", {}, String(i + 1)), h("td", {}, sid), h("td", {}, conn, hint), h("td", {}, ins),
         h("td", {}, mk("up", () => { if (i) [cur.stages[i - 1], cur.stages[i]] = [cur.stages[i], cur.stages[i - 1]]; }), " ", mk("down", () => { if (i < cur.stages.length - 1) [cur.stages[i + 1], cur.stages[i]] = [cur.stages[i], cur.stages[i + 1]]; }), " ", mk("remove", () => cur.stages.splice(i, 1))));
     });
-    const addStage = h("button", { class: "secondary", type: "button" }, "Add stage");
+    const addStage = addBtn("Add stage");
     addStage.addEventListener("click", () => { rowsSync.forEach((f) => f && f()); const c = info.connectors[0]; cur.stages.push({ id: "stage" + (cur.stages.length + 1), connector: c.id, inputs: Object.fromEntries(starter(c.id).split("\n").filter(Boolean).map((l) => l.split("="))) }); draw(sel); });
-    const save = h("button", { class: "primary", type: "button" }, isNew ? "Create workflow" : "Save changes"), del = h("button", { class: "link", type: "button" }, "Delete workflow");
+    const save = h("button", { class: "primary", type: "button" }, isNew ? "Add workflow" : "Save changes"), del = h("button", { class: "link", type: "button" }, "Delete workflow");
     save.addEventListener("click", async () => {
       rowsSync.forEach((f) => f && f());
       const body = { name: name.value.trim(), title: title.value, match: match.value.split(/[,\s]+/).filter(Boolean), stages: cur.stages };
@@ -160,7 +161,7 @@ async function renderMain(root, api) {
     h("h3", {}, "Dropbox"), drop, h("div", {}, runBtn), msg,
     h("h3", {}, "Capture a web page or social media page"), captureForm(api, { onStart: () => setTimeout(refresh, 1200), note: "The same workflow is under Connectors as tool-web-capture; save it there with a schedule to watch a page for changes.", onDone: () => setTimeout(refresh, 1500) }),
     boxArea, history,
-    h("details", { class: "gap" }, h("summary", {}, "Create or edit a workflow"), h("p", { class: "small" }, "A workflow decides which dropped files it takes and which connectors read and file them. Changes apply to the next file."), await workflowEditor(api, () => refresh())),
+    addPanel("Add or edit a workflow", h("p", { class: "small" }, "A workflow decides which dropped files it takes and which connectors read and file them. Changes apply to the next file."), await workflowEditor(api, () => refresh())),
     h("h3", { class: "gap" }, "Workflow pictures"), h("p", { class: "small" }, "Generated from your saved connector configs and pipelines and their run history."), flowsBox);
   await refresh();
 }

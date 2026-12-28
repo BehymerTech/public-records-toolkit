@@ -1,6 +1,7 @@
 // Actions page: records requests, outreach, drafts and follow-ups. Statuses are guesses until a person confirms them.
 import { leave } from "/effects.js";
 import { icon } from "/icons.js";
+import { addBtn } from "/add.js";
 import { speakButton } from "/speak.js";
 import { h, qs, evLinks, sortHead, commentsPanel, md, confidenceTag, richPaste, growable } from "/app.js";
 
@@ -396,7 +397,7 @@ export async function render(root, api, arg = "") {
   }
   function commentBtn(a) {
     const n = counts[a.id] || 0;
-    const b = h("button", { class: "link", type: "button", "aria-expanded": "false", title: "Show and add comments" }, n ? `Comments (${n})` : "Add comment");
+    const b = h("button", { class: "link", type: "button", "aria-expanded": "false", title: "Show and add comments" }, n ? `Comments (${n})` : [icon("plus", 14), h("span", {}, "Add comment")]); if (!n) b.classList.add("addbtn");
     b.addEventListener("click", () => {
       const tr = b.closest("tr"), next = tr.nextElementSibling;
       if (next && next.classList.contains("commentrow")) { next.remove(); b.setAttribute("aria-expanded", "false"); return; }
@@ -493,7 +494,7 @@ async function detail(root, api, id) {
   const date = h("input", { id: "ev-date", type: "date", value: new Date().toISOString().slice(0, 10) });
   const text = h("input", { id: "ev-text", size: 50, placeholder: "what the letter or email said" });
   const evid = h("input", { id: "ev-ev", size: 12, placeholder: "EV-0000" });
-  const add = h("button", { class: "primary" }, "Add to history");
+  const add = addBtn("Add to history", "primary");
   add.addEventListener("click", async () => {
     try { await api.post(`/api/actions/${id}/events`, { kind: kinds.value, date: date.value, summary: text.value, source_evidence: evid.value }); root.replaceChildren(); await detail(root, api, id); }
     catch (e) { say(e.message, false); }
@@ -519,6 +520,7 @@ async function detail(root, api, id) {
   }
   const redo = async () => { root.replaceChildren(); await detail(root, api, id); };
   const setParent = async (child, parent) => { try { await api.put(`/api/actions/${child}/parent`, { parent }); await redo(); } catch (e) { say(e.message, false); } };
+  const addLink = (t, fn) => { const b = addBtn(t, "link"); b.addEventListener("click", fn); return b; };
   const linkBtn = (t, fn, title = "") => { const b = h("button", { class: "link", type: "button", title }, t); b.addEventListener("click", fn); return b; };
   const partOf = h("dd", {}, a.parent_id ? h("a", { href: "#triage/" + a.parent_id }, `${a.parent_ref}: ${a.parent_title}`) : h("span", { class: "small" }, "not part of another task"), " ",
     linkBtn(a.parent_id ? "change" : "track under a task…", async () => { const p = await askTask(api); if (p) setParent(id, p); }), a.parent_id ? [" · ", linkBtn("take it out", () => setParent(id, ""))] : "");
@@ -528,7 +530,7 @@ async function detail(root, api, id) {
       h("tbody", {}, kids.map((k) => h("tr", {}, h("td", {}, h("a", { href: "#triage/" + k.id }, k.ref)), h("td", {}, h("a", { href: "#triage/" + k.id }, k.title), k.to_name ? h("div", { class: "small" }, "To " + k.to_name) : "", k.child_count ? h("div", { class: "small" }, `${k.child_count} sub-task${k.child_count === 1 ? "" : "s"} of its own`) : ""),
         h("td", {}, h("span", { class: "badge " + k.status }, SLABEL(k.status)), h("div", { class: "small" }, k.owner_why || "")), h("td", { class: "small" }, k.sent_date || ""),
         h("td", {}, linkBtn("take out", () => setParent(k.id, ""), "Take this sub-task out of this task (it stays in Triage)"))))))) : h("p", { class: "small" }, "None. Sub-tasks are tracked under this task: their own status and history stay theirs."),
-    h("p", {}, linkBtn("add a sub-task…", async () => { const c = await askTask(api, "Which task goes under this one?"); if (!c) return; try { await api.post(`/api/actions/${id}/children`, { child: c }); await redo(); } catch (e) { say(e.message, false); } })));
+    h("p", {}, addLink("Add a sub-task…", async () => { const c = await askTask(api, "Which task goes under this one?"); if (!c) return; try { await api.post(`/api/actions/${id}/children`, { child: c }); await redo(); } catch (e) { say(e.message, false); } })));
   if (a.ref === "NEW-RECORDS") import("/newrecords.js").then(({ newRecordsBlock }) => picks.replaceChildren(newRecordsBlock(api))).catch(() => {});
   root.replaceChildren(h("a", { class: "back", href: "#triage" }, "← Triage"), h("h2", {}, `${a.ref}: ${a.title}`), review, picks,
     h("dl", { class: "kv" }, h("dt", {}, "Kind"), h("dd", {}, KINDS[a.kind] || a.kind), h("dt", {}, "To"), h("dd", {}, a.to_name || ""), h("dt", {}, "Sent"), h("dd", {}, (a.sent_date || "") + (a.age_days != null ? ` (${a.age_days} days ago)` : "")),

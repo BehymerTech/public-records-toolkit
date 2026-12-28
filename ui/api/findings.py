@@ -1,7 +1,8 @@
 """API for the Findings page: findings about people and organizations, and the claims the work relies on."""
-import re
+import json, re, time
 from datastore import findings as findings_mod, store
 from . import _db
+from .. import who
 
 CLEARED = "(f.category IN ('cleared','not-needed') OR f.status='cleared')"      # same meaning as the Cleared tag rule
 CLAIM_STATUS = ("draft", "supported", "disputed", "retracted")
@@ -140,6 +141,8 @@ def register(routes, ctx):
             return 400, {"error": err}
         con = store.connect(_db.path(ctx))
         try:
+            if b.get("subject_entity_id") and not con.execute("SELECT 1 FROM entities WHERE id=?", (str(b["subject_entity_id"]),)).fetchone():
+                return 400, {"error": "no such entity"}
             n = con.execute("SELECT COUNT(*) FROM claims WHERE loaded_from='ui'").fetchone()[0] + 1
             while con.execute("SELECT 1 FROM claims WHERE loaded_from='ui' AND ref=?", (f"C-{n:04d}",)).fetchone():
                 n += 1
@@ -183,24 +186,64 @@ def register(routes, ctx):
         finally:
             con.close()
 
+    def subject_name(con, eid):
+        r = con.execute("SELECT name FROM entities WHERE id=?", (eid,)).fetchone() if eid else None
+        return r[0] if r else ""
+
     def edit_claim(ctx, m, body, q=None):
+        """Change any part of a claim; only the fields given are touched. What changed is kept in its history."""
         b = body or {}
         con = store.connect(_db.path(ctx))
         try:
-            row = con.execute("SELECT status, basis, source_evidence FROM claims WHERE id=?", (m.group(1),)).fetchone()
+            cols = ("claim", "status", "confidence", "basis", "result", "source_evidence", "subject_entity_id")
+            row = con.execute(f"SELECT {','.join(cols)} FROM claims WHERE id=?", (m.group(1),)).fetchone()
             if row is None:
                 return 404, {"error": "no such claim"}
-            status = b.get("status", row[0]); conf = b.get("confidence")
-            basis, ev = b.get("basis", row[1]), b.get("source_evidence", row[2])
-            if status not in CLAIM_STATUS or (conf is not None and conf not in CONFIDENCE):
+            old = dict(zip(cols, row))
+            new = {**old, **{k: str(b[k] if b[k] is not None else "").strip() for k in cols if k in b}}
+            new["subject_entity_id"] = new["subject_entity_id"] or None
+            if not new["claim"] or len(new["claim"]) > 10000:
+                return 400, {"error": "claim text is required (up to 10000 characters)"}
+            if new["status"] not in CLAIM_STATUS or new["confidence"] not in CONFIDENCE:
                 return 400, {"error": "unknown status or confidence"}
-            err = check(status, basis, ev)
-            if err:
+            for k, most in (("basis", 4000), ("result", 4000), ("source_evidence", 400)):
+                if new[k] != old[k] and len(new[k]) > most:
+                    return 400, {"error": f"{k.replace('source_', '')} is too long (at most {most:,} characters)"}
+            # an imported claim may name its source in words; what is written here must be evidence ids
+            if new["source_evidence"] != old["source_evidence"] and new["source_evidence"] and not re.fullmatch(r"EV-\d{4}(;\s*EV-\d{4})*", new["source_evidence"]):
+                return 400, {"error": "evidence must be EV ids like EV-0001; EV-0002"}
+            if new["subject_entity_id"] and new["subject_entity_id"] != old["subject_entity_id"] and not con.execute("SELECT 1 FROM entities WHERE id=?", (new["subject_entity_id"],)).fetchone():
+                return 400, {"error": "no such entity"}
+            err = check(new["status"], new["basis"], new["source_evidence"])
+            if err and any(new[k] != old[k] for k in ("status", "basis", "source_evidence")):      # an imported claim may already lack one: its other fields can still be changed
                 return 400, {"error": err}
-            con.execute("UPDATE claims SET status=?, confidence=COALESCE(?,confidence), basis=?, source_evidence=?, updated=? WHERE id=?",
-                        (status, conf, str(basis)[:4000], str(ev)[:400], store.today(), m.group(1)))
+            changes = {k: [old[k], new[k]] for k in cols if (old[k] or "") != (new[k] or "")}
+            if "subject_entity_id" in changes:
+                changes["about"] = [subject_name(con, x) for x in changes.pop("subject_entity_id")]
+            if "finding_ids" in b:
+                was = {r[0] for r in con.execute("SELECT finding_id FROM claim_findings WHERE claim_id=?", (m.group(1),))}
+                now = {str(i) for i in b["finding_ids"] or []}
+                if was != now:
+                    try:
+                        set_findings(con, m.group(1), b["finding_ids"])
+                    except ValueError as e:
+                        con.rollback()
+                        return 400, {"error": str(e)}
+                    changes["findings"] = [f"{len(was)} linked", f"{len(now)} linked"]
+            if changes:
+                con.execute(f"UPDATE claims SET {','.join(c + '=?' for c in cols)}, updated=? WHERE id=?", (*(new[c] for c in cols), store.today(), m.group(1)))
+                con.execute("INSERT INTO claim_history(claim_id,changed_at,actor,changes) VALUES (?,?,?,?)", (m.group(1), time.strftime("%Y-%m-%d %H:%M"), who.name(), json.dumps(changes, ensure_ascii=False)))
             con.commit()
-            return 200, {"id": m.group(1), "status": status}
+            return 200, {"id": m.group(1), "status": new["status"], "changed": sorted(changes), "subject": subject_name(con, new["subject_entity_id"])}
+        finally:
+            con.close()
+
+    def claim_history(ctx, m, body, q=None):
+        con = _db.ro(ctx)
+        if con is None:
+            return 404, {"error": "no datastore"}
+        try:
+            return 200, {"rows": [{"at": r[0], "actor": r[1], "changes": json.loads(r[2])} for r in con.execute("SELECT changed_at, actor, changes FROM claim_history WHERE claim_id=? ORDER BY id DESC", (m.group(1),))]}
         finally:
             con.close()
 
@@ -213,4 +256,5 @@ def register(routes, ctx):
     routes.add("GET", r"/api/claims", claims)
     routes.add("POST", r"/api/claims", add_claim)
     routes.add("PUT", r"/api/claims/([0-9a-f-]{36})", edit_claim)
+    routes.add("GET", r"/api/claims/([0-9a-f-]{36})/history", claim_history)
     routes.add("PUT", r"/api/claims/([0-9a-f-]{36})/findings", claim_findings)
