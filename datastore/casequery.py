@@ -1,11 +1,11 @@
 """Read-only questions about a case: full-text search of the evidence, one record with everything the case holds on it, records by the entity query language,
 an evidence item's text a page at a time, chains of connections between two records, and the case's handling rules. Used by tools/case_query.py, which the
-AI pass may run, and by aiqueue.context. Opens nothing for writing; birth dates are left out; withheld words are replaced by scrub()."""
+AI pass may run, and by aiqueue.context. Opens nothing for writing; full dates of birth are left out (birth years are given); withheld words are replaced by scrub()."""
 import re, sqlite3
 from collections import deque
 from pathlib import Path
 
-NO_FIELDS = ("birth_date", "birth_year")
+NO_FIELDS = ("birth_date",)          # the full date is protected; a birth year is ordinary and tells same-name people apart
 EV = re.compile(r"EV-\d{4}")
 
 def connect(case):

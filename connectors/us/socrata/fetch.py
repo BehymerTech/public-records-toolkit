@@ -6,7 +6,7 @@ import datetime as dt, json, os, re, sys, time, urllib.error, urllib.parse, urll
 
 UA = "public-records-toolkit/1.0 (https://github.com/BehymerTech/public-records-toolkit)"
 TIMEOUT, PAGE = 60, 1000
-DROP_KEY = re.compile(r"(ssn|social_sec|birth|dob|phone|e_?mail)", re.I)
+DROP_KEY = re.compile(r"(ssn|social_sec|(?<!year_of_)(?<!year of )birth(?![ _]?year)|dob|phone|e_?mail)", re.I)
 
 def get(domain, dataset, params):
     time.sleep(1.0)

@@ -12,7 +12,7 @@ class Narrative(unittest.TestCase):
         self.p = store.add_entity(self.con, "Person", "Jane Roe", "Board member; my own note.", "EV-0001")
         self.org = store.add_entity(self.con, "Business", "Example Schools", "", "")
         store.add_fact(self.con, self.p, "role", "Board member", date="2024-01-01", evidence="EV-0001")
-        store.add_fact(self.con, self.p, "birth_date", "1970-01-01")
+        store.add_fact(self.con, self.p, "birth_date", "1970-01-01"); store.add_fact(self.con, self.p, "birth_year", "1970")
         self.con.execute("INSERT INTO links(id,a_entity_id,b_entity_id,kind,status,basis,source_evidence) VALUES (?,?,?,?,?,?,?)",
                          (store.new_id(), self.p, self.org, "board member of", "rumored", "heard secondhand", "EV-0001"))
         self.con.execute("INSERT INTO evidence(ev_id,slug,title,folder) VALUES ('EV-0001','x','Board minutes','x')")
@@ -29,14 +29,14 @@ class Narrative(unittest.TestCase):
         with self.assertRaises(LookupError):
             narrative.send(self.con, "nope")
 
-    def test_the_ai_pass_gets_the_record_and_its_ties_but_not_the_birth_date(self):
+    def test_the_ai_pass_gets_the_record_and_its_ties_with_the_birth_year_but_not_the_full_date(self):
         narrative.send(self.con, self.p); self.con.commit()
         [t] = aiqueue.claim(self.con)
         ctx = t["narrative_context"]
         self.assertEqual(ctx["name"], "Jane Roe")
         self.assertEqual(ctx["connections"][0]["status"], "rumored")
         self.assertEqual(ctx["evidence_titles"][0]["title"], "Board minutes")
-        self.assertNotIn("birth_date", json.dumps(ctx["facts"]))
+        self.assertNotIn("1970-01-01", json.dumps(ctx)); self.assertIn("birth_year", [f["field"] for f in ctx["facts"]])
         self.assertNotIn("subject_facts", t)
 
     def test_submit_puts_a_dated_ai_block_in_the_description_and_a_new_one_replaces_it(self):

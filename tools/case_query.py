@@ -9,7 +9,7 @@
     case_query.py <case> path "<name or id>" "<name or id>" [--depth N]   the shortest chains of recorded connections between two records (default depth 3)
     case_query.py <case> rules                              the case's handling rules (internal only, rumor, withheld words, ...)
 
-The database is opened read-only: nothing here can change the case. Birth dates are left out; words the case withholds are shown as [withheld]."""
+The database is opened read-only: nothing here can change the case. Full dates of birth are left out (birth years are given); words the case withholds are shown as [withheld]."""
 import json, sys
 from pathlib import Path
 

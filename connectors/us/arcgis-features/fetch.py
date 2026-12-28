@@ -11,7 +11,7 @@ TIMEOUT, PAGE = 60, 500
 OWNER_F = ("OWNER", "OWNER1", "OWNERNAME", "OWNER_NAME", "OWN_NAME", "OWNNAME", "TAXPAYER", "OWNER_1")
 ADDR_F = ("SITEADDRESS", "SITE_ADDRESS", "SITEADDR", "SITUS", "SITUSADDRESS", "PROP_ADDR", "PROPADDR", "PROPERTY_ADDRESS", "FULLADDR", "FULL_ADDRESS", "ADDRESS", "LOCADDR", "ADDR")
 PARCEL_F = ("PARCELID", "PARCEL_ID", "PARCELNO", "PARCEL", "PIN", "APN", "PARCEL_NUMBER", "PARCELNUMBER", "PID", "TAXID")
-DROP_KEY = re.compile(r"(phone|e-?mail|ssn|birth|dob)", re.I)
+DROP_KEY = re.compile(r"(phone|e-?mail|ssn|(?<!year_of_)(?<!year of )birth(?![ _]?year)|dob)", re.I)
 UNRESTRICTED = re.compile(r"^\s*\(?\s*(1\s*=\s*1|true|\*)\s*\)?\s*$", re.I)
 
 def get(url, params):

@@ -1,7 +1,7 @@
 """API for the Share page: build a bundle of chosen people, facts and their original documents to hand to someone else.
 
 The toolkit never sends anything. It builds the bundle (a summary in Markdown, a manifest with hashes, and the original files) and the
-person sends it with their own mail program or device sharing. Birth dates are left out unless asked for. See ui/static/pages/share.js."""
+person sends it with their own mail program or device sharing. Full dates of birth are left out unless asked for (birth years are not). See ui/static/pages/share.js."""
 import csv, datetime, hashlib, io, json, re, shutil, uuid, zipfile
 from ui.responses import Raw
 from datastore import caserules
@@ -10,7 +10,7 @@ from . import _db
 MAX_FACTS, MAX_EVIDENCE, MAX_BYTES, HARD_MB = 300, 40, 100 * 1024 * 1024, 500
 MAX_LINKS = 200
 BIG_CAPTURE = 100 * 1024 * 1024     # a web capture (.wacz) larger than this is left out unless large captures are asked for
-BIRTH = ("birth_date", "birth_year")
+BIRTH = ("birth_date",)          # the full date only: a birth year is shared like any other fact
 EV_RE = re.compile(r"EV-\d{4}")
 
 def _ids(v, limit):

@@ -158,7 +158,7 @@ export async function render(root, api, arg = "") {
 
   root.append(h("h2", {}, "Share"), tabs("#share", [["", "Records"], ["packet", "Packet from findings"]], "", "Share sections"), h("p", { class: "small" }, "Choose entities, then the facts and connections to include. The cited originals can come along. You get a summary, a hash manifest and the original files; you send them yourself."),
     h("div", {}, h("label", { for: "s-q" }, "Add"), find), hits, people,
-    h("div", { class: "optlist" }, h("label", { class: "check", for: "s-orig" }, orig, "Include the original documents the facts cite"), h("label", { class: "check", for: "s-birth" }, birth, "Include birth dates (left out by default)"),
+    h("div", { class: "optlist" }, h("label", { class: "check", for: "s-orig" }, orig, "Include the original documents the facts cite"), h("label", { class: "check", for: "s-birth" }, birth, "Include full dates of birth (left out by default)"),
       h("label", { class: "check", for: "s-full" }, full, "Include large web captures (over 100 MB; left out by default)"), h("label", { for: "s-mb" }, "Size limit in MB (up to 500)"), maxMb),
     h("div", { class: "fieldblock" }, h("h3", {}, "Write-up and evidence"), h("p", { class: "small" }, "Optional: give the share a title and a write-up, and list evidence items by id (one per line, with a note on why each is there). Saved shares keep the zip exactly as built."),
       h("div", {}, h("label", { for: "s-title" }, "Title"), " ", titleBox), h("div", {}, h("label", { for: "s-narr" }, "Write-up")), narrBox, h("div", {}, h("label", { for: "s-ev" }, "Evidence")), evBox),

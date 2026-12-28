@@ -7,7 +7,7 @@ import datetime as dt, json, os, re, sys, time, urllib.error, urllib.parse, urll
 
 UA = "public-records-toolkit/1.0"          # still names the tool; Legistar's firewall refuses a User-Agent that contains a URL
 PAGE, MAX_PAGES, TIMEOUT = 1000, 5, 60
-DROP_KEY = re.compile(r"(phone|email|ssn|birth|dob)", re.I)
+DROP_KEY = re.compile(r"(phone|email|ssn|(?<!year_of_)(?<!year of )birth(?![ _]?year)|dob)", re.I)
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 
 def clean(o):

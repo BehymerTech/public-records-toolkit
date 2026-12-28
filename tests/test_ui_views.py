@@ -885,6 +885,11 @@ class ShareApi(Base):
         self.assertNotIn("1970-01-01", p["markdown"]); self.assertEqual(p["skipped_birth"], 1)
         p = json.loads(self.post_raw("/api/share/preview", {"entity_ids": [pid], "fact_ids": ["bd-1"], "include_birth": True})[1])
         self.assertIn("1970-01-01", p["markdown"])
+        con = sqlite3.connect(self.db)
+        con.execute("INSERT INTO facts(id,entity_id,field,value,loaded_from,record_ref) VALUES ('by-1',?,'birth_year','1970','t','by')", (pid,))
+        con.commit(); con.close()
+        p = json.loads(self.post_raw("/api/share/preview", {"entity_ids": [pid], "fact_ids": ["by-1"]})[1])          # a birth year is an ordinary fact
+        self.assertIn("1970", p["markdown"]); self.assertEqual(p["skipped_birth"], 0)
         for bad in ({}, {"entity_ids": ["nope"]}, {"fact_ids": ["nope"]}, {"entity_ids": [pid], "fact_ids": ["x"] * 400}):
             self.assertEqual(self.post_raw("/api/share/preview", bad)[0], 400, bad)
         self.assertEqual(self.get("/api/share/facts/" + "0" * 8 + "-0000-0000-0000-" + "0" * 12)[0], 404)

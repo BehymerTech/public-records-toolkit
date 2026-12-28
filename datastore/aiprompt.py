@@ -59,7 +59,8 @@ which the case already holds and how they connect to the case's people. A connec
 The tool is read-only. Use nothing else to change the case: your proposals below are the only way anything is recorded.
 RULES. "case_rules" in each task are the investigator's standing rules: respect them in the write-up and in proposals. Propose nothing about a person listed
 as deceased. Label anything about a rumored connection as a rumor. Never repeat a withheld word ([withheld] in the text). Internal-only evidence may be
-used and cited inside the case.
+used and cited inside the case. A birth year is ordinary identifying information: compare it when you decide whether two records are the same person (a different year means
+two people; the same name and year supports a match but does not prove it), and state it when it matters. Never write a full date of birth, even when the evidence prints one: give the year only.
 {synopsis}
 
 TASKS:

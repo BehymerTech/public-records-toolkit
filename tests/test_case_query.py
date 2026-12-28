@@ -18,7 +18,7 @@ class CaseQuery(unittest.TestCase):
         self.nw = store.add_entity(con, "Business", "Northwind Tutoring LLC")
         self.gaz = store.add_entity(con, "Business", "Northwind Gazette")
         store.add_fact(con, self.orla, "role", "Treasurer", evidence="EV-9001")
-        store.add_fact(con, self.orla, "birth_date", "1970-01-01", evidence="EV-9001")
+        store.add_fact(con, self.orla, "birth_date", "1970-01-01", evidence="EV-9001"); store.add_fact(con, self.orla, "birth_year", "1970")
         con.execute("INSERT INTO links(id,a_entity_id,b_entity_id,kind,status,source_evidence) VALUES (?,?,?,?,?,?)", ("l1", self.orla, self.nw, "Owner", "confirmed", "EV-9001"))
         con.execute("INSERT INTO links(id,a_entity_id,b_entity_id,kind,status,source_evidence) VALUES (?,?,?,?,?,?)", ("l2", self.nw, self.gaz, "Advertiser", "unverified", "EV-9002"))
         ev(con, "EV-9001", "Riverton filing", "Orla Quennell, treasurer of Northwind Tutoring LLC, signed for the Riverton contract. Caller: Pell Vantry.")
@@ -40,11 +40,11 @@ class CaseQuery(unittest.TestCase):
         self.assertIn("[withheld]", self.cli("evidence", "EV-9001")["text"])
         self.assertEqual([r["name"] for r in self.cli("search", "Northwind")["records"]][:1], ["Northwind Gazette"])
 
-    def test_entity_holds_the_whole_record_but_no_birth_date(self):
+    def test_entity_holds_the_whole_record_with_the_birth_year_but_not_the_full_date(self):
         out = self.cli("entity", "orla quennell")
         self.assertEqual(out["name"], "Orla Quennell")
         self.assertEqual([c["other"] for c in out["connections"]], ["Northwind Tutoring LLC"])
-        self.assertNotIn("birth_date", [f["field"] for f in out["facts"]])
+        self.assertNotIn("1970-01-01", json.dumps(out)); self.assertIn(("birth_year", "1970"), [(f["field"], f["value"]) for f in out["facts"]])
         self.assertEqual(out["evidence_citing"][0]["ev_id"], "EV-9001")
         self.assertIn("matches", self.cli("entity", "Northwind"))                      # several records: the candidates, not a guess
 
