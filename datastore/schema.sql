@@ -202,6 +202,7 @@ CREATE TABLE IF NOT EXISTS findings (
   confidence      TEXT NOT NULL DEFAULT 'unrated',          -- unrated | low | medium | high
   basis           TEXT NOT NULL DEFAULT '',                 -- how it is known: the document, the command that was run
   result          TEXT NOT NULL DEFAULT '',                 -- what that showed
+  needs           TEXT NOT NULL DEFAULT '',                 -- what would settle it: the next check or document
   status_note     TEXT NOT NULL DEFAULT '',                 -- the status word as the source wrote it, when it is not one of ours
   status_manual   INTEGER NOT NULL DEFAULT 0,               -- 1 = a person set the status; a reload of the source file keeps it
   edited          INTEGER NOT NULL DEFAULT 0,               -- 1 = a person changed its text; a reload leaves it alone

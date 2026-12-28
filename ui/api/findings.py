@@ -20,17 +20,19 @@ def register(routes, ctx):
                 if q.get(k):
                     where.append(f"f.{k}=?"); args.append(q[k])
             asked_cleared = q.get("category") in ("cleared", "not-needed") or q.get("status") == "cleared"
+            if q.get("view") in ("work", "settled") and not (q.get("status") or q.get("id") or q.get("ref")):      # a status asked for by name shows whatever the view
+                where.append(f"f.status {'IN' if q['view'] == 'work' else 'NOT IN'} ({','.join('?' * len(fm.NEEDS_WORK))})"); args += fm.NEEDS_WORK
             if q.get("hide_cleared") == "1" and not asked_cleared:         # asking for the cleared ones always shows them
                 where.append(f"NOT {CLEARED}")
             if q.get("q"):
-                fields = ("e.name", "f.issue", "f.detail", "f.role", "f.basis", "f.ref")
+                fields = ("e.name", "f.issue", "f.detail", "f.role", "f.basis", "f.needs", "f.ref")
                 where.append("(" + " OR ".join(f"{x} LIKE ? ESCAPE '\\'" for x in fields) + ")"); args += [_db.like(q["q"])] * len(fields)
             w = "WHERE " + " AND ".join(where) if where else ""
             frm = "FROM findings f LEFT JOIN entities e ON e.id=f.entity_id"
             total = con.execute(f"SELECT COUNT(*) {frm} {w}", args).fetchone()[0]
             limit, offset = _db.intval(q.get("limit"), 50, 1, 200), _db.intval(q.get("offset"), 0, 0, 10**9)
             rows = [dict(r) for r in con.execute(
-                f"""SELECT f.id,f.ref,f.entity_id,e.name,f.category,f.status,f.status_note,f.confidence,f.role,f.issue,f.detail,f.basis,f.result,f.notified,f.source_evidence,f.tier,f.created,f.updated {frm} {w}
+                f"""SELECT f.id,f.ref,f.entity_id,e.name,f.category,f.status,f.status_note,f.confidence,f.role,f.issue,f.detail,f.basis,f.result,f.needs,f.notified,f.source_evidence,f.tier,f.created,f.updated {frm} {w}
                     {_db.order_by(q, SORTS, "f.updated DESC, f.ref DESC", "f.ref")} LIMIT ? OFFSET ?""", args + [limit, offset])]
             ids = [r["id"] for r in rows]
             links = {"rests_on": {}, "supports": {}}
@@ -43,8 +45,9 @@ def register(routes, ctx):
             for r in rows:
                 r["rests_on"], r["supports"] = links["rests_on"].get(r["id"], []), links["supports"].get(r["id"], [])
             facets = {k: dict(con.execute(f"SELECT {k}, COUNT(*) FROM findings GROUP BY {k} ORDER BY 2 DESC").fetchall()) for k in ("category", "status", "confidence")}
+            work = sum(n for k, n in facets["status"].items() if k in fm.NEEDS_WORK)
             cleared = con.execute(f"SELECT COUNT(*) FROM findings f WHERE {CLEARED}").fetchone()[0]
-            return 200, {"datastore": True, "rows": rows, "total": total, "limit": limit, "offset": offset, "facets": facets, "cleared_count": cleared, "statuses": list(fm.STATUSES), "confidences": list(fm.CONFIDENCE)}
+            return 200, {"datastore": True, "rows": rows, "total": total, "limit": limit, "offset": offset, "facets": facets, "cleared_count": cleared, "work_count": work, "settled_count": sum(facets["status"].values()) - work, "statuses": list(fm.STATUSES), "confidences": list(fm.CONFIDENCE)}
         finally:
             con.close()
 

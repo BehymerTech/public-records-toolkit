@@ -18,12 +18,13 @@ import argparse, csv, datetime, hashlib, json, re
 from pathlib import Path
 from . import store
 
+NEEDS_WORK = ("tip", "open", "disputed")                       # what the Findings page opens on; the rest are settled and stay on the record they are about
 STATUSES = ("tip", "open", "supported", "disputed", "retracted", "closed", "cleared")
 CONFIDENCE = ("unrated", "low", "medium", "high")
 MEANS = {"draft": "tip", "rumor": "tip", "rumored": "tip", "unverified": "tip", "allegation": "tip", "ok": "cleared", "resolved": "closed", "historical": "closed", "recorded": "closed", "done": "closed", "complete": "closed",
          "confirmed": "supported", "refuted": "disputed"}
-COLS = ("issue", "detail", "category", "status", "confidence", "role", "basis", "result", "source_evidence", "entity_id")
-MOST = {"issue": 10000, "detail": 10000, "category": 60, "role": 200, "basis": 4000, "result": 4000, "source_evidence": 400}
+COLS = ("issue", "detail", "category", "status", "confidence", "role", "basis", "result", "needs", "source_evidence", "entity_id")
+MOST = {"issue": 10000, "detail": 10000, "category": 60, "role": 200, "basis": 4000, "result": 4000, "needs": 1000, "source_evidence": 400}
 EVS = re.compile(r"EV-\d{4}(;\s*EV-\d{4})*")
 MAX_BATCH, MAX_RESTS = 500, 200
 
@@ -196,6 +197,8 @@ def migrate(con):
     have = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if "findings" not in have:
         return
+    if "needs" not in {r[1] for r in con.execute("PRAGMA table_info(findings)")}:
+        con.execute("ALTER TABLE findings ADD COLUMN needs TEXT NOT NULL DEFAULT ''")
     if "claims" in have or "finding_history" in have or "ref" not in {r[1] for r in con.execute("PRAGMA table_info(findings)")}:
         if con.in_transaction:
             con.commit()

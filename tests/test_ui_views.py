@@ -521,6 +521,15 @@ class FindingsClaims(Base):
         self.assertEqual(self.put(url, {"confidence": "high"})[0], 200)
         self.assertEqual(next(r for r in self.get("/api/findings?status=supported")[1]["rows"] if r["ref"] == "L-002")["confidence"], "high")
 
+    def test_the_list_splits_into_what_needs_work_and_what_is_settled(self):
+        d = self.get("/api/findings")[1]; w, s = self.get("/api/findings?view=work")[1], self.get("/api/findings?view=settled")[1]
+        self.assertEqual((w["total"], s["total"]), (d["work_count"], d["settled_count"])); self.assertEqual(w["total"] + s["total"], d["total"])
+        self.assertEqual({r["status"] for r in w["rows"]} - {"tip", "open", "disputed"}, set()); self.assertIn("supported", {r["status"] for r in s["rows"]})
+        self.assertGreaterEqual(self.get("/api/findings?view=work&status=supported")[1]["total"], 1)                 # a status asked for by name wins
+        r = next(x for x in w["rows"] if x["status"] == "open")
+        self.assertEqual(self.put(f"/api/findings/{r['id']}", {"needs": "the signed form"})[0], 200)
+        self.assertEqual([f["needs"] for f in self.get(f"/api/entities/{r['entity_id']}")[1]["findings"] if f["id"] == r["id"]], ["the signed form"])
+
     def test_add_finding_validation(self):
         for bad in ({"issue": ""}, {"issue": "x", "status": "supported"}, {"issue": "x", "source_evidence": "see the thing"}, {"issue": "x" * 10001}, {"issue": "x", "confidence": "sure"}):
             self.assertEqual(self.post("/api/findings", bad)[0], 400)

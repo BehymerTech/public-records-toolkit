@@ -114,7 +114,7 @@ def register(routes, ctx):
                           CASE WHEN l.a_entity_id=? THEN 'out' ELSE 'in' END AS direction
                    FROM links l JOIN entities o ON o.id=CASE WHEN l.a_entity_id=? THEN l.b_entity_id ELSE l.a_entity_id END
                    WHERE (l.a_entity_id=? OR l.b_entity_id=?) AND l.kind!='account of' ORDER BY o.name LIMIT 200""", (e["id"],) * 4)]
-            findings = [dict(r) for r in con.execute("SELECT id, ref, category, status, confidence, role, issue, detail, notified, source_evidence, tier FROM findings WHERE entity_id=? ORDER BY category, issue LIMIT 100", (e["id"],))]
+            findings = [dict(r) for r in con.execute("SELECT id, ref, category, status, confidence, role, issue, detail, notified, needs, source_evidence, tier FROM findings WHERE entity_id=? ORDER BY CASE WHEN status IN ('tip','open','disputed') THEN 0 ELSE 1 END, category, issue LIMIT 100", (e["id"],))]
             cited = sorted({x for src in [e["source_evidence"]] + [r[0] for r in con.execute("SELECT DISTINCT source_evidence FROM facts WHERE entity_id=?", (e["id"],))]
                             for x in EV_RE.findall(src or "")})[:300]
             evidence = [dict(r) for r in con.execute(f"SELECT ev_id, title, type, tier, collected FROM evidence WHERE ev_id IN ({','.join('?' * len(cited))}) ORDER BY ev_id", cited)] if cited else []

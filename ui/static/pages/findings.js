@@ -43,7 +43,7 @@ export async function render(root, api, arg = "") {
   const old = arg.startsWith("claims/") ? decodeURIComponent(arg.slice(7)) : "";           // links made when claims were a separate list: #findings/claims/C-0001, #findings/claims
   const f = { q: "", category: "", status: arg === "claims" ? "tip" : "", confidence: "", ref: old, id: /^[0-9a-f-]{36}$/.test(arg) ? arg : "", offset: 0, sort: "", dir: "" };
   const one = !!(f.id || f.ref);
-  f.hide_cleared = one ? "" : (localStorage.getItem("prt-hide-cleared") === "0" ? "" : "1");
+  f.view = one || f.status ? "" : localStorage.getItem("prt-findings-view") ?? "work";                 // work: tip, open and disputed; settled: the rest; "": all
   const summary = h("p", { class: "small", role: "status" }), body = h("tbody"), pg = h("div", { class: "pager" });
   const picked = new Set();                                     // finding ids ticked for a group change; kept while you page and filter
   let statuses = Object.keys(STATUS), shown = [], facets = false, timer;
@@ -72,8 +72,12 @@ export async function render(root, api, arg = "") {
 
   const pick = (id, key, list) => { const s = h("select", { id }, h("option", { value: "" }, "Any"), (list || []).map((v) => h("option", { value: v, selected: v === f[key] }, v))); s.addEventListener("change", () => { f[key] = s.value; go(); }); return s; };
   const st = pick("f-st", "status"), cat = pick("f-cat", "category"), cf = pick("f-cf", "confidence", CONF);
-  const hide = h("input", { id: "f-hide", type: "checkbox", checked: f.hide_cleared === "1" });
-  hide.addEventListener("change", () => { f.hide_cleared = hide.checked ? "1" : ""; localStorage.setItem("prt-hide-cleared", hide.checked ? "1" : "0"); go(); });
+  const views = [["work", "Needs work"], ["settled", "Settled"], ["", "All"]].map(([v, t]) => {
+    const b = h("button", { type: "button", class: "segbtn", "data-view": v }, t);
+    b.addEventListener("click", () => { f.view = v; f.status = st.value = ""; localStorage.setItem("prt-findings-view", v); go(); });
+    return b;
+  });
+  const seg = h("div", { class: "seg", role: "group", "aria-label": "Which findings" }, views);
   const search = h("input", { id: "f-q", type: "search", placeholder: "person, finding, number", autocomplete: "off" });
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { f.q = search.value.trim(); go(); }, 250); });
 
@@ -87,11 +91,11 @@ export async function render(root, api, arg = "") {
   panel.lastChild.append(form.el, h("div", { class: "btnrow" }, add), msg);
 
   root.append(h("h2", {}, "Findings"),
-    h("p", { class: "small" }, "A finding is something known, or said, about a person or organization that matters to the case: a gap, a conflict, a discipline record, a tip, or a check that cleared someone. Its status says how far it has been shown. A finding is a point to act on or check, not proof of wrongdoing."),
+    h("p", { class: "small" }, "A finding is something known, or said, about a person or organization that matters to the case: a gap, a conflict, a discipline record, a tip, or a check that cleared someone. Its status says how far it has been shown. A finding is a point to act on or check, not proof of wrongdoing. The list opens on those that still need work; settled ones stay on the record they are about."),
     h("details", {}, h("summary", {}, "What each status means"), h("ul", { class: "runs" }, Object.entries(STATUS).map(([k, [t]]) => h("li", {}, statusBadge(k), " ", t)))));
   if (one) root.append(h("p", { class: "notice" }, "Showing one finding. ", h("a", { href: "#findings" }, "Show all")));
-  else root.append(panel, h("div", { class: "filters" }, h("div", {}, h("label", { for: "f-st" }, "Status"), st), h("div", {}, h("label", { for: "f-cat" }, "Category"), cat), h("div", {}, h("label", { for: "f-cf" }, "Confidence"), cf),
-    h("div", {}, h("label", { for: "f-q" }, "Search"), search), h("label", { class: "check", for: "f-hide" }, hide, "hide cleared")));
+  else root.append(panel, seg, h("div", { class: "filters" }, h("div", {}, h("label", { for: "f-st" }, "Status"), st), h("div", {}, h("label", { for: "f-cat" }, "Category"), cat), h("div", {}, h("label", { for: "f-cf" }, "Confidence"), cf),
+    h("div", {}, h("label", { for: "f-q" }, "Search"), search)));
   root.append(summary, bulk, h("div", { class: "tablewrap" }, h("table", {}, sortHead([{ label: selAll }, { label: "Finding", key: "issue" }, { label: "About", key: "name" }, { label: "Category", key: "category" }, { label: "Status", key: "status" }, { label: "Confidence", key: "confidence" }, { label: "Evidence", key: "evidence" }, { label: "Date", key: "updated" }], f, load), body)), pg);
 
   async function load() {
@@ -104,7 +108,9 @@ export async function render(root, api, arg = "") {
       facets = true;
     }
     statuses = d.statuses; shown = d.rows;
-    summary.textContent = `${d.total.toLocaleString()} finding${d.total === 1 ? "" : "s"}` + (f.hide_cleared === "1" && d.cleared_count ? ` (${d.cleared_count.toLocaleString()} cleared hidden)` : "") + ".";
+    summary.textContent = `${d.total.toLocaleString()} finding${d.total === 1 ? "" : "s"}` + ".";
+    const n = { work: d.work_count, settled: d.settled_count, "": d.work_count + d.settled_count };
+    views.forEach((b) => { const v = b.dataset.view; b.setAttribute("aria-pressed", String(!f.status && v === f.view)); b.textContent = `${{ work: "Needs work", settled: "Settled", "": "All" }[v]} (${n[v].toLocaleString()})`; });
     if (d.rows.length) body.replaceChildren(...d.rows.map(line)); else none(f.q || f.status || f.category || f.confidence ? "No findings match." : "No findings yet. Add one above.");
     paintBulk(); pager(pg, f, d.total, PAGE, load);
   }
@@ -127,7 +133,7 @@ export async function render(root, api, arg = "") {
       h("p", { class: "small" }, r.ref + (r.created ? ", added " + r.created : "")));
     const edit = h("button", { class: "secondary", type: "button", "aria-label": "Edit " + r.ref }, "Edit");
     const row = h("tr", {}, h("td", {}, box),
-      h("td", { class: "cell-title" }, r.issue, rests(r.rests_on, "Rests on "), rests(r.supports, "Supports "), more, editHistory(api, r.id), commentsToggle(api, "finding", r.id)), aboutCell(r),
+      h("td", { class: "cell-title" }, r.issue, r.needs ? h("div", { class: "small" }, h("strong", {}, "Needs: "), r.needs) : "", rests(r.rests_on, "Rests on "), rests(r.supports, "Supports "), more, editHistory(api, r.id), commentsToggle(api, "finding", r.id)), aboutCell(r),
       h("td", {}, r.category ? h("span", { class: "badge" }, r.category) : ""), h("td", {}, sel("status", statuses, "Status"), r.status_note ? h("div", { class: "small", title: "The status word this finding came with" }, "was: " + r.status_note) : "", note),
       h("td", {}, sel("confidence", CONF, "Confidence")), h("td", {}, evLinks(r.source_evidence)), h("td", { class: "small" }, r.updated || r.created || "", h("div", {}, edit)));
     edit.addEventListener("click", () => row.replaceWith(editRow(r, row)));
@@ -177,7 +183,7 @@ function findingForm(api, r) {
   const id = "fd" + ++forms + "-", opt = (list, v) => list.map((x) => h("option", { value: x, selected: x === v }, x));
   const area = (key, rows, placeholder) => h("textarea", { id: id + key, rows, placeholder }, r?.[key] || "");
   const text = area("issue", 3, "One precise sentence: who, what, when"), detail = area("detail", 3, "why it matters, what to check (optional)");
-  const basis = area("basis", 3, "how it is known: the document, or the check that was run"), result = area("result", 2, "what that showed (optional)");
+  const basis = area("basis", 3, "how it is known: the document, or the check that was run"), result = area("result", 2, "what that showed (optional)"), needs = area("needs", 2, "what would settle it: the next check or document (optional)");
   const st = h("select", { id: id + "st" }, Object.keys(STATUS).map((x) => h("option", { value: x, selected: x === (r?.status || "tip") }, `${x}: ${STATUS[x][0]}`))), cf = h("select", { id: id + "cf" }, opt(CONF, r?.confidence));
   const cat = h("input", { id: id + "cat", placeholder: "credential-gap, conflict-of-interest, note…", value: r?.category || "" }), role = h("input", { id: id + "role", placeholder: "their role in it (optional)", value: r?.role || "" });
   const ev = h("input", { id: id + "ev", placeholder: "EV-0001; EV-0002", value: r?.source_evidence || "" });
@@ -188,13 +194,13 @@ function findingForm(api, r) {
     finds = findingPicker(api, r?.rests_on || [], r?.id); slotF.replaceChildren(finds.el);
   };
   pickers();
-  const value = () => ({ issue: text.value.trim(), detail: detail.value.trim(), entity_id: about.get()?.id || "", category: cat.value.trim(), role: role.value.trim(), status: st.value, confidence: cf.value, basis: basis.value.trim(), result: result.value.trim(),
+  const value = () => ({ issue: text.value.trim(), detail: detail.value.trim(), entity_id: about.get()?.id || "", category: cat.value.trim(), role: role.value.trim(), status: st.value, confidence: cf.value, basis: basis.value.trim(), result: result.value.trim(), needs: needs.value.trim(),
     source_evidence: ev.value.trim(), rests_on: finds.ids() });
   const start = JSON.stringify(value());
   const el = h("div", { class: "form findingform" }, h("label", { for: id + "issue" }, "Finding"), text, h("label", {}, "About"), slotA, h("label", { for: id + "st" }, "Status"), st, h("label", { for: id + "cf" }, "Confidence"), cf,
-    h("label", { for: id + "ev" }, "Evidence"), ev, h("label", { for: id + "basis" }, "Basis"), basis, h("label", { for: id + "result" }, "Result"), result, h("label", { for: id + "detail" }, "Detail"), detail,
+    h("label", { for: id + "ev" }, "Evidence"), ev, h("label", { for: id + "basis" }, "Basis"), basis, h("label", { for: id + "result" }, "Result"), result, h("label", { for: id + "needs" }, "Needs"), needs, h("label", { for: id + "detail" }, "Detail"), detail,
     h("label", { for: id + "cat" }, "Category"), cat, h("label", { for: id + "role" }, "Role"), role, h("label", {}, "Rests on"), slotF);
-  return { el, value, changed: () => JSON.stringify(value()) !== start, reset: () => { [text, detail, basis, result, ev, cat, role].forEach((x) => { x.value = ""; }); st.value = "tip"; cf.value = "unrated"; pickers(); } };
+  return { el, value, changed: () => JSON.stringify(value()) !== start, reset: () => { [text, detail, basis, result, needs, ev, cat, role].forEach((x) => { x.value = ""; }); st.value = "tip"; cf.value = "unrated"; pickers(); } };
 }
 
 // What people changed on a finding, newest first; loaded when opened.

@@ -721,7 +721,7 @@ function findingsBlock(findings) {
   if (!findings.length) return "";
   return h("div", { class: "fieldblock" }, h("h2", {}, `Findings (${findings.length})`), h("ul", { class: "runs" }, findings.map((f) => h("li", {}, statusBadge(f.status), " ", f.category ? h("span", { class: "badge" }, f.category) : "", " ",
     h("a", { href: "#findings/" + f.id }, h("strong", {}, f.issue)), f.role ? ` (${f.role})` : "", f.confidence !== "unrated" ? [" ", confidenceTag(f.confidence)] : "",
-    f.detail ? h("div", { class: "small" }, f.detail) : "", f.notified ? h("div", { class: "small" }, "Told: " + f.notified) : "", h("div", { class: "small" }, f.ref, f.source_evidence ? " · " : "", evLinks(f.source_evidence))))));
+    f.detail ? h("div", { class: "small" }, f.detail) : "", f.needs ? h("div", { class: "small" }, "Needs: " + f.needs) : "", f.notified ? h("div", { class: "small" }, "Told: " + f.notified) : "", h("div", { class: "small" }, f.ref, f.source_evidence ? " · " : "", evLinks(f.source_evidence))))));
 }
 
 // Every evidence item any of this entity's facts cites, with titles, so the sources are one click away.
